@@ -7,6 +7,10 @@ import { versionGroupMembers } from '../lib/versions'
 import { useAppStore } from '../store'
 import { PdfViewer } from './PdfViewer'
 import { PromptDialog } from './Dialog'
+import { DocxViewer } from './preview/DocxViewer'
+import { XlsxViewer } from './preview/XlsxViewer'
+import { PptxViewer } from './preview/PptxViewer'
+import { DxfViewer } from './preview/DxfViewer'
 
 function TextPreview({ node }: { node: FileNode }): React.JSX.Element {
   const [content, setContent] = useState<string | null>(null)
@@ -63,7 +67,15 @@ function TextPreview({ node }: { node: FileNode }): React.JSX.Element {
   )
 }
 
-function UnsupportedPreview({ node }: { node: FileNode }): React.JSX.Element {
+function UnsupportedPreview({
+  node,
+  title,
+  description
+}: {
+  node: FileNode
+  title?: string
+  description?: string
+}): React.JSX.Element {
   const meta = kindMeta(node.kind)
   const openFile = (): void => {
     void window.tuluo.openFile(node.path).catch(() => undefined)
@@ -75,9 +87,12 @@ function UnsupportedPreview({ node }: { node: FileNode }): React.JSX.Element {
         <KindIcon kind={node.kind} size={26} />
       </div>
       <div>
-        <div className="text-[13px] font-medium text-text">{meta.label}暂不支持内嵌预览</div>
-        <div className="mt-1.5 max-w-[260px] text-[11.5px] leading-relaxed text-muted">
-          当前版本支持图片、视频、音频、PDF、文本和代码。Office、CAD、压缩包预览将在后续版本加入。
+        <div className="text-[13px] font-medium text-text">
+          {title ?? `${meta.label}暂不支持内嵌预览`}
+        </div>
+        <div className="mt-1.5 max-w-[280px] text-[11.5px] leading-relaxed text-muted">
+          {description ??
+            '当前版本支持图片、视频、音频、PDF、Word、Excel、PPT、DXF 和文本。压缩包等类型可以直接用系统应用打开。'}
         </div>
       </div>
       <button className="btn" onClick={openFile}>
@@ -233,7 +248,20 @@ export function PreviewPanel(): React.JSX.Element | null {
         ) : null}
         {node.kind === 'pdf' ? <PdfViewer filePath={node.path} /> : null}
         {node.kind === 'text' || node.kind === 'code' ? <TextPreview node={node} /> : null}
-        {!['image', 'video', 'audio', 'pdf', 'text', 'code'].includes(node.kind) ? (
+        {node.kind === 'word' ? <DocxViewer filePath={node.path} /> : null}
+        {node.kind === 'excel' ? <XlsxViewer filePath={node.path} /> : null}
+        {node.kind === 'ppt' ? <PptxViewer filePath={node.path} /> : null}
+        {node.kind === 'cad' && node.ext === 'dxf' ? <DxfViewer filePath={node.path} /> : null}
+        {node.kind === 'cad' && node.ext !== 'dxf' ? (
+          <UnsupportedPreview
+            node={node}
+            title="DWG 图纸暂不支持内嵌预览"
+            description="可以先用 CAD 软件另存为 DXF，图络支持 DXF 预览；或者直接用系统 CAD 打开这个 DWG。"
+          />
+        ) : null}
+        {!['image', 'video', 'audio', 'pdf', 'text', 'code', 'word', 'excel', 'ppt', 'cad'].includes(
+          node.kind
+        ) ? (
           <UnsupportedPreview node={node} />
         ) : null}
       </div>

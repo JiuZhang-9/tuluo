@@ -774,6 +774,48 @@ button {
   tab-size: 2;
 }
 
+.docx-body {
+  background: #ffffff;
+  color: #1c212b;
+  padding: 10px;
+}
+
+.docx-body .docx-wrapper {
+  background: transparent;
+  padding: 0;
+}
+
+.docx-body .docx {
+  box-shadow: none;
+  margin: 0 auto;
+}
+
+.xlsx-body table {
+  border-collapse: collapse;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.xlsx-body td,
+.xlsx-body th {
+  border: 1px solid #d9dee8;
+  padding: 3px 7px;
+  color: #1c212b;
+}
+
+.xlsx-body tr:nth-child(even) {
+  background: #f7f8fa;
+}
+
+.pptx-body {
+  background: #ffffff;
+  padding: 8px;
+}
+
+.pptx-body > div {
+  margin: 0 auto;
+}
+
 .meta-row {
   display: flex;
   align-items: center;
