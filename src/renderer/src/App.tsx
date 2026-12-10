@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
-import { BookOpen, Library, Map, Sparkles } from 'lucide-react'
+import { Map, Sparkles } from 'lucide-react'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { Toast } from './components/Toast'
 import { HomePage } from './pages/HomePage'
+import { KnowledgePage } from './pages/KnowledgePage'
+import { LibraryPage } from './pages/LibraryPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { ProjectsPage } from './pages/ProjectsPage'
@@ -59,39 +61,9 @@ export default function App(): React.JSX.Element {
       case 'settings':
         return <SettingsPage />
       case 'library':
-        return (
-          <PlaceholderPage
-            title="资料库"
-            subtitle="把规范、模板、影像、案例和散落各处的文件统一收进来，按类型、分类和自定义字段管理，再一键引用到任意项目。"
-            Icon={Library}
-            phase="v0.5"
-            features={[
-              '按类型管理：规范标准、报告模板、收集数据、影像资料、地点与案例',
-              '每种类型可自定义分类和字段，支持封面与缩略图',
-              '导入文件时可选「移进资料库」或「复制一份」，原位置清晰可控',
-              '地图上显示资料的覆盖范围，按范围筛选项目相关资料',
-              '从项目画布直接引用资料库文件，不重复复制',
-              '资料更新提醒、回收站和批量整理'
-            ]}
-          />
-        )
+        return <LibraryPage />
       case 'knowledge':
-        return (
-          <PlaceholderPage
-            title="知识库"
-            subtitle="项目经验、技术笔记、会议纪要沉淀成可检索的页面体系，支持版本历史和双向提及。"
-            Icon={BookOpen}
-            phase="v0.5"
-            features={[
-              '富文本编辑器：标题、列表、提示框、拖拽段落、查找替换',
-              '页面树与文件夹视图，收藏和最近访问',
-              '编辑自动留底，可对比版本并一键恢复',
-              '输入 @ 提及项目、资料、联系人和页面',
-              '回收站保留 30 天，误删可恢复',
-              '全文搜索，跨项目查找知识'
-            ]}
-          />
-        )
+        return <KnowledgePage />
       case 'map':
         return (
           <PlaceholderPage

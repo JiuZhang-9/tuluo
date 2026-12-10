@@ -17,8 +17,13 @@ export function formatDate(timestamp: number): string {
     : `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-export function formatRelative(timestamp: number): string {
-  if (!timestamp) return '—'
+export function todayISO(): string {
+  const date = new Date()
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+export function formatRelative(timestamp: number): string {  if (!timestamp) return '—'
   const diff = Date.now() - timestamp
   const minute = 60_000
   const hour = 60 * minute

@@ -79,6 +79,8 @@ const api: TuluoApi = {
   exportLedger: (projectId) => ipcRenderer.invoke('export:ledger', projectId),
   createDelivery: (projectId, paths, options) =>
     ipcRenderer.invoke('delivery:create', projectId, paths, options),
+  revealDelivery: (projectId, deliveryId) =>
+    ipcRenderer.invoke('delivery:reveal', projectId, deliveryId),
   exportProjectPackage: (projectId, password) =>
     ipcRenderer.invoke('package:export', projectId, password),
   importProjectPackage: (password) => ipcRenderer.invoke('package:import', password),

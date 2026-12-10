@@ -65,6 +65,7 @@ export interface TuluoApi {
     paths: string[],
     options: { name?: string; cleanNames?: boolean }
   ) => Promise<DeliveryRecord | null>
+  revealDelivery: (projectId: string, deliveryId: string) => Promise<void>
   exportProjectPackage: (projectId: string, password?: string) => Promise<string | null>
   importProjectPackage: (password?: string) => Promise<Project | null>
   openVectorFile: () => Promise<VectorFile | null>

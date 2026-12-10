@@ -1,5 +1,8 @@
-import { FolderPlus, Plus } from 'lucide-react'
+import { useState } from 'react'
+import { FolderPlus, Plus, Upload } from 'lucide-react'
 import { ProjectCard } from '../components/ProjectCard'
+import { Modal } from '../components/Dialog'
+import { errorText } from '../lib/format'
 import { useAppStore } from '../store'
 
 export function ProjectsPage(): React.JSX.Element {
@@ -7,6 +10,29 @@ export function ProjectsPage(): React.JSX.Element {
   const createProject = useAppStore((s) => s.createProject)
   const openProject = useAppStore((s) => s.openProject)
   const removeProject = useAppStore((s) => s.removeProject)
+  const refreshProjects = useAppStore((s) => s.refreshProjects)
+  const notify = useAppStore((s) => s.notify)
+  const [importOpen, setImportOpen] = useState(false)
+  const [password, setPassword] = useState('')
+
+  const importPackage = (): void => {
+    void (async () => {
+      try {
+        const project = await window.tuluo.importProjectPackage(password.trim() || undefined)
+        if (!project) {
+          setImportOpen(false)
+          return
+        }
+        await refreshProjects()
+        await openProject(project.id)
+        setImportOpen(false)
+        setPassword('')
+        notify('success', `已导入项目「${project.name}」`)
+      } catch (error) {
+        notify('error', `导入失败：${errorText(error)}`)
+      }
+    })()
+  }
 
   return (
     <div className="scroll-area h-full">
@@ -21,6 +47,10 @@ export function ProjectsPage(): React.JSX.Element {
           <button className="btn btn-primary" onClick={() => void createProject()}>
             <Plus size={15} strokeWidth={2.2} />
             新建项目
+          </button>
+          <button className="btn" onClick={() => setImportOpen(true)}>
+            <Upload size={14} />
+            导入数据包
           </button>
         </div>
 
@@ -51,6 +81,42 @@ export function ProjectsPage(): React.JSX.Element {
           </div>
         )}
       </div>
+
+      <Modal
+        open={importOpen}
+        title="导入项目数据包"
+        onClose={() => {
+          setImportOpen(false)
+          setPassword('')
+        }}
+        footer={
+          <>
+            <button className="btn" onClick={() => setImportOpen(false)}>
+              取消
+            </button>
+            <button className="btn btn-primary" onClick={importPackage}>
+              选择数据包并导入
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <div className="text-[11.5px] leading-relaxed text-muted">
+            选择之前导出的 <span className="font-mono text-[10.5px]">.tuluo</span> 数据包，恢复任务、审查、备注和自定义字段。
+            原文件不包含在数据包里，需要保留在原项目文件夹中。
+          </div>
+          <div>
+            <div className="mb-1.5 text-[11px] text-muted">密码（数据包未加密可留空）</div>
+            <input
+              className="input w-full"
+              type="password"
+              value={password}
+              placeholder="可选"
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

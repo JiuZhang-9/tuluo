@@ -22,7 +22,8 @@ import {
   exportLedger,
   exportProjectPackage,
   importProjectPackage,
-  openVectorFile
+  openVectorFile,
+  revealDelivery
 } from './exports'
 
 const TEXT_LIMIT = 4 * 1024 * 1024
@@ -260,6 +261,9 @@ export function registerIpc(): void {
     'delivery:create',
     async (event, projectId: string, paths: string[], options: { name?: string; cleanNames?: boolean }) =>
       createDelivery(event, projectId, paths, options)
+  )
+  ipcMain.handle('delivery:reveal', async (_event, projectId: string, deliveryId: string) =>
+    revealDelivery(projectId, deliveryId)
   )
   ipcMain.handle('package:export', async (event, projectId: string, password?: string) =>
     exportProjectPackage(event, projectId, password)

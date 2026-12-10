@@ -1,14 +1,38 @@
-import { ArrowLeft, FolderKanban, FolderOpen, RefreshCw } from 'lucide-react'
+import {
+  ArrowLeft,
+  CalendarRange,
+  ClipboardCheck,
+  FolderKanban,
+  FolderOpen,
+  Info,
+  LayoutGrid,
+  ListTodo,
+  RefreshCw
+} from 'lucide-react'
 import { MindCanvas } from '../canvas/MindCanvas'
 import { PreviewPanel } from '../components/PreviewPanel'
 import { SearchBox } from '../components/SearchBox'
 import { errorText, shortenPath } from '../lib/format'
-import { useAppStore } from '../store'
+import { useAppStore, type ProjectTab } from '../store'
+import { TasksPanel } from './project/TasksPanel'
+import { ReviewsPanel } from './project/ReviewsPanel'
+import { TimelinePanel } from './project/TimelinePanel'
+import { ProjectInfoPanel } from './project/ProjectInfoPanel'
+
+const TABS: Array<{ id: ProjectTab; label: string; Icon: typeof LayoutGrid }> = [
+  { id: 'canvas', label: '画布', Icon: LayoutGrid },
+  { id: 'tasks', label: '任务', Icon: ListTodo },
+  { id: 'reviews', label: '审查', Icon: ClipboardCheck },
+  { id: 'timeline', label: '时间轴', Icon: CalendarRange },
+  { id: 'info', label: '信息', Icon: Info }
+]
 
 export function ProjectPage(): React.JSX.Element {
   const projects = useAppStore((s) => s.projects)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
   const expandedDirs = useAppStore((s) => s.expandedDirs)
+  const projectTab = useAppStore((s) => s.projectTab)
+  const setProjectTab = useAppStore((s) => s.setProjectTab)
   const setView = useAppStore((s) => s.setView)
   const openProject = useAppStore((s) => s.openProject)
   const notify = useAppStore((s) => s.notify)
@@ -83,11 +107,38 @@ export function ProjectPage(): React.JSX.Element {
         </div>
       </header>
 
+      <div className="flex h-10 flex-none items-center gap-1 border-b border-white/[0.06] px-3">
+        {TABS.map((tab) => {
+          const Icon = tab.Icon
+          return (
+            <button
+              key={tab.id}
+              className={`tab-btn ${projectTab === tab.id ? 'active' : ''}`}
+              onClick={() => setProjectTab(tab.id)}
+            >
+              <Icon size={13.5} />
+              {tab.label}
+            </button>
+          )
+        })}
+        <span className="ml-auto text-[10px] text-dim">
+          右键节点可以进行文件操作 · Ctrl+Z 撤销
+        </span>
+      </div>
+
       <div className="flex min-h-0 flex-1">
-        <div className="canvas-wrap">
-          <MindCanvas key={project.id} />
-        </div>
-        <PreviewPanel />
+        {projectTab === 'canvas' ? (
+          <>
+            <div className="canvas-wrap">
+              <MindCanvas key={project.id} />
+            </div>
+            <PreviewPanel />
+          </>
+        ) : null}
+        {projectTab === 'tasks' ? <TasksPanel /> : null}
+        {projectTab === 'reviews' ? <ReviewsPanel /> : null}
+        {projectTab === 'timeline' ? <TimelinePanel /> : null}
+        {projectTab === 'info' ? <ProjectInfoPanel /> : null}
       </div>
     </div>
   )

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow, dialog, shell } from 'electron'
 import { createWriteStream, promises as fs, statSync } from 'node:fs'
 import path from 'node:path'
 import { randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto'
@@ -277,8 +277,14 @@ export async function exportProjectPackage(
   return result.filePath
 }
 
-export async function importProjectPackage(
-  event: Electron.IpcMainInvokeEvent,
+export async function revealDelivery(projectId: string, deliveryId: string): Promise<void> {
+  const data = await getProjectData(projectId)
+  const delivery = data.deliveries.find((item) => item.id === deliveryId)
+  if (!delivery) throw new Error('交付记录不存在')
+  shell.showItemInFolder(delivery.outputPath)
+}
+
+export async function importProjectPackage(  event: Electron.IpcMainInvokeEvent,
   password?: string
 ): Promise<import('@shared/types').Project | null> {
   const win = windowOf(event)
