@@ -30,7 +30,7 @@ function formatDate(value: number | undefined): string {
 
 function cleanDeliveryName(name: string): string {
   const cleaned = name
-    .replace(/\s*[-_—]?\s*(副本|复制|copy|final|最终版?|定稿版?)(\s*\d+)?/gi, '')
+    .replace(/\s*[-_—]?\s*(副本|复制|copy)(\s*\d+)?/gi, '')
     .replace(/\s*\(\d+\)/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim()
@@ -167,6 +167,7 @@ export async function createDelivery(
 
   const clean = options.cleanNames !== false
   const relativeNames: string[] = []
+  const usedNames = new Set<string>()
   const output = createWriteStream(targetPath)
   const archive = archiver('zip', { zlib: { level: 9 } })
   const finished = new Promise<void>((resolve, reject) => {
@@ -179,7 +180,15 @@ export async function createDelivery(
     const relative = path.relative(project.rootPath, file)
     const parts = relative.split(path.sep)
     const fileName = clean ? cleanDeliveryName(parts[parts.length - 1]) : parts[parts.length - 1]
-    const archiveName = [...parts.slice(0, -1), fileName].join('/')
+    let archiveName = [...parts.slice(0, -1), fileName].join('/')
+    if (usedNames.has(archiveName.toLowerCase())) {
+      const ext = path.posix.extname(archiveName)
+      const base = archiveName.slice(0, archiveName.length - ext.length)
+      let suffix = 2
+      while (usedNames.has(`${base}-${suffix}${ext}`.toLowerCase())) suffix += 1
+      archiveName = `${base}-${suffix}${ext}`
+    }
+    usedNames.add(archiveName.toLowerCase())
     relativeNames.push(archiveName)
     archive.file(file, { name: archiveName })
   }

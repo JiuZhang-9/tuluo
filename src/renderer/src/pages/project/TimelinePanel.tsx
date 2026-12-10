@@ -18,7 +18,7 @@ function monthLabel(date: Date): string {
 function barColor(task: Task): string {
   if (task.status === 'done') return '#3ddc97'
   if (task.status === 'doing') return '#6ea8fe'
-  return task.priority === 'high' ? '#ff7b8a' : '#f0b86e'
+  return '#f0b86e'
 }
 
 export function TimelinePanel(): React.JSX.Element {
@@ -147,7 +147,7 @@ export function TimelinePanel(): React.JSX.Element {
 
           <div className="mt-4 flex flex-wrap items-center gap-4 text-[10px] text-dim">
             <span className="flex items-center gap-1.5">
-              <i className="h-2 w-2 rounded-full" style={{ background: '#8a91a3' }} /> 待办
+              <i className="h-2 w-2 rounded-full" style={{ background: '#f0b86e' }} /> 待办
             </span>
             <span className="flex items-center gap-1.5">
               <i className="h-2 w-2 rounded-full" style={{ background: '#6ea8fe' }} /> 进行中
