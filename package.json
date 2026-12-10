@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "start": "electron-vite preview",
     "dist:win": "electron-vite build && electron-builder --win --x64 --publish never",
-    "release:win": "electron-vite build && electron-builder --win --x64 --publish always"
+    "release:gh": "node scripts/release.mjs"
   },
   "dependencies": {
     "@xyflow/react": "^13.1.0",

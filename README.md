@@ -64,14 +64,25 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install
 
 ## 发布与自动更新
 
-仓库配置了 `.github/workflows/release.yml`：
+发布由 AI 在本机执行（不需要你写代码）：
 
-1. 任何推送到 `main` 的提交都会触发构建。
-2. 版本号自动取 `0.1.<GitHub run number>`，不需要手工改版本。
-3. 构建成功后自动创建 GitHub Release，上传安装包和 `latest.yml`。
-4. 已安装的图络会在启动后检查更新，自动下载，提示重启安装。
+```bash
+npm run release:gh          # 自动把补丁版本 +1，构建并发布
+npm run release:gh 0.2.0    # 指定版本
+```
 
-因此日常只需要：改代码 → 推送到 `main` → 等 Actions 变成绿色 → 客户端自动收到更新。
+脚本会依次完成：
+
+1. 更新 `package.json` / `package-lock.json` 版本并提交；
+2. 跑类型检查、构建；
+3. 用 electron-builder 生成 NSIS 安装包；
+4. 通过 `gh` 的登录态上传到 GitHub Releases（包含 `latest.yml`）。
+
+已经安装图络的电脑会在启动后检查 `https://github.com/JiuZhang-9/tuluo/releases/latest/download/latest.yml`，
+自动下载新版本并提示重启安装。
+
+> 仓库里预留了 GitHub Actions 方案，但当前 `gh` 登录 token 没有 `workflow` scope，暂时由本机脚本发版。
+> 授权 `gh auth refresh -s workflow` 后可以补上 `.github/workflows/release.yml`，改为推送即自动发布。
 
 ## 数据位置
 
