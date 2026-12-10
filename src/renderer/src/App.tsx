@@ -17,6 +17,7 @@ export default function App(): React.JSX.Element {
   const searchQuery = useAppStore((s) => s.searchQuery)
   const closePreview = useAppStore((s) => s.closePreview)
   const clearSearch = useAppStore((s) => s.clearSearch)
+  const undo = useAppStore((s) => s.undo)
 
   useEffect(() => {
     void bootstrap()
@@ -24,10 +25,19 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
       const target = event.target as HTMLElement | null
       const typing =
         target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        if (!typing) {
+          event.preventDefault()
+          void undo()
+        }
+        return
+      }
+
+      if (event.key !== 'Escape') return
       if (previewNode) {
         closePreview()
         return
@@ -36,7 +46,7 @@ export default function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [previewNode, searchQuery, closePreview, clearSearch])
+  }, [previewNode, searchQuery, closePreview, clearSearch, undo])
 
   const renderView = (): React.JSX.Element => {
     switch (view) {

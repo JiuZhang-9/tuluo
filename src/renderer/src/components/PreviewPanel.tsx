@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Copy, ExternalLink, FolderOpen, Loader2, X } from 'lucide-react'
+import { CheckCircle2, Copy, ExternalLink, FolderOpen, Loader2, StickyNote, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { KindIcon, kindMeta } from '../lib/fileIcons'
 import { errorText, formatBytes, formatDate, shortenPath } from '../lib/format'
+import { versionGroupMembers } from '../lib/versions'
 import { useAppStore } from '../store'
 import { PdfViewer } from './PdfViewer'
+import { PromptDialog } from './Dialog'
 
 function TextPreview({ node }: { node: FileNode }): React.JSX.Element {
   const [content, setContent] = useState<string | null>(null)
@@ -88,13 +90,22 @@ function UnsupportedPreview({ node }: { node: FileNode }): React.JSX.Element {
 
 export function PreviewPanel(): React.JSX.Element | null {
   const node = useAppStore((s) => s.previewNode)
+  const childrenByDir = useAppStore((s) => s.childrenByDir)
+  const projectData = useAppStore((s) => s.projectData)
   const closePreview = useAppStore((s) => s.closePreview)
+  const previewFile = useAppStore((s) => s.previewFile)
+  const setNodeMeta = useAppStore((s) => s.setNodeMeta)
+  const markFinalVersion = useAppStore((s) => s.markFinalVersion)
   const notify = useAppStore((s) => s.notify)
+  const [noteOpen, setNoteOpen] = useState(false)
 
   if (!node) return null
 
   const meta = kindMeta(node.kind)
   const url = window.tuluo.fileUrl(node.path)
+  const nodeMeta = projectData?.nodeMeta[node.path]
+  const siblings = childrenByDir[node.parentPath] ?? []
+  const versions = versionGroupMembers(node, siblings)
 
   const openFile = (): void => {
     void window.tuluo.openFile(node.path).catch((error: unknown) => notify('error', errorText(error)))
@@ -145,7 +156,54 @@ export function PreviewPanel(): React.JSX.Element | null {
           <Copy size={12.5} />
           复制路径
         </button>
+        <button className="btn h-7 gap-1.5 px-2.5 text-[11px]" onClick={() => setNoteOpen(true)}>
+          <StickyNote size={12.5} />
+          备注
+        </button>
+        {versions.length >= 2 ? (
+          <button
+            className={`btn h-7 gap-1.5 px-2.5 text-[11px] ${
+              nodeMeta?.finalVersion ? 'border-accent/25 bg-accent/10 text-accent' : ''
+            }`}
+            onClick={() => markFinalVersion(node.path, versions.map((item) => item.node.path))}
+          >
+            <CheckCircle2 size={12.5} />
+            {nodeMeta?.finalVersion ? '已是定稿' : '标记定稿'}
+          </button>
+        ) : null}
       </div>
+
+      {versions.length >= 2 ? (
+        <div className="border-b border-white/[0.06] px-4 py-2.5">
+          <div className="section-title mb-2">同组版本 · {versions.length}</div>
+          <div className="flex flex-wrap gap-1.5">
+            {versions.map((member) => (
+              <button
+                key={member.node.path}
+                className={`badge ${
+                  member.node.path === node.path
+                    ? 'border-accent/30 bg-accent/10 text-accent'
+                    : 'hover:border-white/20 hover:text-text'
+                } ${member.isFinal ? 'border-accent/25 text-accent' : ''}`}
+                title={member.node.name}
+                onClick={() => previewFile(member.node)}
+              >
+                {member.label}
+                {member.isFinal ? ' · 定稿' : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {nodeMeta?.note ? (
+        <div className="border-b border-white/[0.06] px-4 py-2.5">
+          <div className="flex items-start gap-2 text-[11px] leading-relaxed text-muted">
+            <StickyNote size={12} className="mt-0.5 flex-none text-amber/80" />
+            <span className="line-clamp-3 whitespace-pre-wrap">{nodeMeta.note}</span>
+          </div>
+        </div>
+      ) : null}
 
       <div className="preview-body">
         {node.kind === 'image' ? (
@@ -186,6 +244,18 @@ export function PreviewPanel(): React.JSX.Element | null {
       >
         {shortenPath(node.path, 74)}
       </div>
+
+      <PromptDialog
+        open={noteOpen}
+        title={nodeMeta?.note ? '编辑备注' : '添加备注'}
+        label="只保存在图络里，不会改动文件名"
+        defaultValue={nodeMeta?.note ?? ''}
+        placeholder="写点关于这个文件的说明…"
+        confirmText="保存"
+        multiline
+        onClose={() => setNoteOpen(false)}
+        onConfirm={(value) => setNodeMeta(node.path, { note: value })}
+      />
     </aside>
   )
 }

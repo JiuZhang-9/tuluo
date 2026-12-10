@@ -1,6 +1,6 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import { ChevronRight, Loader2, Network } from 'lucide-react'
-import type { FileNode } from '@shared/types'
+import { ChevronRight, Loader2, Network, StickyNote } from 'lucide-react'
+import type { FileNode, NodeMeta } from '@shared/types'
 import { KindIcon } from '../lib/fileIcons'
 import { formatBytes, shortenPath } from '../lib/format'
 import { useAppStore } from '../store'
@@ -11,6 +11,10 @@ export interface TuluoNodeData extends Record<string, unknown> {
   loading: boolean
   childCount: number | null
   selected: boolean
+  meta?: NodeMeta
+  versionLabel?: string
+  versionCount?: number
+  isFinal?: boolean
   overview?: { folders: number; files: number }
 }
 
@@ -54,11 +58,12 @@ export function RootNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element 
 }
 
 export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
-  const { node, selected, expanded, loading, childCount } = data
+  const { node, selected, expanded, loading, childCount, meta, versionLabel, versionCount, isFinal } =
+    data
   const toggleDir = useAppStore((s) => s.toggleDir)
 
   const isFolder = node.isDirectory
-  const meta = loading
+  const metaText = loading
     ? '…'
     : isFolder
       ? childCount === null
@@ -71,8 +76,16 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
   return (
     <div
       className={`node-card ${isFolder ? 'folder' : ''} ${selected ? 'selected' : ''}`}
-      title={node.path}
+      title={meta?.note ? `${node.name}\n备注：${meta.note}` : node.path}
+      style={meta?.color && !selected ? { borderColor: `${meta.color}66` } : undefined}
     >
+      {meta?.color ? (
+        <span
+          className="absolute left-0 top-1/2 h-3.5 w-[3px] -translate-y-1/2 rounded-full"
+          style={{ background: meta.color }}
+        />
+      ) : null}
+
       {isFolder ? (
         <button
           className={`node-chevron ${expanded ? 'open' : ''}`}
@@ -92,10 +105,28 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
         <span className="w-[16px] flex-none" />
       )}
 
-      <KindIcon kind={node.kind} size={isFolder ? 14.5 : 14} className="flex-none" />
+      {node.kind === 'image' ? (
+        <img
+          className="node-thumb"
+          src={window.tuluo.fileUrl(node.path)}
+          alt=""
+          loading="lazy"
+          draggable={false}
+        />
+      ) : (
+        <KindIcon kind={node.kind} size={isFolder ? 14.5 : 14} className="flex-none" />
+      )}
 
       <span className="node-name">{node.name}</span>
-      {meta ? <span className="node-meta">{meta}</span> : null}
+
+      {versionCount && versionCount > 1 ? (
+        <span className={`version-badge ${isFinal ? 'final' : ''}`}>
+          {isFinal ? '定稿' : versionLabel}
+        </span>
+      ) : null}
+
+      {meta?.note ? <StickyNote size={10.5} className="flex-none text-amber/80" /> : null}
+      {metaText ? <span className="node-meta">{metaText}</span> : null}
 
       <Handle type="target" position={Position.Left} id="l" />
       {isFolder ? <Handle type="source" position={Position.Right} id="r" /> : null}

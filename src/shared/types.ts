@@ -88,3 +88,131 @@ export interface UpdateStatus {
   percent?: number
   message?: string
 }
+
+export interface NodeMeta {
+  color?: string
+  note?: string
+  finalVersion?: boolean
+  updatedAt?: number
+}
+
+export type TaskStatus = 'todo' | 'doing' | 'done'
+export type TaskPriority = 'low' | 'medium' | 'high'
+
+export interface Task {
+  id: string
+  title: string
+  description?: string
+  status: TaskStatus
+  priority: TaskPriority
+  startDate?: string
+  dueDate?: string
+  assignees: string[]
+  createdAt: number
+  updatedAt: number
+}
+
+export type ReviewStatus = 'pending' | 'passed' | 'rejected'
+
+export interface Review {
+  id: string
+  title: string
+  reviewer?: string
+  date?: string
+  status: ReviewStatus
+  notes?: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CustomField {
+  id: string
+  name: string
+  value: string
+}
+
+export interface DeliveryFile {
+  path: string
+  mtimeMs: number
+}
+
+export interface DeliveryRecord {
+  id: string
+  name: string
+  outputPath: string
+  fileCount: number
+  createdAt: number
+  files: DeliveryFile[]
+}
+
+export interface MapPoint {
+  id: string
+  name: string
+  lat: number
+  lng: number
+}
+
+export interface ProjectData {
+  version: 1
+  nodeMeta: Record<string, NodeMeta>
+  tasks: Task[]
+  reviews: Review[]
+  customFields: CustomField[]
+  deliveries: DeliveryRecord[]
+  mapPoints: MapPoint[]
+  updatedAt: number
+}
+
+export function emptyProjectData(): ProjectData {
+  return {
+    version: 1,
+    nodeMeta: {},
+    tasks: [],
+    reviews: [],
+    customFields: [],
+    deliveries: [],
+    mapPoints: [],
+    updatedAt: Date.now()
+  }
+}
+
+export type LibraryType = 'standard' | 'template' | 'data' | 'image' | 'case' | 'other'
+
+export interface LibraryItem {
+  id: string
+  name: string
+  type: LibraryType
+  category?: string
+  tags: string[]
+  filePath?: string
+  description?: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface KnowledgeVersion {
+  at: number
+  title: string
+  content: string
+}
+
+export interface KnowledgePage {
+  id: string
+  title: string
+  content: string
+  parentId: string | null
+  createdAt: number
+  updatedAt: number
+  versions: KnowledgeVersion[]
+}
+
+export type VectorKind = 'geojson' | 'kml' | 'kmz' | 'shp' | 'zip'
+
+export interface VectorFile {
+  kind: VectorKind
+  name: string
+  data: Uint8Array
+  dbf?: Uint8Array
+  prj?: string
+}
+

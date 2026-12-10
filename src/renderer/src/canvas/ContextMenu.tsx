@@ -1,0 +1,316 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Archive,
+  ArrowUpRight,
+  Copy,
+  FileSearch,
+  FolderOpen,
+  FolderPlus,
+  MoveRight,
+  Pencil,
+  StickyNote,
+  Trash2
+} from 'lucide-react'
+import type { FileNode } from '@shared/types'
+import { errorText, shortenPath } from '../lib/format'
+import { versionGroupMembers } from '../lib/versions'
+import { useAppStore } from '../store'
+import { ConfirmDialog, Modal, MoveDialog, PromptDialog } from '../components/Dialog'
+
+const COLORS = ['#3ddc97', '#6ea8fe', '#f0b86e', '#c792ea', '#ff7b8a', '#5ee0d8']
+
+export function CanvasContextMenu({
+  node,
+  x,
+  y,
+  onClose
+}: {
+  node: FileNode
+  x: number
+  y: number
+  onClose: () => void
+}): React.JSX.Element {
+  const childrenByDir = useAppStore((s) => s.childrenByDir)
+  const projectData = useAppStore((s) => s.projectData)
+  const currentProjectId = useAppStore((s) => s.currentProjectId)
+  const setNodeMeta = useAppStore((s) => s.setNodeMeta)
+  const markFinalVersion = useAppStore((s) => s.markFinalVersion)
+  const previewFile = useAppStore((s) => s.previewFile)
+  const renameNodeTo = useAppStore((s) => s.renameNodeTo)
+  const createFolderAt = useAppStore((s) => s.createFolderAt)
+  const moveNodeTo = useAppStore((s) => s.moveNodeTo)
+  const trashNode = useAppStore((s) => s.trashNode)
+  const notify = useAppStore((s) => s.notify)
+
+  const meta = projectData?.nodeMeta[node.path]
+  const siblings = childrenByDir[node.parentPath] ?? []
+  const versions = versionGroupMembers(node, siblings)
+
+  const [prompt, setPrompt] = useState<'rename' | 'folder' | 'note' | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [moving, setMoving] = useState(false)
+  const [delivering, setDelivering] = useState(false)
+  const [deliveryName, setDeliveryName] = useState('')
+  const [cleanNames, setCleanNames] = useState(true)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const onDown = (event: MouseEvent): void => {
+      if (!menuRef.current?.contains(event.target as Node)) onClose()
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [onClose])
+
+  const openWithSystem = (): void => {
+    void window.tuluo.openFile(node.path).catch((error: unknown) => notify('error', errorText(error)))
+  }
+
+  const reveal = (): void => {
+    void window.tuluo.revealFile(node.path).catch((error: unknown) => notify('error', errorText(error)))
+  }
+
+  const copyPath = (): void => {
+    void navigator.clipboard
+      .writeText(node.path)
+      .then(() => notify('success', '路径已复制'))
+      .catch(() => notify('error', '复制失败'))
+  }
+
+  const startDelivery = (): void => {
+    setDeliveryName(`${node.name}-交付`)
+    setDelivering(true)
+  }
+
+  const runDelivery = (): void => {
+    if (!currentProjectId) return
+    void (async () => {
+      try {
+        const record = await window.tuluo.createDelivery(currentProjectId, [node.path], {
+          name: deliveryName.trim() || undefined,
+          cleanNames
+        })
+        if (record) {
+          notify('success', `交付包已生成：${shortenPath(record.outputPath, 48)}`)
+        }
+      } catch (error) {
+        notify('error', `打包失败：${errorText(error)}`)
+      }
+    })()
+  }
+
+  const left = Math.min(x, window.innerWidth - 232)
+  const top = Math.min(y, window.innerHeight - 420)
+
+  return (
+    <>
+      <div
+        ref={menuRef}
+        className="context-menu"
+        style={{ left, top }}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        <div className="context-title" title={node.path}>
+          {node.name}
+        </div>
+
+        {!node.isDirectory ? (
+          <button className="context-item" onClick={() => { previewFile(node); onClose() }}>
+            <FileSearch size={13.5} /> 预览
+          </button>
+        ) : null}
+        <button className="context-item" onClick={() => { openWithSystem(); onClose() }}>
+          <ArrowUpRight size={13.5} /> {node.isDirectory ? '在资源管理器中打开' : '用系统应用打开'}
+        </button>
+        <button className="context-item" onClick={() => { reveal(); onClose() }}>
+          <FolderOpen size={13.5} /> 在文件夹中显示
+        </button>
+        <button className="context-item" onClick={() => { copyPath(); onClose() }}>
+          <Copy size={13.5} /> 复制路径
+        </button>
+
+        <div className="context-sep" />
+
+        {node.isDirectory ? (
+          <button className="context-item" onClick={() => setPrompt('folder')}>
+            <FolderPlus size={13.5} /> 新建文件夹
+          </button>
+        ) : null}
+        <button className="context-item" onClick={() => setPrompt('rename')}>
+          <Pencil size={13.5} /> 重命名
+        </button>
+        <button className="context-item" onClick={() => setMoving(true)}>
+          <MoveRight size={13.5} /> 移动到…
+        </button>
+        <button className="context-item" onClick={startDelivery}>
+          <Archive size={13.5} /> 打包交付…
+        </button>
+        <button className="context-item" onClick={() => setPrompt('note')}>
+          <StickyNote size={13.5} /> {meta?.note ? '编辑备注' : '添加备注'}
+        </button>
+
+        <div className="context-sep" />
+        <div className="px-2.5 pb-1 pt-0.5 text-[9.5px] uppercase tracking-wider text-dim">
+          节点颜色
+        </div>
+        <div className="flex items-center gap-1.5 px-2.5 pb-2">
+          {COLORS.map((color) => (
+            <button
+              key={color}
+              className="color-dot"
+              style={{ background: color, boxShadow: meta?.color === color ? `0 0 0 2px ${color}55` : undefined }}
+              title={color}
+              onClick={() => {
+                setNodeMeta(node.path, { color: meta?.color === color ? undefined : color })
+                onClose()
+              }}
+            />
+          ))}
+          <button
+            className="ml-1 text-[9.5px] text-dim hover:text-text"
+            onClick={() => {
+              setNodeMeta(node.path, { color: undefined })
+              onClose()
+            }}
+          >
+            清除
+          </button>
+        </div>
+
+        {versions.length >= 2 ? (
+          <button
+            className="context-item"
+            onClick={() => {
+              markFinalVersion(node.path, versions.map((item) => item.node.path))
+              onClose()
+            }}
+          >
+            <Archive size={13.5} /> 标记为定稿版本
+          </button>
+        ) : null}
+
+        <div className="context-sep" />
+        <button
+          className="context-item danger"
+          onClick={() => setConfirmDelete(true)}
+        >
+          <Trash2 size={13.5} /> 删除到回收站
+        </button>
+      </div>
+
+      <PromptDialog
+        open={prompt === 'rename'}
+        title="重命名"
+        label="新的名称"
+        defaultValue={node.name}
+        confirmText="重命名"
+        onClose={() => setPrompt(null)}
+        onConfirm={(value) => {
+          void renameNodeTo(node, value)
+        }}
+      />
+
+      <PromptDialog
+        open={prompt === 'folder'}
+        title="新建文件夹"
+        label={`在「${node.name}」里创建`}
+        defaultValue="新建文件夹"
+        confirmText="创建"
+        onClose={() => setPrompt(null)}
+        onConfirm={(value) => {
+          void createFolderAt(node.path, value)
+        }}
+      />
+
+      <PromptDialog
+        open={prompt === 'note'}
+        title={meta?.note ? '编辑备注' : '添加备注'}
+        label="只保存在图络里，不会改动文件名"
+        defaultValue={meta?.note ?? ''}
+        placeholder="写点关于这个文件/文件夹的说明…"
+        confirmText="保存"
+        multiline
+        onClose={() => setPrompt(null)}
+        onConfirm={(value) => {
+          setNodeMeta(node.path, { note: value })
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="删除到回收站"
+        message={`确定把「${node.name}」移到系统回收站吗？${
+          node.isDirectory ? '文件夹里的内容也会一起进回收站。' : ''
+        }`}
+        confirmText="删除"
+        danger
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          void trashNode(node)
+          onClose()
+        }}
+      />
+
+      <MoveDialog
+        open={moving}
+        node={node}
+        onClose={() => setMoving(false)}
+        onMove={(dest) => {
+          void moveNodeTo(node, dest)
+        }}
+      />
+
+      <Modal
+        open={delivering}
+        title="打包交付"
+        onClose={() => setDelivering(false)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setDelivering(false)}>
+              取消
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                runDelivery()
+                setDelivering(false)
+                onClose()
+              }}
+            >
+              选择位置并打包
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <div>
+            <div className="mb-1.5 text-[11px] text-muted">交付包名称</div>
+            <input
+              className="input w-full"
+              value={deliveryName}
+              onChange={(event) => setDeliveryName(event.target.value)}
+            />
+          </div>
+          <label className="flex items-center gap-2 text-[11.5px] text-muted">
+            <input
+              type="checkbox"
+              checked={cleanNames}
+              onChange={(event) => setCleanNames(event.target.checked)}
+            />
+            自动去掉文件名里的「副本 / 复制 / final」等修改痕迹
+          </label>
+          <div className="rounded-lg border border-white/8 bg-white/[0.02] px-3 py-2 text-[10.5px] leading-relaxed text-dim">
+            会打包「{node.name}」下的全部文件，自动附带「交付清单.txt」，并在项目里留下交付记录。
+          </div>
+        </div>
+      </Modal>
+    </>
+  )
+}

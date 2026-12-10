@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { promises as fs } from 'node:fs'
-import type { ProjectPatch } from '@shared/types'
+import type { ProjectData, ProjectPatch } from '@shared/types'
 import { isPathInside, normalizePath } from './files'
 import { scanDirectory, searchProject } from './scan'
 import {
@@ -12,6 +12,18 @@ import {
   updateProject
 } from './storage'
 import { checkForUpdates, installUpdate } from './updater'
+import { deleteProjectData, getProjectData, saveProjectData } from './project-data'
+import { isLibraryFilePath, listLibrary, removeLibraryItem, saveLibraryItem } from './library'
+import { listKnowledge, removeKnowledgePage, saveKnowledgePage } from './knowledge'
+import { createFolder, moveNode, renameNode, trashNodes } from './file-ops'
+import { unwatchProject, watchProject } from './watcher'
+import {
+  createDelivery,
+  exportLedger,
+  exportProjectPackage,
+  importProjectPackage,
+  openVectorFile
+} from './exports'
 
 const TEXT_LIMIT = 4 * 1024 * 1024
 
@@ -21,7 +33,9 @@ function windowOf(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
 
 async function assertAllowed(target: string): Promise<string> {
   const normalized = normalizePath(target)
-  if (!(await isAllowedPath(normalized))) throw new Error('没有权限访问该路径')
+  if (!(await isAllowedPath(normalized)) && !(await isLibraryFilePath(normalized))) {
+    throw new Error('没有权限访问该路径')
+  }
   return normalized
 }
 
@@ -80,7 +94,9 @@ export function registerIpc(): void {
 
   ipcMain.handle('project:remove', async (_event, id: string) => {
     if (typeof id !== 'string') throw new Error('参数无效')
+    await unwatchProject(id)
     await removeProject(id)
+    await deleteProjectData(id)
   })
 
   ipcMain.handle('project:openFolder', async (_event, id: string) => {
@@ -185,4 +201,71 @@ export function registerIpc(): void {
   ipcMain.handle('updater:install', async () => {
     await installUpdate()
   })
+
+  ipcMain.handle('project:data:get', async (_event, projectId: string) => getProjectData(projectId))
+  ipcMain.handle('project:data:save', async (_event, projectId: string, data: ProjectData) =>
+    saveProjectData(projectId, data)
+  )
+
+  ipcMain.handle('fs:createFolder', async (_event, parentPath: string, name: string) =>
+    createFolder(parentPath, name)
+  )
+  ipcMain.handle('fs:rename', async (_event, targetPath: string, newName: string) =>
+    renameNode(targetPath, newName)
+  )
+  ipcMain.handle('fs:move', async (_event, targetPath: string, destDir: string) =>
+    moveNode(targetPath, destDir)
+  )
+  ipcMain.handle('fs:trash', async (_event, paths: string[]) => {
+    if (!Array.isArray(paths)) throw new Error('参数无效')
+    await trashNodes(paths)
+  })
+
+  ipcMain.handle('project:watch', async (_event, projectId: string) => {
+    const project = await requireProject(projectId)
+    await watchProject(project)
+  })
+  ipcMain.handle('project:unwatch', async (_event, projectId: string) => {
+    await unwatchProject(projectId)
+  })
+
+  ipcMain.handle('library:list', () => listLibrary())
+  ipcMain.handle('library:save', async (_event, item: Parameters<typeof saveLibraryItem>[0]) =>
+    saveLibraryItem(item)
+  )
+  ipcMain.handle('library:remove', async (_event, id: string) => removeLibraryItem(id))
+  ipcMain.handle('library:pickFiles', async (event) => {
+    const win = windowOf(event)
+    const result = win
+      ? await dialog.showOpenDialog(win, {
+          title: '选择资料文件',
+          properties: ['openFile', 'multiSelections']
+        })
+      : await dialog.showOpenDialog({
+          title: '选择资料文件',
+          properties: ['openFile', 'multiSelections']
+        })
+    if (result.canceled) return []
+    return result.filePaths.map((item) => normalizePath(item))
+  })
+
+  ipcMain.handle('knowledge:list', () => listKnowledge())
+  ipcMain.handle('knowledge:save', async (_event, page: Parameters<typeof saveKnowledgePage>[0]) =>
+    saveKnowledgePage(page)
+  )
+  ipcMain.handle('knowledge:remove', async (_event, id: string) => removeKnowledgePage(id))
+
+  ipcMain.handle('export:ledger', async (event, projectId: string) => exportLedger(event, projectId))
+  ipcMain.handle(
+    'delivery:create',
+    async (event, projectId: string, paths: string[], options: { name?: string; cleanNames?: boolean }) =>
+      createDelivery(event, projectId, paths, options)
+  )
+  ipcMain.handle('package:export', async (event, projectId: string, password?: string) =>
+    exportProjectPackage(event, projectId, password)
+  )
+  ipcMain.handle('package:import', async (event, password?: string) =>
+    importProjectPackage(event, password)
+  )
+  ipcMain.handle('map:openVector', async (event) => openVectorFile(event))
 }

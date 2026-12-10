@@ -1,11 +1,17 @@
 import type {
   AppInfo,
+  DeliveryRecord,
+  FileNode,
+  KnowledgePage,
+  LibraryItem,
   Project,
+  ProjectData,
   ProjectPatch,
   ScanResult,
   SearchResult,
   TextFileResult,
-  UpdateStatus
+  UpdateStatus,
+  VectorFile
 } from './types'
 
 export interface TuluoApi {
@@ -32,4 +38,35 @@ export interface TuluoApi {
   installUpdate: () => Promise<void>
   onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void
   onWindowMaximized: (callback: (maximized: boolean) => void) => () => void
+
+  getProjectData: (projectId: string) => Promise<ProjectData>
+  saveProjectData: (projectId: string, data: ProjectData) => Promise<ProjectData>
+
+  createFolder: (parentPath: string, name: string) => Promise<FileNode>
+  renameNode: (targetPath: string, newName: string) => Promise<FileNode>
+  moveNode: (targetPath: string, destDir: string) => Promise<FileNode>
+  trashNodes: (paths: string[]) => Promise<void>
+  watchProject: (projectId: string) => Promise<void>
+  unwatchProject: (projectId: string) => Promise<void>
+  onFsChanged: (callback: (payload: { projectId: string; dirs: string[] }) => void) => () => void
+
+  listLibrary: () => Promise<LibraryItem[]>
+  saveLibraryItem: (item: Partial<LibraryItem>) => Promise<LibraryItem>
+  removeLibraryItem: (id: string) => Promise<void>
+  pickLibraryFiles: () => Promise<string[]>
+
+  listKnowledge: () => Promise<KnowledgePage[]>
+  saveKnowledgePage: (page: Partial<KnowledgePage>) => Promise<KnowledgePage>
+  removeKnowledgePage: (id: string) => Promise<void>
+
+  exportLedger: (projectId: string) => Promise<string | null>
+  createDelivery: (
+    projectId: string,
+    paths: string[],
+    options: { name?: string; cleanNames?: boolean }
+  ) => Promise<DeliveryRecord | null>
+  exportProjectPackage: (projectId: string, password?: string) => Promise<string | null>
+  importProjectPackage: (password?: string) => Promise<Project | null>
+  openVectorFile: () => Promise<VectorFile | null>
 }
+

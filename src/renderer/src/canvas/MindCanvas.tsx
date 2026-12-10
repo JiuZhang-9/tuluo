@@ -16,6 +16,8 @@ import '@xyflow/react/dist/style.css'
 import { Maximize2, Minus, Plus } from 'lucide-react'
 import { useAppStore } from '../store'
 import type { FileNode } from '@shared/types'
+import { buildVersionMap } from '../lib/versions'
+import { CanvasContextMenu } from './ContextMenu'
 import { buildLayout } from './layout'
 import { EntryNode, RootNode, type TuluoFlowNode, type TuluoNodeData } from './nodes'
 
@@ -53,11 +55,19 @@ function CanvasInner(): React.JSX.Element {
   const loadingDirs = useAppStore((s) => s.loadingDirs)
   const selectedPath = useAppStore((s) => s.selectedPath)
   const focusPath = useAppStore((s) => s.focusPath)
+  const projectData = useAppStore((s) => s.projectData)
   const selectNode = useAppStore((s) => s.selectNode)
   const toggleDir = useAppStore((s) => s.toggleDir)
   const clearFocus = useAppStore((s) => s.clearFocus)
   const notify = useAppStore((s) => s.notify)
   const { setCenter } = useReactFlow()
+  const [menu, setMenu] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+
+  const nodeMeta = projectData?.nodeMeta ?? {}
+  const versionMap = useMemo(
+    () => buildVersionMap(childrenByDir, nodeMeta),
+    [childrenByDir, nodeMeta]
+  )
 
   const layout = useMemo(
     () => (rootNode ? buildLayout(rootNode, childrenByDir, expandedDirs, loadingDirs) : null),
@@ -88,12 +98,17 @@ function CanvasInner(): React.JSX.Element {
   const flowNodes = useMemo<TuluoFlowNode[]>(() => {
     if (!layout || !rootNode) return []
     return layout.nodes.map((item) => {
+      const version = versionMap.get(item.node.path)
       const data: TuluoNodeData = {
         node: item.node,
         expanded: item.expanded,
         loading: item.loading,
         childCount: item.childCount,
         selected: selectedPath === item.node.path,
+        meta: nodeMeta[item.node.path],
+        versionLabel: version?.label,
+        versionCount: version?.count,
+        isFinal: version?.isFinal,
         overview: item.node.path === rootNode.path ? overview : undefined
       }
       return {
@@ -110,7 +125,7 @@ function CanvasInner(): React.JSX.Element {
         deletable: false
       }
     })
-  }, [layout, rootNode, selectedPath, overview])
+  }, [layout, rootNode, selectedPath, overview, nodeMeta, versionMap])
 
   const flowEdges = useMemo<Edge[]>(() => {
     if (!layout) return []
@@ -156,6 +171,11 @@ function CanvasInner(): React.JSX.Element {
     [toggleDir, notify]
   )
 
+  const onNodeContextMenu: NodeMouseHandler<TuluoFlowNode> = useCallback((event, node) => {
+    event.preventDefault()
+    setMenu({ node: node.data.node, x: event.clientX, y: event.clientY })
+  }, [])
+
   const focusHandled = useRef<string | null>(null)
   useEffect(() => {
     if (!focusPath) {
@@ -189,6 +209,8 @@ function CanvasInner(): React.JSX.Element {
         onInit={onInit}
         onNodeClick={onNodeClick}
         onNodeDoubleClick={onNodeDoubleClick}
+        onNodeContextMenu={onNodeContextMenu}
+        onPaneClick={() => setMenu(null)}
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
@@ -215,6 +237,14 @@ function CanvasInner(): React.JSX.Element {
         ) : null}
         <CanvasControls />
       </ReactFlow>
+      {menu ? (
+        <CanvasContextMenu
+          node={menu.node}
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 text-[10.5px] text-dim">
         滚轮缩放 · 拖动平移 · 单击预览 · 双击文件夹展开
       </div>

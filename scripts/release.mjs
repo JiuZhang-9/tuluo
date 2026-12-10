@@ -1,16 +1,26 @@
 #!/usr/bin/env node
 /**
- * Build a Windows installer and publish it to GitHub Releases.
+ * 图络一键发版：版本号 + 构建安装包 + GitHub API 推送源码 + 打 tag + 发布 Release。
  *
- * Usage:
- *   npm run release:gh            # bump patch, commit, build, publish
- *   npm run release:gh 0.2.0      # explicit version
+ * 用法：
+ *   npm run release:gh            # 补丁版本 +1
+ *   npm run release:gh 0.3.0      # 指定版本
  *
- * Requires: git, gh (logged in), npm.
+ * 说明：
+ * - 当前网络环境下 git push 到 github.com 不稳定，因此源码通过 GitHub Git Data API 推送。
+ * - 安装包通过 gh release upload 上传（走 GitHub API，已验证可用）。
+ * - 每个版本都会创建 vX.Y.Z tag 和 Release，安装版据此自动更新。
  */
 
 import { execFileSync, execSync } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
+
+const OWNER = 'JiuZhang-9'
+const REPO = 'tuluo'
+const ROOT = process.cwd()
+const IGNORE_DIRS = new Set(['node_modules', 'out', 'release', 'dist', '.git', '.devdata'])
+const IGNORE_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
 
 function run(command, options = {}) {
   console.log(`\n$ ${command}`)
@@ -19,6 +29,50 @@ function run(command, options = {}) {
 
 function capture(command, args) {
   return execFileSync(command, args, { encoding: 'utf8' }).trim()
+}
+
+function walkFiles(dir, base = '') {
+  const result = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (IGNORE_DIRS.has(entry.name)) continue
+      result.push(...walkFiles(path.join(dir, entry.name), path.join(base, entry.name)))
+      continue
+    }
+    if (!entry.isFile()) continue
+    if (IGNORE_FILES.has(entry.name)) continue
+    if (entry.name.endsWith('.log') || entry.name.endsWith('.tsbuildinfo')) continue
+    if (entry.name === '.env' || entry.name.startsWith('.env.')) continue
+    result.push({ absolute: path.join(dir, entry.name), relative: base ? path.join(base, entry.name) : entry.name })
+  }
+  return result
+}
+
+const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || capture('gh', ['auth', 'token'])
+
+async function api(method, endpoint, payload) {
+  return request(`https://api.github.com/repos/${OWNER}/${REPO}${endpoint}`, method, payload)
+}
+
+async function request(url, method, payload) {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'tuluo-release-agent',
+      ...(payload ? { 'Content-Type': 'application/json' } : {})
+    },
+    body: payload ? JSON.stringify(payload) : undefined
+  })
+  const text = await response.text()
+  if (!response.ok) throw new Error(`${method} ${url} -> ${response.status}: ${text.slice(0, 500)}`)
+  return text ? JSON.parse(text) : {}
+}
+
+function formatPath(relative) {
+  return relative.split(path.sep).join('/')
 }
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
@@ -32,49 +86,104 @@ if (!/^\d+\.\d+\.\d+$/.test(next)) {
   process.exit(1)
 }
 
-const dirty = capture('git', ['status', '--porcelain'])
-if (dirty) {
-  console.error('工作区有未提交的改动，请先提交或 stash 后再发版：\n' + dirty)
-  process.exit(1)
-}
+const notesFile = path.join(ROOT, 'docs', 'releases', `v${next}.md`)
+const notes = fs.existsSync(notesFile)
+  ? fs.readFileSync(notesFile, 'utf8')
+  : `图络 v${next}\n\n自动构建发布。`
 
-const branch = capture('git', ['branch', '--show-current'])
-if (branch !== 'main') {
-  console.error(`当前分支是 ${branch}，请在 main 上发版。`)
-  process.exit(1)
-}
-
-let token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || ''
-if (!token) {
-  try {
-    token = capture('gh', ['auth', 'token'])
-  } catch {
-    console.error('未找到 GitHub token：请先运行 gh auth login，或设置 GH_TOKEN。')
-    process.exit(1)
-  }
-}
-
-console.log(`\n准备发布 v${next}（当前 v${pkg.version}）`)
+console.log(`\n=== 图络 v${next} 发版 ===`)
 
 run(`npm version ${next} --no-git-tag-version --allow-same-version`)
 run('npm run typecheck')
-run('git add package.json package-lock.json')
-run(`git commit -m "chore(release): v${next}"`)
-run('git push origin main')
-
 run('npm run build')
 
-const env = {
+const builderEnv = {
   ...process.env,
-  GH_TOKEN: token,
   CSC_IDENTITY_AUTO_DISCOVERY: 'false',
   ELECTRON_MIRROR: process.env.ELECTRON_MIRROR || 'https://npmmirror.com/mirrors/electron/',
   ELECTRON_BUILDER_BINARIES_MIRROR:
     process.env.ELECTRON_BUILDER_BINARIES_MIRROR ||
     'https://npmmirror.com/mirrors/electron-builder-binaries/'
 }
+run('npx electron-builder --win --x64 --publish never', { env: builderEnv })
 
-run('npx electron-builder --win --x64 --publish always', { env })
+const installer = path.join('release', `TuLuo-Setup-${next}.exe`)
+const blockmap = `${installer}.blockmap`
+const latest = path.join('release', 'latest.yml')
+for (const file of [installer, blockmap, latest]) {
+  if (!fs.existsSync(file)) throw new Error(`构建产物缺失：${file}`)
+}
 
-console.log(`\n完成：https://github.com/JiuZhang-9/tuluo/releases/tag/v${next}`)
-console.log('安装过旧版本的用户会在下次启动后自动收到更新。')
+console.log('\n推送源码到 GitHub…')
+const ref = await api('GET', '/git/ref/heads/main')
+const parent = ref.object.sha
+
+const files = walkFiles(ROOT)
+const treeEntries = []
+for (const file of files) {
+  const relative = formatPath(file.relative)
+  if (relative === 'release' || relative.startsWith('release/')) continue
+  const content = fs.readFileSync(file.absolute)
+  const blob = await api('POST', '/git/blobs', {
+    content: content.toString('base64'),
+    encoding: 'base64'
+  })
+  treeEntries.push({ path: relative, mode: '100644', type: 'blob', sha: blob.sha })
+}
+console.log(`已上传 ${treeEntries.length} 个文件对象`)
+
+const tree = await api('POST', '/git/trees', { tree: treeEntries })
+const user = await request('https://api.github.com/user', 'GET')
+const author = {
+  name: 'JiuZhang-9',
+  email: `${user.id}+${user.login}@users.noreply.github.com`,
+  date: new Date().toISOString()
+}
+const commit = await api('POST', '/git/commits', {
+  message: `release: v${next}`,
+  tree: tree.sha,
+  parents: [parent],
+  author,
+  committer: author
+})
+await api('PATCH', '/git/refs/heads/main', { sha: commit.sha, force: false })
+console.log(`源码提交：${commit.sha.slice(0, 12)}`)
+
+try {
+  await api('GET', `/git/ref/tags/v${next}`)
+  console.log(`tag v${next} 已存在，跳过创建`)
+} catch {
+  await api('POST', '/git/refs', { ref: `refs/tags/v${next}`, sha: commit.sha })
+  console.log(`tag 已创建：v${next}`)
+}
+
+console.log('\n创建 GitHub Release…')
+const tmpNotes = path.join(ROOT, 'release', 'RELEASE_NOTES.md')
+fs.writeFileSync(tmpNotes, notes, 'utf8')
+
+let releaseExists = true
+try {
+  await api('GET', `/releases/tags/v${next}`)
+} catch {
+  releaseExists = false
+}
+
+const assets = [installer, blockmap, latest]
+if (!releaseExists) {
+  run(
+    `gh release create v${next} --title "图络 v${next}" --notes-file "${tmpNotes}" --latest`,
+    { env: { ...process.env, GH_TOKEN: token } }
+  )
+} else {
+  run(`gh release edit v${next} --notes-file "${tmpNotes}" --latest`, {
+    env: { ...process.env, GH_TOKEN: token }
+  })
+}
+
+run(
+  `gh release upload v${next} ${assets.map((asset) => `"${asset}"`).join(' ')} --clobber`,
+  { env: { ...process.env, GH_TOKEN: token } }
+)
+
+console.log(`\n完成：https://github.com/${OWNER}/${REPO}/releases/tag/v${next}`)
+console.log('安装过旧版本的用户会在启动后自动收到更新。')

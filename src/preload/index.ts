@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { TuluoApi } from '@shared/api'
-import type { ProjectPatch, UpdateStatus } from '@shared/types'
+import type {
+  KnowledgePage,
+  LibraryItem,
+  ProjectData,
+  ProjectPatch,
+  UpdateStatus
+} from '@shared/types'
 
 const api: TuluoApi = {
   info: () => ipcRenderer.invoke('app:info'),
@@ -40,7 +46,43 @@ const api: TuluoApi = {
       callback(maximized)
     ipcRenderer.on('window:maximized', listener)
     return () => ipcRenderer.removeListener('window:maximized', listener)
-  }
+  },
+
+  getProjectData: (projectId) => ipcRenderer.invoke('project:data:get', projectId),
+  saveProjectData: (projectId, data: ProjectData) =>
+    ipcRenderer.invoke('project:data:save', projectId, data),
+
+  createFolder: (parentPath, name) => ipcRenderer.invoke('fs:createFolder', parentPath, name),
+  renameNode: (targetPath, newName) => ipcRenderer.invoke('fs:rename', targetPath, newName),
+  moveNode: (targetPath, destDir) => ipcRenderer.invoke('fs:move', targetPath, destDir),
+  trashNodes: (paths) => ipcRenderer.invoke('fs:trash', paths),
+  watchProject: (projectId) => ipcRenderer.invoke('project:watch', projectId),
+  unwatchProject: (projectId) => ipcRenderer.invoke('project:unwatch', projectId),
+  onFsChanged: (callback) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { projectId: string; dirs: string[] }
+    ): void => callback(payload)
+    ipcRenderer.on('fs:changed', listener)
+    return () => ipcRenderer.removeListener('fs:changed', listener)
+  },
+
+  listLibrary: () => ipcRenderer.invoke('library:list'),
+  saveLibraryItem: (item: Partial<LibraryItem>) => ipcRenderer.invoke('library:save', item),
+  removeLibraryItem: (id) => ipcRenderer.invoke('library:remove', id),
+  pickLibraryFiles: () => ipcRenderer.invoke('library:pickFiles'),
+
+  listKnowledge: () => ipcRenderer.invoke('knowledge:list'),
+  saveKnowledgePage: (page: Partial<KnowledgePage>) => ipcRenderer.invoke('knowledge:save', page),
+  removeKnowledgePage: (id) => ipcRenderer.invoke('knowledge:remove', id),
+
+  exportLedger: (projectId) => ipcRenderer.invoke('export:ledger', projectId),
+  createDelivery: (projectId, paths, options) =>
+    ipcRenderer.invoke('delivery:create', projectId, paths, options),
+  exportProjectPackage: (projectId, password) =>
+    ipcRenderer.invoke('package:export', projectId, password),
+  importProjectPackage: (password) => ipcRenderer.invoke('package:import', password),
+  openVectorFile: () => ipcRenderer.invoke('map:openVector')
 }
 
 contextBridge.exposeInMainWorld('tuluo', api)

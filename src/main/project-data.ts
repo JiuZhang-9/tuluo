@@ -1,0 +1,82 @@
+import { app } from 'electron'
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import type { ProjectData } from '@shared/types'
+import { emptyProjectData } from '@shared/types'
+import { requireProject } from './storage'
+
+function dataDir(): string {
+  return path.join(app.getPath('userData'), 'data', 'projects')
+}
+
+function fileFor(projectId: string): string {
+  return path.join(dataDir(), `${projectId}.json`)
+}
+
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : []
+}
+
+function sanitize(raw: unknown): ProjectData {
+  const base = emptyProjectData()
+  if (!raw || typeof raw !== 'object') return base
+  const value = raw as Partial<ProjectData>
+
+  const nodeMeta: ProjectData['nodeMeta'] = {}
+  if (value.nodeMeta && typeof value.nodeMeta === 'object') {
+    for (const [key, meta] of Object.entries(value.nodeMeta).slice(0, 6000)) {
+      if (!meta || typeof meta !== 'object') continue
+      const item = meta as Record<string, unknown>
+      nodeMeta[key] = {
+        color: typeof item.color === 'string' ? item.color.slice(0, 32) : undefined,
+        note: typeof item.note === 'string' ? item.note.slice(0, 8000) : undefined,
+        finalVersion: item.finalVersion === true,
+        updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now()
+      }
+    }
+  }
+
+  return {
+    version: 1,
+    nodeMeta,
+    tasks: asArray<ProjectData['tasks'][number]>(value.tasks).slice(0, 2000),
+    reviews: asArray<ProjectData['reviews'][number]>(value.reviews).slice(0, 2000),
+    customFields: asArray<ProjectData['customFields'][number]>(value.customFields).slice(0, 200),
+    deliveries: asArray<ProjectData['deliveries'][number]>(value.deliveries).slice(0, 500),
+    mapPoints: asArray<ProjectData['mapPoints'][number]>(value.mapPoints).slice(0, 2000),
+    updatedAt: typeof value.updatedAt === 'number' ? value.updatedAt : Date.now()
+  }
+}
+
+export async function getProjectData(projectId: string): Promise<ProjectData> {
+  await requireProject(projectId)
+  try {
+    const raw = await fs.readFile(fileFor(projectId), 'utf-8')
+    return sanitize(JSON.parse(raw))
+  } catch {
+    return emptyProjectData()
+  }
+}
+
+export async function saveProjectData(projectId: string, data: ProjectData): Promise<ProjectData> {
+  await requireProject(projectId)
+  const sanitized = sanitize(data)
+  sanitized.updatedAt = Date.now()
+  const payload = JSON.stringify(sanitized)
+  if (payload.length > 24 * 1024 * 1024) throw new Error('项目数据过大，无法保存')
+
+  await fs.mkdir(dataDir(), { recursive: true })
+  const target = fileFor(projectId)
+  const temp = `${target}.${process.pid}.tmp`
+  await fs.writeFile(temp, payload, 'utf-8')
+  await fs.rename(temp, target)
+  return sanitized
+}
+
+export async function deleteProjectData(projectId: string): Promise<void> {
+  try {
+    await fs.unlink(fileFor(projectId))
+  } catch {
+    // ignore missing file
+  }
+}
