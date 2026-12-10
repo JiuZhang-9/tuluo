@@ -9,7 +9,7 @@ import type { DeliveryRecord, ProjectData, VectorFile } from '@shared/types'
 import { isPathInside, normalizePath } from './files'
 import { collectFiles } from './file-ops'
 import { getProjectData, saveProjectData } from './project-data'
-import { createProject, listProjects, requireProject, updateProject } from './storage'
+import { createProject, requireProject, updateProject } from './storage'
 
 function windowOf(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
   return BrowserWindow.fromWebContents(event.sender)
@@ -37,7 +37,11 @@ function cleanDeliveryName(name: string): string {
   return cleaned || name
 }
 
-export async function exportLedger(event: Electron.IpcMainInvokeEvent, projectId: string): Promise<string | null> {
+export async function exportLedger(
+  event: Electron.IpcMainInvokeEvent,
+  projectId: string,
+  outputPath?: string
+): Promise<string | null> {
   const project = await requireProject(projectId)
   const data = await getProjectData(projectId)
   const win = windowOf(event)
@@ -102,29 +106,33 @@ export async function exportLedger(event: Electron.IpcMainInvokeEvent, projectId
   XLSX.utils.book_append_sheet(workbook, deliverySheet, '交付')
 
   const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' }) as Buffer
-  const defaultPath = path.join(app.getPath('documents'), `${project.name}-台账-${stamp()}.xlsx`)
-  const result = win
-    ? await dialog.showSaveDialog(win, {
-        title: '导出项目台账',
-        defaultPath,
-        filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
-      })
-    : await dialog.showSaveDialog({
-        title: '导出项目台账',
-        defaultPath,
-        filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
-      })
-
-  if (result.canceled || !result.filePath) return null
-  await fs.writeFile(result.filePath, buffer)
-  return result.filePath
+  let target = outputPath?.trim()
+  if (!target) {
+    const defaultPath = path.join(app.getPath('documents'), `${project.name}-台账-${stamp()}.xlsx`)
+    const result = win
+      ? await dialog.showSaveDialog(win, {
+          title: '导出项目台账',
+          defaultPath,
+          filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
+        })
+      : await dialog.showSaveDialog({
+          title: '导出项目台账',
+          defaultPath,
+          filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
+        })
+    if (result.canceled || !result.filePath) return null
+    target = result.filePath
+  }
+  await fs.mkdir(path.dirname(target), { recursive: true })
+  await fs.writeFile(target, buffer)
+  return target
 }
 
 export async function createDelivery(
   event: Electron.IpcMainInvokeEvent,
   projectId: string,
   paths: string[],
-  options: { name?: string; cleanNames?: boolean }
+  options: { name?: string; cleanNames?: boolean; outputPath?: string }
 ): Promise<DeliveryRecord | null> {
   const project = await requireProject(projectId)
   const selected = paths.map((item) => normalizePath(item))
@@ -138,23 +146,28 @@ export async function createDelivery(
 
   const win = windowOf(event)
   const safeName = (options.name || `${project.name}-交付`).replace(/[<>:"/\\|?*]/g, '').trim()
-  const defaultPath = path.join(app.getPath('documents'), `${safeName}-${stamp()}.zip`)
-  const result = win
-    ? await dialog.showSaveDialog(win, {
-        title: '打包交付',
-        defaultPath,
-        filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }]
-      })
-    : await dialog.showSaveDialog({
-        title: '打包交付',
-        defaultPath,
-        filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }]
-      })
-  if (result.canceled || !result.filePath) return null
+  let targetPath = options.outputPath?.trim()
+  if (!targetPath) {
+    const defaultPath = path.join(app.getPath('documents'), `${safeName}-${stamp()}.zip`)
+    const result = win
+      ? await dialog.showSaveDialog(win, {
+          title: '打包交付',
+          defaultPath,
+          filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }]
+        })
+      : await dialog.showSaveDialog({
+          title: '打包交付',
+          defaultPath,
+          filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }]
+        })
+    if (result.canceled || !result.filePath) return null
+    targetPath = result.filePath
+  }
+  await fs.mkdir(path.dirname(targetPath), { recursive: true })
 
   const clean = options.cleanNames !== false
   const relativeNames: string[] = []
-  const output = createWriteStream(result.filePath)
+  const output = createWriteStream(targetPath)
   const archive = archiver('zip', { zlib: { level: 9 } })
   const finished = new Promise<void>((resolve, reject) => {
     output.on('close', () => resolve())
@@ -187,8 +200,8 @@ export async function createDelivery(
 
   const record: DeliveryRecord = {
     id: randomUUID(),
-    name: path.basename(result.filePath),
-    outputPath: result.filePath,
+    name: path.basename(targetPath),
+    outputPath: targetPath,
     fileCount: files.length,
     createdAt: Date.now(),
     files: files.map((file) => {
@@ -231,7 +244,8 @@ function decryptBuffer(buffer: Buffer, password: string): Buffer {
 export async function exportProjectPackage(
   event: Electron.IpcMainInvokeEvent,
   projectId: string,
-  password?: string
+  password?: string,
+  outputPath?: string
 ): Promise<string | null> {
   const project = await requireProject(projectId)
   const data = await getProjectData(projectId)
@@ -260,21 +274,26 @@ export async function exportProjectPackage(
     : Buffer.concat([Buffer.from('TLPZ1'), zipBuffer])
 
   const win = windowOf(event)
-  const defaultPath = path.join(app.getPath('documents'), `${project.name}-${stamp()}.tuluo`)
-  const result = win
-    ? await dialog.showSaveDialog(win, {
-        title: '导出项目数据包',
-        defaultPath,
-        filters: [{ name: '图络数据包', extensions: ['tuluo'] }]
-      })
-    : await dialog.showSaveDialog({
-        title: '导出项目数据包',
-        defaultPath,
-        filters: [{ name: '图络数据包', extensions: ['tuluo'] }]
-      })
-  if (result.canceled || !result.filePath) return null
-  await fs.writeFile(result.filePath, payload)
-  return result.filePath
+  let targetPath = outputPath?.trim()
+  if (!targetPath) {
+    const defaultPath = path.join(app.getPath('documents'), `${project.name}-${stamp()}.tuluo`)
+    const result = win
+      ? await dialog.showSaveDialog(win, {
+          title: '导出项目数据包',
+          defaultPath,
+          filters: [{ name: '图络数据包', extensions: ['tuluo'] }]
+        })
+      : await dialog.showSaveDialog({
+          title: '导出项目数据包',
+          defaultPath,
+          filters: [{ name: '图络数据包', extensions: ['tuluo'] }]
+        })
+    if (result.canceled || !result.filePath) return null
+    targetPath = result.filePath
+  }
+  await fs.mkdir(path.dirname(targetPath), { recursive: true })
+  await fs.writeFile(targetPath, payload)
+  return targetPath
 }
 
 export async function revealDelivery(projectId: string, deliveryId: string): Promise<void> {
@@ -284,24 +303,30 @@ export async function revealDelivery(projectId: string, deliveryId: string): Pro
   shell.showItemInFolder(delivery.outputPath)
 }
 
-export async function importProjectPackage(  event: Electron.IpcMainInvokeEvent,
-  password?: string
+export async function importProjectPackage(
+  event: Electron.IpcMainInvokeEvent,
+  password?: string,
+  filePath?: string
 ): Promise<import('@shared/types').Project | null> {
   const win = windowOf(event)
-  const picked = win
-    ? await dialog.showOpenDialog(win, {
-        title: '导入项目数据包',
-        properties: ['openFile'],
-        filters: [{ name: '图络数据包', extensions: ['tuluo'] }]
-      })
-    : await dialog.showOpenDialog({
-        title: '导入项目数据包',
-        properties: ['openFile'],
-        filters: [{ name: '图络数据包', extensions: ['tuluo'] }]
-      })
-  if (picked.canceled || picked.filePaths.length === 0) return null
+  let sourcePath = filePath?.trim()
+  if (!sourcePath) {
+    const picked = win
+      ? await dialog.showOpenDialog(win, {
+          title: '导入项目数据包',
+          properties: ['openFile'],
+          filters: [{ name: '图络数据包', extensions: ['tuluo'] }]
+        })
+      : await dialog.showOpenDialog({
+          title: '导入项目数据包',
+          properties: ['openFile'],
+          filters: [{ name: '图络数据包', extensions: ['tuluo'] }]
+        })
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    sourcePath = picked.filePaths[0]
+  }
 
-  const raw = await fs.readFile(picked.filePaths[0])
+  const raw = await fs.readFile(sourcePath)
   let zipBuffer: Buffer
   if (raw.subarray(0, 5).toString() === 'TLPK1') {
     if (!password) throw new Error('这个数据包已加密，请提供密码')
@@ -359,31 +384,36 @@ export async function importProjectPackage(  event: Electron.IpcMainInvokeEvent,
     expandedPaths: manifest.project.expandedPaths ?? []
   })
   await saveProjectData(project.id, manifest.data)
-  await listProjects()
   return project
 }
 
-export async function openVectorFile(event: Electron.IpcMainInvokeEvent): Promise<VectorFile | null> {
+export async function openVectorFile(
+  event: Electron.IpcMainInvokeEvent,
+  filePath?: string
+): Promise<VectorFile | null> {
   const win = windowOf(event)
-  const picked = win
-    ? await dialog.showOpenDialog(win, {
-        title: '打开地图文件',
-        properties: ['openFile'],
-        filters: [
-          { name: '地图文件', extensions: ['kml', 'kmz', 'geojson', 'json', 'shp', 'zip'] },
-          { name: '所有文件', extensions: ['*'] }
-        ]
-      })
-    : await dialog.showOpenDialog({
-        title: '打开地图文件',
-        properties: ['openFile'],
-        filters: [{ name: '地图文件', extensions: ['kml', 'kmz', 'geojson', 'json', 'shp', 'zip'] }]
-      })
-  if (picked.canceled || picked.filePaths.length === 0) return null
+  let sourcePath = filePath?.trim()
+  if (!sourcePath) {
+    const picked = win
+      ? await dialog.showOpenDialog(win, {
+          title: '打开地图文件',
+          properties: ['openFile'],
+          filters: [
+            { name: '地图文件', extensions: ['kml', 'kmz', 'geojson', 'json', 'shp', 'zip'] },
+            { name: '所有文件', extensions: ['*'] }
+          ]
+        })
+      : await dialog.showOpenDialog({
+          title: '打开地图文件',
+          properties: ['openFile'],
+          filters: [{ name: '地图文件', extensions: ['kml', 'kmz', 'geojson', 'json', 'shp', 'zip'] }]
+        })
+    if (picked.canceled || picked.filePaths.length === 0) return null
+    sourcePath = picked.filePaths[0]
+  }
 
-  const filePath = picked.filePaths[0]
-  const ext = path.extname(filePath).slice(1).toLowerCase()
-  const data = await fs.readFile(filePath)
+  const ext = path.extname(sourcePath).slice(1).toLowerCase()
+  const data = await fs.readFile(sourcePath)
 
   if (ext === 'kmz') {
     const zip = new AdmZip(data)
@@ -393,11 +423,11 @@ export async function openVectorFile(event: Electron.IpcMainInvokeEvent): Promis
     if (!kmlEntry) throw new Error('KMZ 里没有找到 KML 文件')
     const kmlData = zip.readFile(kmlEntry)
     if (!kmlData) throw new Error('KMZ 里的 KML 文件无法读取')
-    return { kind: 'kml', name: path.basename(filePath), data: new Uint8Array(kmlData) }
+    return { kind: 'kml', name: path.basename(sourcePath), data: new Uint8Array(kmlData) }
   }
 
   if (ext === 'shp') {
-    const base = filePath.slice(0, -4)
+    const base = sourcePath.slice(0, -4)
     let dbf: Uint8Array | undefined
     let prj: string | undefined
     try {
@@ -410,16 +440,16 @@ export async function openVectorFile(event: Electron.IpcMainInvokeEvent): Promis
     } catch {
       prj = undefined
     }
-    return { kind: 'shp', name: path.basename(filePath), data: new Uint8Array(data), dbf, prj }
+    return { kind: 'shp', name: path.basename(sourcePath), data: new Uint8Array(data), dbf, prj }
   }
 
   if (ext === 'zip') {
-    return { kind: 'zip', name: path.basename(filePath), data: new Uint8Array(data) }
+    return { kind: 'zip', name: path.basename(sourcePath), data: new Uint8Array(data) }
   }
 
   return {
     kind: ext === 'kml' ? 'kml' : 'geojson',
-    name: path.basename(filePath),
+    name: path.basename(sourcePath),
     data: new Uint8Array(data)
   }
 }

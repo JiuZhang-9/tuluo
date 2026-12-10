@@ -76,15 +76,17 @@ const api: TuluoApi = {
   saveKnowledgePage: (page: Partial<KnowledgePage>) => ipcRenderer.invoke('knowledge:save', page),
   removeKnowledgePage: (id) => ipcRenderer.invoke('knowledge:remove', id),
 
-  exportLedger: (projectId) => ipcRenderer.invoke('export:ledger', projectId),
+  exportLedger: (projectId, outputPath) =>
+    ipcRenderer.invoke('export:ledger', projectId, outputPath),
   createDelivery: (projectId, paths, options) =>
     ipcRenderer.invoke('delivery:create', projectId, paths, options),
   revealDelivery: (projectId, deliveryId) =>
     ipcRenderer.invoke('delivery:reveal', projectId, deliveryId),
-  exportProjectPackage: (projectId, password) =>
-    ipcRenderer.invoke('package:export', projectId, password),
-  importProjectPackage: (password) => ipcRenderer.invoke('package:import', password),
-  openVectorFile: () => ipcRenderer.invoke('map:openVector')
+  exportProjectPackage: (projectId, password, outputPath) =>
+    ipcRenderer.invoke('package:export', projectId, password, outputPath),
+  importProjectPackage: (password, filePath) =>
+    ipcRenderer.invoke('package:import', password, filePath),
+  openVectorFile: (filePath) => ipcRenderer.invoke('map:openVector', filePath)
 }
 
 contextBridge.exposeInMainWorld('tuluo', api)

@@ -75,6 +75,15 @@ function formatPath(relative) {
   return relative.split(path.sep).join('/')
 }
 
+function compareVersions(a, b) {
+  const pa = a.split('.').map(Number)
+  const pb = b.split('.').map(Number)
+  for (let i = 0; i < 3; i += 1) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0)
+  }
+  return 0
+}
+
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
 const explicit = process.argv[2]
 const next = explicit
@@ -168,14 +177,27 @@ try {
   releaseExists = false
 }
 
+let latestVersion = ''
+try {
+  const latestRelease = await api('GET', '/releases/latest')
+  latestVersion = String(latestRelease.tag_name ?? '').replace(/^v/, '')
+} catch {
+  latestVersion = ''
+}
+const isOlder = latestVersion ? compareVersions(next, latestVersion) < 0 : false
+if (isOlder) {
+  console.log(`当前最新版本是 v${latestVersion}，v${next} 将发布为预发布，不会覆盖 latest。`)
+}
+const releaseFlag = isOlder ? '--prerelease' : '--latest'
+
 const assets = [installer, blockmap, latest]
 if (!releaseExists) {
   run(
-    `gh release create v${next} --title "图络 v${next}" --notes-file "${tmpNotes}" --latest`,
+    `gh release create v${next} --title "图络 v${next}" --notes-file "${tmpNotes}" ${releaseFlag}`,
     { env: { ...process.env, GH_TOKEN: token } }
   )
 } else {
-  run(`gh release edit v${next} --notes-file "${tmpNotes}" --latest`, {
+  run(`gh release edit v${next} --notes-file "${tmpNotes}" ${releaseFlag}`, {
     env: { ...process.env, GH_TOKEN: token }
   })
 }

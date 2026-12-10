@@ -59,15 +59,19 @@ export interface TuluoApi {
   saveKnowledgePage: (page: Partial<KnowledgePage>) => Promise<KnowledgePage>
   removeKnowledgePage: (id: string) => Promise<void>
 
-  exportLedger: (projectId: string) => Promise<string | null>
+  exportLedger: (projectId: string, outputPath?: string) => Promise<string | null>
   createDelivery: (
     projectId: string,
     paths: string[],
-    options: { name?: string; cleanNames?: boolean }
+    options: { name?: string; cleanNames?: boolean; outputPath?: string }
   ) => Promise<DeliveryRecord | null>
   revealDelivery: (projectId: string, deliveryId: string) => Promise<void>
-  exportProjectPackage: (projectId: string, password?: string) => Promise<string | null>
-  importProjectPackage: (password?: string) => Promise<Project | null>
-  openVectorFile: () => Promise<VectorFile | null>
+  exportProjectPackage: (
+    projectId: string,
+    password?: string,
+    outputPath?: string
+  ) => Promise<string | null>
+  importProjectPackage: (password?: string, filePath?: string) => Promise<Project | null>
+  openVectorFile: (filePath?: string) => Promise<VectorFile | null>
 }
 

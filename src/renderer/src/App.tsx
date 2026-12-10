@@ -1,11 +1,12 @@
 import { useEffect } from 'react'
-import { Map, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { Toast } from './components/Toast'
 import { HomePage } from './pages/HomePage'
 import { KnowledgePage } from './pages/KnowledgePage'
 import { LibraryPage } from './pages/LibraryPage'
+import { MapPage } from './pages/MapPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { ProjectsPage } from './pages/ProjectsPage'
@@ -65,22 +66,7 @@ export default function App(): React.JSX.Element {
       case 'knowledge':
         return <KnowledgePage />
       case 'map':
-        return (
-          <PlaceholderPage
-            title="项目地图"
-            subtitle="把项目点位、线路、规划范围和资料覆盖范围放到地图上，空间关系一目了然。"
-            Icon={Map}
-            phase="v0.6"
-            features={[
-              '打开 KML / KMZ / GeoJSON / SHP 文件，自动识别坐标系',
-              '项目点位、线路和规划范围叠加显示',
-              '资料图层：按覆盖范围把资料关联到项目',
-              '在地图上框选范围，批量导入影像和数据',
-              '地图截图与项目卡片联动',
-              '离线底图与内网部署支持'
-            ]}
-          />
-        )
+        return <MapPage />
       case 'agent':
         return (
           <PlaceholderPage

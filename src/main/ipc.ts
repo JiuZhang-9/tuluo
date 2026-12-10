@@ -256,20 +256,30 @@ export function registerIpc(): void {
   )
   ipcMain.handle('knowledge:remove', async (_event, id: string) => removeKnowledgePage(id))
 
-  ipcMain.handle('export:ledger', async (event, projectId: string) => exportLedger(event, projectId))
+  ipcMain.handle('export:ledger', async (event, projectId: string, outputPath?: string) =>
+    exportLedger(event, projectId, outputPath)
+  )
   ipcMain.handle(
     'delivery:create',
-    async (event, projectId: string, paths: string[], options: { name?: string; cleanNames?: boolean }) =>
-      createDelivery(event, projectId, paths, options)
+    async (
+      event,
+      projectId: string,
+      paths: string[],
+      options: { name?: string; cleanNames?: boolean; outputPath?: string }
+    ) => createDelivery(event, projectId, paths, options)
   )
   ipcMain.handle('delivery:reveal', async (_event, projectId: string, deliveryId: string) =>
     revealDelivery(projectId, deliveryId)
   )
-  ipcMain.handle('package:export', async (event, projectId: string, password?: string) =>
-    exportProjectPackage(event, projectId, password)
+  ipcMain.handle(
+    'package:export',
+    async (event, projectId: string, password?: string, outputPath?: string) =>
+      exportProjectPackage(event, projectId, password, outputPath)
   )
-  ipcMain.handle('package:import', async (event, password?: string) =>
-    importProjectPackage(event, password)
+  ipcMain.handle('package:import', async (event, password?: string, filePath?: string) =>
+    importProjectPackage(event, password, filePath)
   )
-  ipcMain.handle('map:openVector', async (event) => openVectorFile(event))
+  ipcMain.handle('map:openVector', async (event, filePath?: string) =>
+    openVectorFile(event, filePath)
+  )
 }
