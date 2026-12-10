@@ -1,0 +1,188 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { promises as fs } from 'node:fs'
+import type { ProjectPatch } from '@shared/types'
+import { isPathInside, normalizePath } from './files'
+import { scanDirectory, searchProject } from './scan'
+import {
+  createProject,
+  isAllowedPath,
+  listProjects,
+  removeProject,
+  requireProject,
+  updateProject
+} from './storage'
+import { checkForUpdates, installUpdate } from './updater'
+
+const TEXT_LIMIT = 4 * 1024 * 1024
+
+function windowOf(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
+  return BrowserWindow.fromWebContents(event.sender)
+}
+
+async function assertAllowed(target: string): Promise<string> {
+  const normalized = normalizePath(target)
+  if (!(await isAllowedPath(normalized))) throw new Error('没有权限访问该路径')
+  return normalized
+}
+
+function looksBinary(buffer: Buffer): boolean {
+  const limit = Math.min(buffer.length, 8192)
+  let zeros = 0
+  for (let i = 0; i < limit; i += 1) {
+    if (buffer[i] === 0) zeros += 1
+  }
+  return zeros > 0
+}
+
+export function registerIpc(): void {
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    name: '图络',
+    platform: process.platform,
+    arch: process.arch,
+    electron: process.versions.electron,
+    node: process.versions.node,
+    chrome: process.versions.chrome,
+    userData: app.getPath('userData'),
+    isPackaged: app.isPackaged
+  }))
+
+  ipcMain.handle('dialog:selectFolder', async (event) => {
+    const win = windowOf(event)
+    const result = win
+      ? await dialog.showOpenDialog(win, {
+          title: '选择项目文件夹',
+          buttonLabel: '作为项目打开',
+          properties: ['openDirectory', 'createDirectory']
+        })
+      : await dialog.showOpenDialog({
+          title: '选择项目文件夹',
+          properties: ['openDirectory', 'createDirectory']
+        })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return normalizePath(result.filePaths[0])
+  })
+
+  ipcMain.handle('project:list', () => listProjects())
+
+  ipcMain.handle('project:create', async (_event, rootPath: string) => {
+    if (typeof rootPath !== 'string' || !rootPath.trim()) throw new Error('路径无效')
+    const normalized = normalizePath(rootPath)
+    const stat = await fs.stat(normalized)
+    if (!stat.isDirectory()) throw new Error('请选择一个文件夹')
+    return createProject(normalized)
+  })
+
+  ipcMain.handle('project:update', async (_event, id: string, patch: ProjectPatch) => {
+    if (typeof id !== 'string' || !patch || typeof patch !== 'object') throw new Error('参数无效')
+    return updateProject(id, patch)
+  })
+
+  ipcMain.handle('project:remove', async (_event, id: string) => {
+    if (typeof id !== 'string') throw new Error('参数无效')
+    await removeProject(id)
+  })
+
+  ipcMain.handle('project:openFolder', async (_event, id: string) => {
+    const project = await requireProject(id)
+    const error = await shell.openPath(project.rootPath)
+    if (error) throw new Error(error)
+  })
+
+  ipcMain.handle('project:scan', async (_event, projectId: string, dirPath: string) => {
+    const project = await requireProject(projectId)
+    if (typeof dirPath !== 'string') throw new Error('参数无效')
+    const target = normalizePath(dirPath)
+    if (!isPathInside(target, project.rootPath)) throw new Error('路径不在项目内')
+    const stat = await fs.stat(target)
+    if (!stat.isDirectory()) throw new Error('目标不是文件夹')
+    return scanDirectory(target)
+  })
+
+  ipcMain.handle('project:search', async (_event, projectId: string, query: string) => {
+    const project = await requireProject(projectId)
+    if (typeof query !== 'string') throw new Error('参数无效')
+    return searchProject(project.rootPath, query)
+  })
+
+  ipcMain.handle('file:readText', async (_event, filePath: string) => {
+    const target = await assertAllowed(filePath)
+    const stat = await fs.stat(target)
+    if (!stat.isFile()) throw new Error('不是文件')
+    const handle = await fs.open(target, 'r')
+    try {
+      const length = Math.min(stat.size, TEXT_LIMIT)
+      const buffer = Buffer.alloc(length)
+      await handle.read(buffer, 0, length, 0)
+      if (looksBinary(buffer)) throw new Error('该文件不是文本文件')
+      let content = buffer.toString('utf-8')
+      if (content.charCodeAt(0) === 0xfeff) content = content.slice(1)
+      return { content, truncated: stat.size > TEXT_LIMIT, size: stat.size }
+    } finally {
+      await handle.close()
+    }
+  })
+
+  ipcMain.handle('file:readBinary', async (_event, filePath: string) => {
+    const target = await assertAllowed(filePath)
+    const stat = await fs.stat(target)
+    if (!stat.isFile()) throw new Error('不是文件')
+    if (stat.size > 200 * 1024 * 1024) throw new Error('文件超过 200 MB，暂不支持内嵌预览')
+    const buffer = await fs.readFile(target)
+    return new Uint8Array(buffer)
+  })
+
+  ipcMain.handle('file:open', async (_event, filePath: string) => {
+    const target = await assertAllowed(filePath)
+    const error = await shell.openPath(target)
+    if (error) throw new Error(error)
+  })
+
+  ipcMain.handle('file:reveal', async (_event, filePath: string) => {
+    const target = await assertAllowed(filePath)
+    shell.showItemInFolder(target)
+  })
+
+  ipcMain.handle('shell:openExternal', async (_event, url: string) => {
+    if (typeof url !== 'string') throw new Error('参数无效')
+    let parsed: URL
+    try {
+      parsed = new URL(url)
+    } catch {
+      throw new Error('链接无效')
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('只允许打开网页链接')
+    }
+    await shell.openExternal(parsed.toString())
+  })
+
+  ipcMain.handle('app:openDataDir', async () => {
+    await fs.mkdir(app.getPath('userData'), { recursive: true })
+    const error = await shell.openPath(app.getPath('userData'))
+    if (error) throw new Error(error)
+  })
+
+  ipcMain.handle('window:minimize', (event) => {
+    windowOf(event)?.minimize()
+  })
+
+  ipcMain.handle('window:toggleMaximize', (event) => {
+    const win = windowOf(event)
+    if (!win) return
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+  })
+
+  ipcMain.handle('window:close', (event) => {
+    windowOf(event)?.close()
+  })
+
+  ipcMain.handle('updater:check', async () => {
+    await checkForUpdates(true)
+  })
+
+  ipcMain.handle('updater:install', async () => {
+    await installUpdate()
+  })
+}
