@@ -1,6 +1,6 @@
 {
   "name": "tuluo",
-  "version": "0.10.0",
+  "version": "1.0.0",
   "description": "图络 TuLuo — 以思维导图管理项目与资料",
   "main": "./out/main/index.js",
   "author": "JiuZhang-9",
@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "start": "electron-vite preview",
     "dist:win": "electron-vite build && electron-builder --win --x64 --publish never",
-    "release:gh": "node scripts/release.mjs"
+    "release:gh": "node scripts/release.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -53,6 +54,7 @@
     "electron-vite": "^6.0.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
-    "vite": "^8.4.2"
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
   }
 }

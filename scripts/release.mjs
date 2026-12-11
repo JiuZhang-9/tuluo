@@ -104,6 +104,7 @@ console.log(`\n=== 图络 v${next} 发版 ===`)
 
 run(`npm version ${next} --no-git-tag-version --allow-same-version`)
 run('npm run typecheck')
+run('npm test')
 run('npm run build')
 
 const builderEnv = {

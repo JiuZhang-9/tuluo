@@ -5,6 +5,7 @@ import { registerIpc } from './ipc'
 import { initUpdater } from './updater'
 import { startMcpServer } from './mcp'
 import { startSyncScheduler } from './sync'
+import { backupDataOncePerDay } from './backup'
 
 registerFileScheme()
 
@@ -33,7 +34,7 @@ function createWindow(): BrowserWindow {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       devTools: true
     }
@@ -78,6 +79,7 @@ app.whenReady().then(() => {
   initUpdater()
   void startMcpServer()
   void startSyncScheduler()
+  void backupDataOncePerDay()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
