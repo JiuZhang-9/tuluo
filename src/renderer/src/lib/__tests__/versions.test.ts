@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { FileNode } from '@shared/types'
-import { buildVersionMap, versionBadge, versionGroupMembers } from '../versions'
+import {
+  buildVersionMap,
+  versionBadge,
+  versionDisplayName,
+  versionGroupMembers
+} from '../versions'
 
 function file(name: string, id = name): FileNode {
   return {
@@ -47,5 +52,19 @@ describe('version grouping', () => {
   it('respects manual final version meta', () => {
     const badge = versionBadge(siblings[0], siblings, { finalVersion: true })
     expect(badge?.isFinal).toBe(true)
+  })
+
+  it('groups semantic version names like 修改稿 / 最终版', () => {
+    const list = [
+      file('方案.docx'),
+      file('方案修改稿.docx'),
+      file('方案最终版.docx'),
+      file('方案最终版（真的最终版）.docx'),
+      file('方案最终版2.docx')
+    ]
+    const members = versionGroupMembers(list[0], list)
+    expect(members).toHaveLength(5)
+    expect(versionDisplayName('方案最终版2.docx')).toBe('方案')
+    expect(versionDisplayName('方案修改稿.docx')).toBe('方案')
   })
 })

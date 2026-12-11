@@ -18,21 +18,45 @@ import { Maximize2, Minus, Plus } from 'lucide-react'
 import { useAppStore } from '../store'
 import type { FileNode } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
+import { buildVersionStacks, type VersionStackView } from '../lib/versionStacks'
 import { metaForNode } from '../lib/nodeMeta'
 import { BatchBar } from './BatchBar'
 import { CanvasContextMenu } from './ContextMenu'
+import { VersionStackDialog } from './VersionStackDialog'
 import { buildLayout, type LayoutNode } from './layout'
 import {
   DragTargetContext,
   EntryNode,
   RootNode,
-  VersionGroupNode,
+  VersionStackNode,
   type TuluoFlowNode,
-  type TuluoGroupFlowNode,
   type TuluoNodeData
 } from './nodes'
 
-const nodeTypes = { tuluoRoot: RootNode, tuluoNode: EntryNode, versionGroup: VersionGroupNode }
+const nodeTypes = {
+  tuluoRoot: RootNode,
+  tuluoNode: EntryNode,
+  versionStack: VersionStackNode
+}
+
+type KindFilter = 'all' | 'doc' | 'sheet' | 'pdf' | 'cad' | 'image' | 'video'
+
+const KIND_FILTERS: Array<{ id: KindFilter; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'doc', label: '文档' },
+  { id: 'sheet', label: '表格' },
+  { id: 'pdf', label: 'PDF' },
+  { id: 'cad', label: '图纸' },
+  { id: 'image', label: '图片' },
+  { id: 'video', label: '视频' }
+]
+
+function kindMatches(kind: FileNode['kind'], filter: KindFilter): boolean {
+  if (filter === 'all') return true
+  if (filter === 'doc') return kind === 'word' || kind === 'text' || kind === 'code'
+  if (filter === 'sheet') return kind === 'excel'
+  return kind === filter
+}
 
 const BRANCH_COLORS = [
   '#f0b86e',
@@ -100,6 +124,7 @@ function CanvasInner(): React.JSX.Element {
   const focusUp = useAppStore((s) => s.focusUp)
   const projectData = useAppStore((s) => s.projectData)
   const selectNode = useAppStore((s) => s.selectNode)
+  const previewFile = useAppStore((s) => s.previewFile)
   const expandDirectory = useAppStore((s) => s.expandDirectory)
   const moveNodeTo = useAppStore((s) => s.moveNodeTo)
   const moveNodesTo = useAppStore((s) => s.moveNodesTo)
@@ -109,6 +134,8 @@ function CanvasInner(): React.JSX.Element {
   const notify = useAppStore((s) => s.notify)
   const { setCenter, fitView } = useReactFlow()
   const [menu, setMenu] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const [stackView, setStackView] = useState<VersionStackView | null>(null)
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [dragTargetPath, setDragTargetPath] = useState<string | null>(null)
   const [dragEpoch, setDragEpoch] = useState(0)
   const fitDoneFor = useRef<string | null>(null)
@@ -118,6 +145,30 @@ function CanvasInner(): React.JSX.Element {
     () => buildVersionMap(childrenByDir, nodeMeta),
     [childrenByDir, nodeMeta]
   )
+
+  const versionStacks = useMemo(
+    () => buildVersionStacks(childrenByDir, versionMap, nodeMeta),
+    [childrenByDir, versionMap, nodeMeta]
+  )
+
+  const stackedChildren = versionStacks.childrenByDir
+
+  const filteredChildren = useMemo(() => {
+    if (kindFilter === 'all') return stackedChildren
+    const match = (node: FileNode): boolean => {
+      if (node.isDirectory && !node.path.startsWith('stack:')) return true
+      const stack = versionStacks.stackById.get(node.path)
+      if (stack) {
+        return stack.members.some((member) => kindMatches(member.node.kind, kindFilter))
+      }
+      return kindMatches(node.kind, kindFilter)
+    }
+    const result: Record<string, FileNode[]> = {}
+    for (const [dir, list] of Object.entries(stackedChildren)) {
+      result[dir] = list.filter(match)
+    }
+    return result
+  }, [stackedChildren, kindFilter, versionStacks.stackById])
 
   const deliveredMtimes = useMemo(() => {
     const map = new Map<string, number>()
@@ -141,8 +192,8 @@ function CanvasInner(): React.JSX.Element {
   }, [childrenByDir])
 
   const fullLayout = useMemo(
-    () => (rootNode ? buildLayout(rootNode, childrenByDir, expandedDirs, loadingDirs) : null),
-    [rootNode, childrenByDir, expandedDirs, loadingDirs]
+    () => (rootNode ? buildLayout(rootNode, filteredChildren, expandedDirs, loadingDirs) : null),
+    [rootNode, filteredChildren, expandedDirs, loadingDirs]
   )
 
   const focusRoot = useMemo(() => {
@@ -154,9 +205,9 @@ function CanvasInner(): React.JSX.Element {
   const layout = useMemo(
     () =>
       focusRoot
-        ? buildLayout(focusRoot, childrenByDir, expandedDirs, loadingDirs, Boolean(focusDir))
+        ? buildLayout(focusRoot, filteredChildren, expandedDirs, loadingDirs, Boolean(focusDir))
         : null,
-    [focusRoot, focusDir, childrenByDir, expandedDirs, loadingDirs]
+    [focusRoot, focusDir, filteredChildren, expandedDirs, loadingDirs]
   )
 
   const overview = useMemo(() => {
@@ -190,14 +241,15 @@ function CanvasInner(): React.JSX.Element {
   const selectedChain = useMemo(() => {
     const chain = new Set<string>()
     if (!layout || !selectedPath) return chain
-    let current: string | undefined = selectedPath
+    let current: string | undefined =
+      versionStacks.stackByMember.get(selectedPath) ?? selectedPath
     while (current) {
       chain.add(current)
       const currentNode: FileNode | undefined = layout.byPath.get(current)?.node
       current = currentNode?.parentPath || undefined
     }
     return chain
-  }, [layout, selectedPath])
+  }, [layout, selectedPath, versionStacks.stackByMember])
 
   const branchColorMap = useMemo(() => {
     const map = new Map<string, string>()
@@ -212,98 +264,69 @@ function CanvasInner(): React.JSX.Element {
         map.set(item.node.path, '#3ddc97')
         continue
       }
-      const first = item.node.path.slice(basePath.length + 1).split(/[\\/]/)[0]
+      const stack = versionStacks.stackById.get(item.node.path)
+      const realPath = stack ? stack.members[0].node.path : item.node.path
+      const first = realPath.slice(basePath.length + 1).split(/[\\/]/)[0]
       const firstPath = `${basePath}${separator}${first}`
       map.set(item.node.path, branchColorForIndex(indexByPath.get(firstPath) ?? 0))
     }
     return map
-  }, [layout, rootNode, focusRoot, childrenByDir])
+  }, [layout, rootNode, focusRoot, childrenByDir, versionStacks.stackById])
 
   const flowNodes = useMemo<TuluoFlowNode[]>(() => {
     if (!layout || !rootNode) return []
     const basePath = focusRoot?.path ?? rootNode.path
     return layout.nodes.map((item) => {
+      const stack = versionStacks.stackById.get(item.node.path)
+      const realNode = stack?.representative ?? item.node
       const version = versionMap.get(item.node.path)
       const isProjectRoot = item.node.path === rootNode.path && !focusDir
       const branchColor = branchColorMap.get(item.node.path) ?? '#6ea8fe'
+      const selected = stack
+        ? stack.members.some((member) => selectedPaths.includes(member.node.path))
+        : selectedPaths.includes(item.node.path)
       const data: TuluoNodeData = {
-        node: item.node,
-        expanded: item.expanded,
-        loading: item.loading,
-        childCount: item.childCount,
-        selected: selectedPaths.includes(item.node.path),
-        meta: metaForNode(nodeMeta, item.node),
-        versionLabel: version?.label,
-        versionCount: version?.count,
-        isFinal: version?.isFinal,
-        album: item.node.isDirectory && albumDirs.has(item.node.path),
+        node: realNode,
+        expanded: stack ? false : item.expanded,
+        loading: stack ? false : item.loading,
+        childCount: stack
+          ? null
+          : item.node.isDirectory
+            ? (childrenByDir[item.node.path]?.length ?? item.childCount)
+            : item.childCount,
+        selected,
+        meta: metaForNode(nodeMeta, realNode),
+        versionLabel: stack ? undefined : version?.label,
+        versionCount: stack ? undefined : version?.count,
+        isFinal: stack ? undefined : version?.isFinal,
+        album: !stack && item.node.isDirectory && albumDirs.has(item.node.path),
         changedSinceDelivery:
+          !stack &&
           !item.node.isDirectory &&
           (deliveredMtimes.get(item.node.path) ?? 0) > 0 &&
           item.node.mtimeMs > (deliveredMtimes.get(item.node.path) ?? 0) + 500,
         overview: isProjectRoot ? overview : undefined,
         branchColor,
-        dateLabel: compactDateTime(item.node.mtimeMs),
-        isFocusRoot: Boolean(focusDir) && item.node.path === basePath
+        dateLabel: compactDateTime(realNode.mtimeMs),
+        isFocusRoot: Boolean(focusDir) && item.node.path === basePath,
+        stack
       }
       return {
         id: item.node.path,
-        type: isProjectRoot ? 'tuluoRoot' : 'tuluoNode',
+        type: isProjectRoot ? 'tuluoRoot' : stack ? 'versionStack' : 'tuluoNode',
         position: { x: item.x, y: item.y },
         data,
         width: item.width,
         height: item.height,
         style: { width: item.width, height: item.height },
-        draggable: item.node.path !== basePath,
+        draggable: item.node.path !== basePath && !stack,
         selectable: false,
         connectable: false,
         deletable: false,
         zIndex: 1
       }
     })
-  }, [layout, rootNode, focusRoot, focusDir, selectedPath, selectedPaths, overview, nodeMeta, versionMap, albumDirs, deliveredMtimes, dragEpoch, branchColorMap])
-
-  const groupNodes = useMemo<TuluoGroupFlowNode[]>(() => {
-    if (!layout) return []
-    const seen = new Set<string>()
-    const result: TuluoGroupFlowNode[] = []
-    for (const badge of versionMap.values()) {
-      const paths = badge.members.map((member) => member.node.path)
-      const key = [...paths].sort().join('|')
-      if (seen.has(key)) continue
-      seen.add(key)
-      const members = paths
-        .map((target) => layout.byPath.get(target))
-        .filter((item): item is NonNullable<typeof item> => Boolean(item))
-      if (members.length < 2) continue
-      const minX = Math.min(...members.map((item) => item.x))
-      const minY = Math.min(...members.map((item) => item.y))
-      const maxX = Math.max(...members.map((item) => item.x + item.width))
-      const maxY = Math.max(...members.map((item) => item.y + item.height))
-      result.push({
-        id: `group:${key}`,
-        type: 'versionGroup',
-        position: { x: minX - 10, y: minY - 12 },
-        data: { label: '版本组', count: members.length },
-        style: {
-          width: maxX - minX + 20,
-          height: maxY - minY + 22,
-          pointerEvents: 'none'
-        },
-        zIndex: 0,
-        draggable: false,
-        selectable: false,
-        connectable: false,
-        deletable: false
-      })
-    }
-    return result
-  }, [layout, versionMap])
-
-  const allNodes = useMemo(
-    () => [...groupNodes, ...flowNodes] as unknown as TuluoFlowNode[],
-    [groupNodes, flowNodes]
-  )
+  }, [layout, rootNode, focusRoot, focusDir, selectedPath, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap])
 
   const flowEdges = useMemo<Edge[]>(() => {
     if (!layout || !rootNode) return []
@@ -333,6 +356,10 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (event, node) => {
+      if (node.data.stack) {
+        setStackView(node.data.stack)
+        return
+      }
       const mode = event.metaKey || event.ctrlKey ? 'toggle' : event.shiftKey ? 'add' : 'single'
       selectNode(node.data.node, mode)
     },
@@ -341,6 +368,10 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeDoubleClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (_event, node) => {
+      if (node.data.stack) {
+        previewFile(node.data.stack.representative)
+        return
+      }
       const target = node.data.node
       if (target.isDirectory) {
         void (async () => {
@@ -353,11 +384,15 @@ function CanvasInner(): React.JSX.Element {
         notify('error', error instanceof Error ? error.message : '打开文件失败')
       })
     },
-    [expandDirectory, setFocusDir, notify]
+    [expandDirectory, setFocusDir, previewFile, notify]
   )
 
   const onNodeContextMenu: NodeMouseHandler<TuluoFlowNode> = useCallback((event, node) => {
     event.preventDefault()
+    if (node.data.stack) {
+      setStackView(node.data.stack)
+      return
+    }
     setMenu({ node: node.data.node, x: event.clientX, y: event.clientY })
   }, [])
 
@@ -375,6 +410,7 @@ function CanvasInner(): React.JSX.Element {
       let best: LayoutNode | null = null
       for (const candidate of layout.nodes) {
         if (!candidate.node.isDirectory) continue
+        if (candidate.node.path.startsWith('stack:')) continue
         if (candidate.node.path === dragged.path) continue
         if (dragged.isDirectory && isUnderPath(candidate.node.path, dragged.path)) continue
         if (
@@ -453,6 +489,17 @@ function CanvasInner(): React.JSX.Element {
     return () => clearTimeout(timer)
   }, [layout, currentProjectId, focusDir, fitView])
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void fitView({ padding: 0.22, duration: 180 })
+    }, 100)
+    return () => clearTimeout(timer)
+  }, [kindFilter, fitView])
+
+  useEffect(() => {
+    if (focusPath) setKindFilter('all')
+  }, [focusPath])
+
   const focusHandled = useRef<string | null>(null)
   useEffect(() => {
     if (!focusPath) {
@@ -464,7 +511,8 @@ function CanvasInner(): React.JSX.Element {
       setFocusDir(null)
       return
     }
-    const item = layout?.byPath.get(focusPath)
+    const stackId = versionStacks.stackByMember.get(focusPath)
+    const item = layout?.byPath.get(focusPath) ?? (stackId ? layout?.byPath.get(stackId) : undefined)
     if (!item) return
     focusHandled.current = focusPath
     const timer = setTimeout(() => {
@@ -475,7 +523,7 @@ function CanvasInner(): React.JSX.Element {
       clearFocus()
     }, 80)
     return () => clearTimeout(timer)
-  }, [focusPath, focusDir, setFocusDir, layout, setCenter, clearFocus])
+  }, [focusPath, focusDir, setFocusDir, layout, setCenter, clearFocus, versionStacks.stackByMember])
 
   if (!rootNode || !layout) {
     return <div className="grid h-full place-items-center text-[12px] text-dim">正在读取项目…</div>
@@ -485,7 +533,7 @@ function CanvasInner(): React.JSX.Element {
     <>
       <DragTargetContext.Provider value={dragTargetPath}>
         <ReactFlow
-          nodes={allNodes}
+          nodes={flowNodes}
           edges={flowEdges}
           nodeTypes={nodeTypes}
           onInit={onInit}
@@ -547,6 +595,17 @@ function CanvasInner(): React.JSX.Element {
           </button>
         </div>
       ) : null}
+      <div className="canvas-filters">
+        {KIND_FILTERS.map((filter) => (
+          <button
+            key={filter.id}
+            className={`canvas-filter ${kindFilter === filter.id ? 'active' : ''}`}
+            onClick={() => setKindFilter(filter.id)}
+          >
+            {filter.label}
+          </button>
+        ))}
+      </div>
       <BatchBar />
       {menu ? (
         <CanvasContextMenu
@@ -556,6 +615,7 @@ function CanvasInner(): React.JSX.Element {
           onClose={() => setMenu(null)}
         />
       ) : null}
+      <VersionStackDialog stack={stackView} onClose={() => setStackView(null)} />
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 text-[10.5px] text-dim">
         滚轮缩放 · 拖动节点到文件夹可移动 · 双击文件夹进入 · Esc 返回上一级
       </div>

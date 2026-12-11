@@ -1,7 +1,8 @@
 import { createContext, useContext } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import { ChevronRight, Images, Loader2, Network, StickyNote } from 'lucide-react'
+import { ChevronRight, Images, Layers, Loader2, Network, StickyNote } from 'lucide-react'
 import type { FileNode, NodeMeta } from '@shared/types'
+import type { VersionStackView } from '../lib/versionStacks'
 import { KindIcon } from '../lib/fileIcons'
 import { useAppStore } from '../store'
 
@@ -21,6 +22,7 @@ export interface TuluoNodeData extends Record<string, unknown> {
   branchColor?: string
   dateLabel?: string
   isFocusRoot?: boolean
+  stack?: VersionStackView
 }
 
 export interface TuluoGroupData extends Record<string, unknown> {
@@ -28,7 +30,7 @@ export interface TuluoGroupData extends Record<string, unknown> {
   count: number
 }
 
-export type TuluoFlowNode = Node<TuluoNodeData, 'tuluoRoot' | 'tuluoNode'>
+export type TuluoFlowNode = Node<TuluoNodeData, 'tuluoRoot' | 'tuluoNode' | 'versionStack'>
 
 export type TuluoGroupFlowNode = Node<TuluoGroupData, 'versionGroup'>
 
@@ -40,6 +42,29 @@ export function VersionGroupNode({ data }: NodeProps<TuluoGroupFlowNode>): React
       <span className="version-group-label">
         {data.label} · {data.count}
       </span>
+    </div>
+  )
+}
+
+export function VersionStackNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
+  const { stack, selected, branchColor } = data
+  const dragTarget = useContext(DragTargetContext)
+  const accent = branchColor ?? '#6ea8fe'
+  if (!stack) return <div />
+  const dropActive = dragTarget === stack.id
+
+  return (
+    <div
+      className={`node-card version-stack ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''}`}
+      title={`${stack.label} · ${stack.count} 个版本\n${stack.members.map((member) => member.node.name).join('\n')}`}
+      style={{ borderColor: `${accent}33` }}
+    >
+      <span className="node-accent" style={{ background: accent }} />
+      <Layers size={14.5} className="flex-none" style={{ color: accent }} />
+      <span className="node-name">{stack.label}</span>
+      {stack.isFinal ? <span className="version-badge final">定稿</span> : null}
+      <span className="stack-count">+{stack.count - 1}</span>
+      <Handle type="target" position={Position.Left} id="l" />
     </div>
   )
 }
@@ -101,15 +126,19 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
   const count = childCount ?? null
 
   return (
-    <div
-      className={`node-card ${isFolder ? 'folder' : ''} ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''} ${isFocusRoot ? 'focus-root' : ''}`}
-      title={meta?.note ? `${node.name}\n备注：${meta.note}` : node.path}
-      style={
-        accent
-          ? { borderColor: `${accent}${meta?.color ? '66' : '2e'}` }
-          : undefined
-      }
-    >
+    <div className="node-shell">
+      {selected ? (
+        <span className="node-type-tab">{isFolder ? '文件夹' : '文件'}</span>
+      ) : null}
+      <div
+        className={`node-card ${isFolder ? 'folder' : ''} ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''} ${isFocusRoot ? 'focus-root' : ''}`}
+        title={meta?.note ? `${node.name}\n备注：${meta.note}` : node.path}
+        style={
+          accent
+            ? { borderColor: `${accent}${meta?.color ? '66' : '2e'}` }
+            : undefined
+        }
+      >
       {accent ? (
         <span
           className="node-accent"
@@ -178,6 +207,7 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
 
       <Handle type="target" position={Position.Left} id="l" />
       {isFolder ? <Handle type="source" position={Position.Right} id="r" /> : null}
+      </div>
     </div>
   )
 }

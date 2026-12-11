@@ -28,15 +28,29 @@ function normalizeBase(value: string): string {
     .trim()
 }
 
-function extractVersion(rawName: string): { base: string; token: string | null; isFinal: boolean } {
+function extractVersion(rawName: string): {
+  base: string
+  display: string
+  token: string | null
+  isFinal: boolean
+} {
   let working = baseName(rawName).trim()
   let token: string | null = null
   const isFinal = FINAL_WORDS.test(working)
+
+  working = working.replace(
+    /[\s._\-—–]*[\(（]([^()（）]*)[\)）][\s._\-—–]*$/,
+    (full, inner: string) => (FINAL_WORDS.test(inner) ? '' : full)
+  )
 
   const patterns: Array<{ re: RegExp; label: (match: RegExpMatchArray) => string }> = [
     { re: /[\s._\-—–]*(?:v|ver|rev|r)\.?\s*(\d+(?:\.\d+)*)$/i, label: (m) => `v${m[1]}` },
     { re: /[\s._\-—–]*第\s*(\d+)\s*版$/, label: (m) => `第${m[1]}版` },
     { re: /[\s._\-—–]*(?:版本|版)\s*(\d+)$/, label: (m) => `版本${m[1]}` },
+    {
+      re: /[\s._\-—–]*(最终版?|定稿版?|终版|修改稿?|修订稿?|送审稿?|报批稿?|过程稿?|初稿)\s*(\d+)$/,
+      label: (m) => `${m[1]}${m[2]}`
+    },
     { re: /[\s._\-—–]*(\d{4}[-_.]\d{1,2}[-_.]\d{1,2})$/, label: (m) => m[1] },
     { re: /[\s._\-—–]*(\d{8})$/, label: (m) => m[1] },
     { re: /[\s._\-—–]*[\(（](\d+)[\)）]$/, label: (m) => `(${m[1]})` }
@@ -52,14 +66,23 @@ function extractVersion(rawName: string): { base: string; token: string | null; 
   }
 
   working = working
-    .replace(/[\s._\-—–]*(最终版?|定稿版?|终版|final|副本|复制|copy|修改版?)[\s._\-—–]*$/gi, '')
+    .replace(
+      /[\s._\-—–]*(最终版?|定稿版?|终版|final|副本|复制|copy|修改稿?|修订稿?|送审稿?|报批稿?|过程稿?|初稿|新版|旧版|备份)\s*\d*[\s._\-—–]*$/gi,
+      ''
+    )
     .trim()
 
+  const display = working || baseName(rawName).trim()
   return {
-    base: normalizeBase(working) || normalizeBase(baseName(rawName)),
+    base: normalizeBase(display) || normalizeBase(baseName(rawName)),
+    display,
     token,
     isFinal
   }
+}
+
+export function versionDisplayName(rawName: string): string {
+  return extractVersion(rawName).display
 }
 
 function groupFiles(siblings: FileNode[]): Map<string, FileNode[]> {

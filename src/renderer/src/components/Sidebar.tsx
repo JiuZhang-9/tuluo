@@ -42,10 +42,10 @@ export function Sidebar(): React.JSX.Element {
     view === item.view || (item.view === 'projects' && view === 'project')
 
   return (
-    <aside className="sidebar">
-      <button className="btn btn-primary w-full" onClick={() => void createProject()}>
+    <aside className={`sidebar ${view === 'project' ? 'sidebar-rail' : ''}`}>
+      <button className="btn btn-primary w-full" onClick={() => void createProject()} title="新建项目">
         <Plus size={15} strokeWidth={2.2} />
-        新建项目
+        <span className="sidebar-label">新建项目</span>
       </button>
 
       <div className="section-title mt-6 mb-2 px-2.5">工作区</div>
@@ -60,7 +60,7 @@ export function Sidebar(): React.JSX.Element {
               title={item.planned ? `${item.label} · 规划中` : item.label}
             >
               <Icon size={15.5} strokeWidth={1.85} />
-              <span>{item.label}</span>
+              <span className="sidebar-label">{item.label}</span>
               {item.planned ? <span className="nav-dot" /> : null}
             </button>
           )
@@ -72,11 +72,12 @@ export function Sidebar(): React.JSX.Element {
         <button
           className={`nav-item ${view === 'settings' ? 'active' : ''}`}
           onClick={() => setView('settings')}
+          title="设置"
         >
           <Settings size={15.5} strokeWidth={1.85} />
-          <span>设置</span>
+          <span className="sidebar-label">设置</span>
         </button>
-        <div className="px-1 text-[10px] leading-relaxed text-dim">
+        <div className="sidebar-version px-1 text-[10px] leading-relaxed text-dim">
           {appInfo ? `图络 v${appInfo.version}` : '图络'} · 本地优先
         </div>
       </div>
