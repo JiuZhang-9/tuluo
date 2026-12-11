@@ -3,6 +3,8 @@ import path from 'node:path'
 import { registerFileProtocol, registerFileScheme } from './protocol'
 import { registerIpc } from './ipc'
 import { initUpdater } from './updater'
+import { startMcpServer } from './mcp'
+import { startSyncScheduler } from './sync'
 
 registerFileScheme()
 
@@ -74,6 +76,8 @@ app.whenReady().then(() => {
 
   mainWindow = createWindow()
   initUpdater()
+  void startMcpServer()
+  void startSyncScheduler()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

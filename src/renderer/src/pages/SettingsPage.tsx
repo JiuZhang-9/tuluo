@@ -1,16 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
   CheckCircle2,
+  Cloud,
   Database,
   Download,
   FolderOpen,
   GitBranch,
+  KeyRound,
   Loader2,
+  Lock,
   RefreshCw,
   Rocket,
-  ShieldCheck
+  ShieldCheck,
+  Unplug
 } from 'lucide-react'
+import type { SyncStatus } from '@shared/types'
+import { ConfirmDialog } from '../components/Dialog'
+import { formatDate } from '../lib/format'
 import { useAppStore } from '../store'
 
 const REPO_URL = 'https://github.com/JiuZhang-9/tuluo'
@@ -37,12 +44,12 @@ function Section({
 
 const ROADMAP = [
   ['0.1', '核心画布、项目文件夹、文件预览、自动更新', '已完成'],
-  ['0.2', '文件操作、版本组、备注与颜色、撤销栈', '下一步'],
-  ['0.3', 'Office / CAD 预览、缩略图、相册视图', '计划中'],
-  ['0.4', '任务、时间轴、审查记录、台账导出', '计划中'],
-  ['0.5', '资料库、知识库、全文搜索', '计划中'],
-  ['0.6', '项目地图、打包交付、数据包导入导出', '计划中'],
-  ['0.7', 'AI 智能体（MCP）、云同步、macOS 构建', '计划中']
+  ['0.2', '文件操作、版本组、备注与颜色、撤销栈', '已完成'],
+  ['0.3', 'Office / CAD 预览、缩略图', '已完成'],
+  ['0.4', '任务、时间轴、审查记录、台账导出', '已完成'],
+  ['0.5', '资料库、知识库、全文搜索', '已完成'],
+  ['0.6', '项目地图、打包交付、数据包导入导出', '已完成'],
+  ['0.7', 'MCP 智能体、加密同步、macOS 构建', '进行中']
 ]
 
 export function SettingsPage(): React.JSX.Element {
@@ -52,6 +59,111 @@ export function SettingsPage(): React.JSX.Element {
   const installUpdate = useAppStore((s) => s.installUpdate)
   const notify = useAppStore((s) => s.notify)
   const [opening, setOpening] = useState(false)
+  const [sync, setSync] = useState<SyncStatus | null>(null)
+  const [syncPassword, setSyncPassword] = useState('')
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [syncConfirm, setSyncConfirm] = useState(false)
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        setSync(await window.tuluo.syncStatus())
+      } catch {
+        // ignore
+      }
+    })()
+    return window.tuluo.onSyncStatus((status) => setSync(status))
+  }, [])
+
+  const refreshSync = async (): Promise<void> => {
+    try {
+      setSync(await window.tuluo.syncStatus())
+    } catch (error) {
+      notify('error', `读取同步状态失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  const chooseSyncFolder = async (): Promise<void> => {
+    try {
+      const folder = await window.tuluo.selectFolder()
+      if (!folder) return
+      setSyncBusy(true)
+      const next = await window.tuluo.syncConfigure({ folder })
+      setSync(next)
+      notify('success', '同步文件夹已设置，请继续设置同步密码')
+    } catch (error) {
+      notify('error', `设置同步文件夹失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const saveSyncPassword = async (): Promise<void> => {
+    if (!syncPassword.trim()) {
+      notify('error', '请输入同步密码')
+      return
+    }
+    setSyncBusy(true)
+    try {
+      const next = await window.tuluo.syncConfigure({ password: syncPassword.trim() })
+      setSync(next)
+      setSyncPassword('')
+      notify('success', '同步密码已保存（本机加密存储）')
+    } catch (error) {
+      notify('error', `保存同步密码失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const setSyncEnabled = async (enabled: boolean): Promise<void> => {
+    if (enabled && (!sync?.configured || !sync.passwordSet)) {
+      notify('error', '请先设置同步文件夹和同步密码')
+      return
+    }
+    setSyncBusy(true)
+    try {
+      const next = await window.tuluo.syncConfigure({ enabled })
+      setSync(next)
+      if (enabled) notify('success', '自动同步已开启，每 60 秒同步一次')
+    } catch (error) {
+      notify('error', `切换同步失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const runSync = async (): Promise<void> => {
+    setSyncBusy(true)
+    try {
+      const result = await window.tuluo.syncRun()
+      await refreshSync()
+      notify(
+        'success',
+        `同步完成：上传 ${result.uploaded} · 下载 ${result.downloaded} · 跳过 ${result.skipped}${
+          result.conflicts ? ` · 冲突/错误 ${result.conflicts}` : ''
+        }`
+      )
+      if (result.message) notify('info', result.message)
+    } catch (error) {
+      notify('error', `同步失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const disconnect = async (): Promise<void> => {
+    setSyncBusy(true)
+    try {
+      const next = await window.tuluo.syncDisconnect()
+      setSync(next)
+      notify('success', '已断开加密同步')
+    } catch (error) {
+      notify('error', `断开同步失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setSyncBusy(false)
+    }
+  }
 
   const statusText = (() => {
     switch (updateStatus.state) {
@@ -173,6 +285,100 @@ export function SettingsPage(): React.JSX.Element {
             </div>
           </Section>
 
+          <Section
+            title="加密同步"
+            description="把项目元数据、任务、审查、备注和知识库加密后放进 OneDrive / Nutstore / WPS 等同步文件夹，实现多台电脑之间的端到端加密同步。"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="grid h-9 w-9 place-items-center rounded-lg border border-white/8 bg-white/[0.03]">
+                  <Cloud size={16} className={sync?.enabled ? 'text-accent' : 'text-muted'} />
+                </div>
+                <div>
+                  <div className="text-[11.5px] text-text">
+                    {!sync?.configured
+                      ? '未配置'
+                      : sync.enabled
+                        ? '自动同步已开启'
+                        : '已配置，自动同步关闭'}
+                  </div>
+                  <div className="mt-0.5 max-w-[440px] truncate text-[10px] text-dim" title={sync?.folder}>
+                    {sync?.folder || '选择一个云盘里的同步文件夹'}
+                  </div>
+                </div>
+              </div>
+              <div className="ml-auto flex items-center gap-2">
+                <button className="btn" disabled={syncBusy} onClick={() => void chooseSyncFolder()}>
+                  <FolderOpen size={13.5} />
+                  选择文件夹
+                </button>
+                <button
+                  className="btn"
+                  disabled={syncBusy || !sync?.configured || !sync.passwordSet}
+                  onClick={() => void runSync()}
+                >
+                  {syncBusy ? <Loader2 size={13.5} className="animate-spin" /> : <RefreshCw size={13.5} />}
+                  立即同步
+                </button>
+                {sync?.configured ? (
+                  <button
+                    className="icon-btn"
+                    title="断开同步"
+                    onClick={() => setSyncConfirm(true)}
+                  >
+                    <Unplug size={14} />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 text-[10.5px] text-dim">
+                <KeyRound size={11} />
+                同步密码
+              </div>
+              <input
+                className="input h-8 w-[220px]"
+                type="password"
+                value={syncPassword}
+                placeholder={sync?.passwordSet ? '已设置，输入新密码可更换' : '至少 6 位'}
+                onChange={(event) => setSyncPassword(event.target.value)}
+              />
+              <button
+                className="btn h-8 px-2.5 text-[11px]"
+                disabled={syncBusy || !syncPassword.trim()}
+                onClick={() => void saveSyncPassword()}
+              >
+                保存密码
+              </button>
+              <label className="ml-2 flex items-center gap-1.5 text-[10.5px] text-muted">
+                <input
+                  type="checkbox"
+                  checked={Boolean(sync?.enabled)}
+                  disabled={syncBusy || !sync?.configured || !sync.passwordSet}
+                  onChange={(event) => void setSyncEnabled(event.target.checked)}
+                />
+                开启自动同步（每 60 秒）
+              </label>
+              {sync?.passwordSet ? (
+                <span className="badge border-accent/20 text-accent">
+                  <Lock size={9} /> 密码已加密保存
+                </span>
+              ) : null}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[10px] text-dim">
+              <span>设备 ID：{sync?.deviceId?.slice(0, 8) ?? '—'}</span>
+              <span>上次同步：{sync?.lastSyncAt ? formatDate(sync.lastSyncAt) : '还没有'}</span>
+              {sync?.lastError ? <span className="text-rose">最近错误：{sync.lastError}</span> : null}
+            </div>
+
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-blue/15 bg-blue/[0.045] px-3 py-2.5 text-[10.5px] leading-relaxed text-muted">
+              <ShieldCheck size={14} className="mt-0.5 flex-none text-blue" />
+              同步文件使用 AES-256-GCM 加密，密码只在本机通过系统安全存储保存；原项目文件不会上传，只同步图络的元数据、任务、审查、备注和知识库。
+            </div>
+          </Section>
+
           <Section title="路线图" description="按 GitHub 提交和 Release 推进，所有版本都可自动更新。">
             <div className="flex flex-col">
               {ROADMAP.map(([version, title, state], index) => (
@@ -213,6 +419,16 @@ export function SettingsPage(): React.JSX.Element {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={syncConfirm}
+        title="断开加密同步"
+        message="断开后本机不再自动同步，同步文件夹里的加密文件不会被删除。重新配置文件夹和密码即可恢复。"
+        confirmText="断开"
+        danger
+        onClose={() => setSyncConfirm(false)}
+        onConfirm={() => void disconnect()}
+      />
     </div>
   )
 }

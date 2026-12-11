@@ -158,3 +158,7 @@ export async function requireProject(id: string): Promise<Project> {
   if (!project) throw new Error('项目不存在或已被移除')
   return project
 }
+
+export async function reloadProjects(): Promise<void> {
+  projects = null
+}

@@ -116,3 +116,7 @@ export async function isLibraryFilePath(target: string): Promise<boolean> {
   const list = await load()
   return list.some((item) => item.filePath && normalizePath(item.filePath).toLowerCase() === normalized)
 }
+
+export async function reloadLibrary(): Promise<void> {
+  cache = null
+}

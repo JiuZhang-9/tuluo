@@ -25,6 +25,15 @@ import {
   openVectorFile,
   revealDelivery
 } from './exports'
+import {
+  getAgentStatus,
+  listAgentLogs,
+  resetAgentToken,
+  setMcpConfig,
+  startMcpServer,
+  stopMcpServer
+} from './mcp'
+import { configureSync, disconnectSync, getSyncStatus, runSync } from './sync'
 
 const TEXT_LIMIT = 4 * 1024 * 1024
 
@@ -282,4 +291,22 @@ export function registerIpc(): void {
   ipcMain.handle('map:openVector', async (event, filePath?: string) =>
     openVectorFile(event, filePath)
   )
+
+  ipcMain.handle('agent:status', () => getAgentStatus())
+  ipcMain.handle('agent:start', () => setMcpConfig({ enabled: true }))
+  ipcMain.handle('agent:stop', () => setMcpConfig({ enabled: false }))
+  ipcMain.handle('agent:config', async (_event, config: { enabled?: boolean; port?: number }) =>
+    setMcpConfig(config)
+  )
+  ipcMain.handle('agent:resetToken', async () => resetAgentToken())
+  ipcMain.handle('agent:logs', () => listAgentLogs())
+  ipcMain.handle('agent:stopServer', () => stopMcpServer())
+  ipcMain.handle('agent:startServer', () => startMcpServer())
+
+  ipcMain.handle('sync:status', () => getSyncStatus())
+  ipcMain.handle('sync:configure', async (_event, config: Parameters<typeof configureSync>[0]) =>
+    configureSync(config)
+  )
+  ipcMain.handle('sync:run', () => runSync())
+  ipcMain.handle('sync:disconnect', () => disconnectSync())
 }

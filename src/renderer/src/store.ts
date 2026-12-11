@@ -97,6 +97,7 @@ interface AppState {
 
 let subscribed = false
 let fsSubscribed = false
+let syncSubscribed = false
 let searchToken = 0
 let persistTimer: ReturnType<typeof setTimeout> | null = null
 let dataSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -220,6 +221,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
         if (state.currentProjectId !== payload.projectId) return
         for (const dir of payload.dirs) {
           if (state.childrenByDir[dir]) void get().reloadDir(dir)
+        }
+      })
+    }
+    if (!syncSubscribed) {
+      syncSubscribed = true
+      api.onSyncApplied((result) => {
+        void get().refreshProjects()
+        const currentId = get().currentProjectId
+        if (currentId) void get().loadProjectData(currentId)
+        if (result.downloaded > 0) {
+          get().notify(
+            'info',
+            `加密同步已更新 ${result.downloaded} 项本机数据${
+              result.conflicts ? `，${result.conflicts} 项有冲突/错误` : ''
+            }`
+          )
         }
       })
     }

@@ -27,6 +27,29 @@ nsis:
   uninstallerIcon: build/icon.ico
   installerHeaderIcon: build/icon.ico
   deleteAppDataOnUninstall: false
+mac:
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+  category: public.app-category.productivity
+  icon: build/icon.png
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  artifactName: TuLuo-${version}-${arch}.${ext}
+  extendInfo:
+    NSDocumentsFolderUsageDescription: 图络需要读取你选择的项目文件夹。
+    NSDownloadsFolderUsageDescription: 图络需要读取和导出交付包、数据包。
+    NSDesktopFolderUsageDescription: 图络需要读取你选择的项目文件夹。
+    NSCameraUsageDescription: 图络不会使用摄像头。
+    NSMicrophoneUsageDescription: 图络不会使用麦克风。
 publish:
   provider: github
   owner: JiuZhang-9

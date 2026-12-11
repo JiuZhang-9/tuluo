@@ -1,4 +1,6 @@
 import type {
+  AgentLogEntry,
+  AgentStatus,
   AppInfo,
   DeliveryRecord,
   FileNode,
@@ -9,6 +11,8 @@ import type {
   ProjectPatch,
   ScanResult,
   SearchResult,
+  SyncResult,
+  SyncStatus,
   TextFileResult,
   UpdateStatus,
   VectorFile
@@ -73,5 +77,24 @@ export interface TuluoApi {
   ) => Promise<string | null>
   importProjectPackage: (password?: string, filePath?: string) => Promise<Project | null>
   openVectorFile: (filePath?: string) => Promise<VectorFile | null>
+
+  agentStatus: () => Promise<AgentStatus>
+  agentStart: () => Promise<AgentStatus>
+  agentStop: () => Promise<AgentStatus>
+  agentSetConfig: (config: { enabled?: boolean; port?: number }) => Promise<AgentStatus>
+  agentResetToken: () => Promise<string>
+  agentLogs: () => Promise<AgentLogEntry[]>
+  onAgentLog: (callback: (entry: AgentLogEntry) => void) => () => void
+
+  syncStatus: () => Promise<SyncStatus>
+  syncConfigure: (config: {
+    folder?: string
+    password?: string
+    enabled?: boolean
+  }) => Promise<SyncStatus>
+  syncRun: () => Promise<SyncResult>
+  syncDisconnect: () => Promise<SyncStatus>
+  onSyncStatus: (callback: (status: SyncStatus) => void) => () => void
+  onSyncApplied: (callback: (result: SyncResult) => void) => () => void
 }
 

@@ -1,16 +1,17 @@
 import { useEffect } from 'react'
-import { Sparkles } from 'lucide-react'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { Toast } from './components/Toast'
+import { AgentPage } from './pages/AgentPage'
 import { HomePage } from './pages/HomePage'
 import { KnowledgePage } from './pages/KnowledgePage'
 import { LibraryPage } from './pages/LibraryPage'
 import { MapPage } from './pages/MapPage'
-import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { useKnowledgeStore } from './stores/knowledge'
+import { useLibraryStore } from './stores/library'
 import { useAppStore } from './store'
 
 export default function App(): React.JSX.Element {
@@ -25,6 +26,13 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     void bootstrap()
   }, [bootstrap])
+
+  useEffect(() => {
+    return window.tuluo.onSyncApplied(() => {
+      void useLibraryStore.getState().load()
+      void useKnowledgeStore.getState().load()
+    })
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -68,22 +76,7 @@ export default function App(): React.JSX.Element {
       case 'map':
         return <MapPage />
       case 'agent':
-        return (
-          <PlaceholderPage
-            title="智能体"
-            subtitle="用一句话整理资料、生成台账、归档文件。智能体通过 MCP 接入外部 AI，所有写操作都可撤销。"
-            Icon={Sparkles}
-            phase="v0.7"
-            features={[
-              '内置 MCP 服务，可连接 WorkBuddy、Codex、Claude、豆包、千问、Cursor 等助手',
-              '自然语言查询项目文件、版本和审查记录',
-              '自动按规则改名、归档、建版本组，操作可撤销',
-              '生成项目台账、交付清单和资料摘要',
-              '细粒度权限：只读、可写、可撤销',
-              '本地模型与云端模型均可接入'
-            ]}
-          />
-        )
+        return <AgentPage />
       default:
         return <HomePage />
     }

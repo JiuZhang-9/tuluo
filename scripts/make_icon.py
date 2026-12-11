@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 BASE = 1024
-OUT_SIZE = 512
+OUT_SIZE = 1024
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 

@@ -114,3 +114,7 @@ export async function removeKnowledgePage(id: string): Promise<void> {
   cache = list.filter((page) => !toRemove.has(page.id))
   await persist()
 }
+
+export async function reloadKnowledge(): Promise<void> {
+  cache = null
+}

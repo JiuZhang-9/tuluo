@@ -216,3 +216,44 @@ export interface VectorFile {
   prj?: string
 }
 
+export interface AgentLogEntry {
+  id: string
+  at: number
+  tool: string
+  args: string
+  ok: boolean
+  error?: string
+  durationMs: number
+}
+
+export interface AgentStatus {
+  running: boolean
+  enabled: boolean
+  port: number
+  endpoint: string
+  token: string
+  requestCount: number
+  lastError?: string
+  startedAt?: number
+}
+
+export interface SyncStatus {
+  configured: boolean
+  enabled: boolean
+  folder: string
+  passwordSet: boolean
+  running: boolean
+  lastSyncAt: number | null
+  lastError: string
+  deviceId: string
+}
+
+export interface SyncResult {
+  uploaded: number
+  downloaded: number
+  skipped: number
+  conflicts: number
+  message?: string
+}
+
+

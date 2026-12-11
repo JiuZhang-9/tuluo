@@ -1,10 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { TuluoApi } from '@shared/api'
 import type {
+  AgentLogEntry,
   KnowledgePage,
   LibraryItem,
   ProjectData,
   ProjectPatch,
+  SyncResult,
+  SyncStatus,
   UpdateStatus
 } from '@shared/types'
 
@@ -86,7 +89,37 @@ const api: TuluoApi = {
     ipcRenderer.invoke('package:export', projectId, password, outputPath),
   importProjectPackage: (password, filePath) =>
     ipcRenderer.invoke('package:import', password, filePath),
-  openVectorFile: (filePath) => ipcRenderer.invoke('map:openVector', filePath)
+  openVectorFile: (filePath) => ipcRenderer.invoke('map:openVector', filePath),
+
+  agentStatus: () => ipcRenderer.invoke('agent:status'),
+  agentStart: () => ipcRenderer.invoke('agent:start'),
+  agentStop: () => ipcRenderer.invoke('agent:stop'),
+  agentSetConfig: (config) => ipcRenderer.invoke('agent:config', config),
+  agentResetToken: () => ipcRenderer.invoke('agent:resetToken'),
+  agentLogs: () => ipcRenderer.invoke('agent:logs'),
+  onAgentLog: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, entry: AgentLogEntry): void =>
+      callback(entry)
+    ipcRenderer.on('agent:log', listener)
+    return () => ipcRenderer.removeListener('agent:log', listener)
+  },
+
+  syncStatus: () => ipcRenderer.invoke('sync:status'),
+  syncConfigure: (config) => ipcRenderer.invoke('sync:configure', config),
+  syncRun: () => ipcRenderer.invoke('sync:run'),
+  syncDisconnect: () => ipcRenderer.invoke('sync:disconnect'),
+  onSyncStatus: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: SyncStatus): void =>
+      callback(status)
+    ipcRenderer.on('sync:status', listener)
+    return () => ipcRenderer.removeListener('sync:status', listener)
+  },
+  onSyncApplied: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, result: SyncResult): void =>
+      callback(result)
+    ipcRenderer.on('sync:applied', listener)
+    return () => ipcRenderer.removeListener('sync:applied', listener)
+  }
 }
 
 contextBridge.exposeInMainWorld('tuluo', api)
