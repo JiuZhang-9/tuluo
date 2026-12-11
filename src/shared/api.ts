@@ -2,6 +2,7 @@ import type {
   AgentLogEntry,
   AgentStatus,
   AppInfo,
+  Contact,
   DeliveryRecord,
   FileNode,
   KnowledgePage,
@@ -61,6 +62,11 @@ export interface TuluoApi {
   saveLibraryItem: (item: Partial<LibraryItem> & { copy?: boolean }) => Promise<LibraryItem>
   removeLibraryItem: (id: string) => Promise<void>
   pickLibraryFiles: () => Promise<string[]>
+
+  listContacts: () => Promise<Contact[]>
+  saveContact: (contact: Partial<Contact>) => Promise<Contact>
+  removeContact: (id: string) => Promise<void>
+  statFiles: (paths: string[]) => Promise<Record<string, { exists: boolean; mtimeMs: number }>>
 
   listKnowledge: () => Promise<KnowledgePage[]>
   saveKnowledgePage: (page: Partial<KnowledgePage>) => Promise<KnowledgePage>

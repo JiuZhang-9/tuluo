@@ -3,6 +3,7 @@ import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { Toast } from './components/Toast'
 import { AgentPage } from './pages/AgentPage'
+import { ContactsPage } from './pages/ContactsPage'
 import { HomePage } from './pages/HomePage'
 import { KnowledgePage } from './pages/KnowledgePage'
 import { LibraryPage } from './pages/LibraryPage'
@@ -105,6 +106,8 @@ export default function App(): React.JSX.Element {
         return <KnowledgePage />
       case 'map':
         return <MapPage />
+      case 'contacts':
+        return <ContactsPage />
       case 'agent':
         return <AgentPage />
       default:

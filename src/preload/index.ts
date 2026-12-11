@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { TuluoApi } from '@shared/api'
 import type {
   AgentLogEntry,
+  Contact,
   KnowledgePage,
   LibraryItem,
   ProjectData,
@@ -77,6 +78,11 @@ const api: TuluoApi = {
     ipcRenderer.invoke('library:save', item),
   removeLibraryItem: (id) => ipcRenderer.invoke('library:remove', id),
   pickLibraryFiles: () => ipcRenderer.invoke('library:pickFiles'),
+
+  listContacts: () => ipcRenderer.invoke('contacts:list'),
+  saveContact: (contact: Partial<Contact>) => ipcRenderer.invoke('contacts:save', contact),
+  removeContact: (id) => ipcRenderer.invoke('contacts:remove', id),
+  statFiles: (paths: string[]) => ipcRenderer.invoke('file:statMany', paths),
 
   listKnowledge: () => ipcRenderer.invoke('knowledge:list'),
   saveKnowledgePage: (page: Partial<KnowledgePage>) => ipcRenderer.invoke('knowledge:save', page),

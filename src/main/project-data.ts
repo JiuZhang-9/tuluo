@@ -44,6 +44,9 @@ function sanitize(raw: unknown): ProjectData {
     customFields: asArray<ProjectData['customFields'][number]>(value.customFields).slice(0, 200),
     deliveries: asArray<ProjectData['deliveries'][number]>(value.deliveries).slice(0, 500),
     mapPoints: asArray<ProjectData['mapPoints'][number]>(value.mapPoints).slice(0, 2000),
+    contacts: asArray<ProjectData['contacts'][number]>(value.contacts).slice(0, 1000),
+    references: asArray<ProjectData['references'][number]>(value.references).slice(0, 5000),
+    notes: asArray<ProjectData['notes'][number]>(value.notes).slice(0, 1000),
     updatedAt: typeof value.updatedAt === 'number' ? value.updatedAt : Date.now()
   }
 }

@@ -123,7 +123,52 @@ export interface Review {
   reviewer?: string
   date?: string
   status: ReviewStatus
+  stage?: string
+  location?: string
+  result?: 'pending' | 'passed' | 'passed-with-changes' | 'rejected'
+  participants?: string[]
   notes?: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface Contact {
+  id: string
+  name: string
+  title?: string
+  unit?: string
+  phone?: string
+  email?: string
+  color?: string
+  tags: string[]
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ProjectContact {
+  contactId: string
+  role?: string
+}
+
+export interface ReferenceLink {
+  id: string
+  dirPath: string
+  targetPath: string
+  name: string
+  kind: NodeKind
+  ext: string
+  size: number
+  mtimeMs: number
+  createdAt: number
+}
+
+export interface CanvasNote {
+  id: string
+  text: string
+  color: string
+  x: number
+  y: number
+  nodePath?: string
   createdAt: number
   updatedAt: number
 }
@@ -163,6 +208,9 @@ export interface ProjectData {
   customFields: CustomField[]
   deliveries: DeliveryRecord[]
   mapPoints: MapPoint[]
+  contacts: ProjectContact[]
+  references: ReferenceLink[]
+  notes: CanvasNote[]
   updatedAt: number
 }
 
@@ -175,6 +223,9 @@ export function emptyProjectData(): ProjectData {
     customFields: [],
     deliveries: [],
     mapPoints: [],
+    contacts: [],
+    references: [],
+    notes: [],
     updatedAt: Date.now()
   }
 }

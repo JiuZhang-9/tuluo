@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   AppInfo,
+  CanvasNote,
   FileNode,
   NodeMeta,
   Project,
@@ -23,6 +24,7 @@ export type ViewName =
   | 'library'
   | 'knowledge'
   | 'map'
+  | 'contacts'
   | 'agent'
   | 'settings'
 
@@ -96,6 +98,11 @@ interface AppState {
 
   loadProjectData: (id: string) => Promise<void>
   updateProjectData: (updater: (data: ProjectData) => ProjectData) => void
+  addReference: (node: FileNode, destDir: string) => boolean
+  removeReference: (id: string) => void
+  addNote: (note: Omit<CanvasNote, 'id' | 'createdAt' | 'updatedAt'>) => CanvasNote | null
+  updateNote: (id: string, patch: Partial<CanvasNote>) => void
+  removeNote: (id: string) => void
   setNodeMeta: (node: FileNode, patch: NodeMeta) => void
   setNodesColor: (nodes: FileNode[], color: string | undefined) => void
   markFinalVersion: (node: FileNode, siblings: FileNode[]) => void
@@ -649,6 +656,75 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const next = updater(projectData ?? emptyProjectData())
     set({ projectData: next })
     scheduleDataSave(currentProjectId, next)
+  },
+
+  addReference: (node, destDir) => {
+    const data = get().projectData
+    if (!data) return false
+    if (node.isDirectory) {
+      get().notify('info', '文件夹暂不支持引用，请用右键「移动到」')
+      return false
+    }
+    if (data.references.some((item) => item.targetPath === node.path && item.dirPath === destDir)) {
+      get().notify('info', '这个文件已经引用到该文件夹了')
+      return false
+    }
+    const link = {
+      id: crypto.randomUUID(),
+      dirPath: destDir,
+      targetPath: node.path,
+      name: node.name,
+      kind: node.kind,
+      ext: node.ext,
+      size: node.size,
+      mtimeMs: node.mtimeMs,
+      createdAt: Date.now()
+    }
+    get().updateProjectData((current) => ({
+      ...current,
+      references: [...current.references, link]
+    }))
+    const folderName = destDir.split(/[\\/]/).filter(Boolean).pop() ?? destDir
+    get().notify('success', `已引用到「${folderName}」，文件仍在原来的位置`)
+    return true
+  },
+
+  removeReference: (id) => {
+    get().updateProjectData((current) => ({
+      ...current,
+      references: current.references.filter((item) => item.id !== id)
+    }))
+    get().notify('success', '引用已移除，原文件未动')
+  },
+
+  addNote: (input) => {
+    const data = get().projectData
+    if (!data) return null
+    const now = Date.now()
+    const note: CanvasNote = {
+      ...input,
+      id: crypto.randomUUID(),
+      createdAt: now,
+      updatedAt: now
+    }
+    get().updateProjectData((current) => ({ ...current, notes: [...current.notes, note] }))
+    return note
+  },
+
+  updateNote: (id, patch) => {
+    get().updateProjectData((current) => ({
+      ...current,
+      notes: current.notes.map((note) =>
+        note.id === id ? { ...note, ...patch, updatedAt: Date.now() } : note
+      )
+    }))
+  },
+
+  removeNote: (id) => {
+    get().updateProjectData((current) => ({
+      ...current,
+      notes: current.notes.filter((note) => note.id !== id)
+    }))
   },
 
   setNodeMeta: (node, patch) => {

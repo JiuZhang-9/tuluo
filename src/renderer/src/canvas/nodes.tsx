@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import { ChevronRight, Images, Layers, Loader2, Network, StickyNote } from 'lucide-react'
-import type { FileNode, NodeMeta } from '@shared/types'
+import { ChevronRight, Images, Layers, Link2, Loader2, Network, StickyNote, X } from 'lucide-react'
+import type { CanvasNote, FileNode, NodeMeta, ReferenceLink } from '@shared/types'
 import type { VersionStackView } from '../lib/versionStacks'
 import { KindIcon } from '../lib/fileIcons'
 import { useAppStore } from '../store'
@@ -23,6 +23,9 @@ export interface TuluoNodeData extends Record<string, unknown> {
   dateLabel?: string
   isFocusRoot?: boolean
   stack?: VersionStackView
+  reference?: ReferenceLink
+  missingReference?: boolean
+  note?: CanvasNote
 }
 
 export interface TuluoGroupData extends Record<string, unknown> {
@@ -30,7 +33,7 @@ export interface TuluoGroupData extends Record<string, unknown> {
   count: number
 }
 
-export type TuluoFlowNode = Node<TuluoNodeData, 'tuluoRoot' | 'tuluoNode' | 'versionStack'>
+export type TuluoFlowNode = Node<TuluoNodeData, 'tuluoRoot' | 'tuluoNode' | 'versionStack' | 'canvasNote'>
 
 export type TuluoGroupFlowNode = Node<TuluoGroupData, 'versionGroup'>
 
@@ -100,6 +103,36 @@ export function RootNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element 
   )
 }
 
+export function CanvasNoteNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
+  const note = data.note
+  const removeNote = useAppStore((s) => s.removeNote)
+  if (!note) return <div />
+  return (
+    <div
+      className="canvas-note"
+      style={{
+        borderColor: `${note.color}66`,
+        background: `linear-gradient(180deg, ${note.color}1c, ${note.color}0d)`
+      }}
+    >
+      <div className="canvas-note-pin" style={{ background: note.color }} />
+      <div className={`canvas-note-text ${note.text ? '' : 'empty'}`}>
+        {note.text || '双击编辑便签'}
+      </div>
+      <button
+        className="canvas-note-close"
+        title="删除便签"
+        onClick={(event) => {
+          event.stopPropagation()
+          removeNote(note.id)
+        }}
+      >
+        <X size={11} />
+      </button>
+    </div>
+  )
+}
+
 export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const {
     node,
@@ -115,7 +148,9 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
     changedSinceDelivery,
     branchColor,
     dateLabel,
-    isFocusRoot
+    isFocusRoot,
+    reference,
+    missingReference
   } = data
   const toggleDir = useAppStore((s) => s.toggleDir)
   const dragTarget = useContext(DragTargetContext)
@@ -184,6 +219,20 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
 
       <span className="node-name">{node.name}</span>
 
+      {reference ? (
+        <span className="flex-none text-blue/75" title="引用文件">
+          <Link2 size={10.5} />
+        </span>
+      ) : null}
+      {missingReference ? (
+        <span
+          className="version-badge"
+          style={{ borderColor: 'rgba(255,123,138,.4)', color: '#ff9aa5' }}
+          title="原文件已不存在"
+        >
+          失效
+        </span>
+      ) : null}
       {album ? <Images size={10.5} className="flex-none text-blue/80" /> : null}
       {changedSinceDelivery ? (
         <span className="version-badge" style={{ borderColor: 'rgba(240,184,110,.35)', color: '#f0b86e' }} title="交付后又修改过">

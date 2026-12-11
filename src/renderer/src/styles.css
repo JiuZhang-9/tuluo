@@ -821,7 +821,7 @@ button {
   z-index: 14;
   display: flex;
   align-items: center;
-  max-width: min(640px, calc(100% - 380px));
+  max-width: min(760px, calc(100% - 80px));
   height: 32px;
   padding: 0 5px 0 8px;
   overflow: hidden;
@@ -893,6 +893,14 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.07);
   background: rgba(18, 22, 30, 0.82);
   backdrop-filter: blur(14px);
+}
+
+.canvas-filters.inline {
+  position: static;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
 }
 
 .canvas-filter {
@@ -1409,4 +1417,89 @@ button {
   color: #9aa2b3;
   font-size: 10px;
   font-family: var(--font-mono);
+}
+
+.canvas-add-note {
+  position: absolute;
+  left: 14px;
+  bottom: 38px;
+  z-index: 12;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(240, 184, 110, 0.25);
+  background: rgba(24, 27, 34, 0.9);
+  color: #d9c39f;
+  font-size: 10.5px;
+}
+
+.canvas-add-note:hover {
+  border-color: rgba(240, 184, 110, 0.5);
+  color: #f0b86e;
+}
+
+.canvas-note {
+  width: 100%;
+  min-height: 76px;
+  position: relative;
+  padding: 11px 13px 10px;
+  border: 1px solid rgba(240, 184, 110, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+  cursor: grab;
+  user-select: none;
+}
+
+.canvas-note:active {
+  cursor: grabbing;
+}
+
+.canvas-note-pin {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  opacity: 0.8;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.canvas-note-text {
+  font-size: 10.5px;
+  line-height: 1.7;
+  color: #e9e2d2;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.canvas-note-text.empty {
+  color: rgba(233, 226, 210, 0.42);
+}
+
+.canvas-note-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  color: rgba(233, 226, 210, 0.55);
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+
+.canvas-note:hover .canvas-note-close {
+  opacity: 1;
+}
+
+.canvas-note-close:hover {
+  background: rgba(0, 0, 0, 0.18);
+  color: #fff;
 }

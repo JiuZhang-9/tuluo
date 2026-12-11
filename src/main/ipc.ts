@@ -14,6 +14,7 @@ import {
 import { checkForUpdates, installUpdate } from './updater'
 import { deleteProjectData, getProjectData, saveProjectData } from './project-data'
 import { isLibraryFilePath, listLibrary, removeLibraryItem, saveLibraryItem } from './library'
+import { listContacts, removeContact, saveContact } from './contacts'
 import { listKnowledge, removeKnowledgePage, saveKnowledgePage } from './knowledge'
 import { createFolder, moveNode, renameNode, trashNodes } from './file-ops'
 import { unwatchProject, watchProject } from './watcher'
@@ -160,6 +161,21 @@ export function registerIpc(): void {
     return new Uint8Array(buffer)
   })
 
+  ipcMain.handle('file:statMany', async (_event, paths: string[]) => {
+    const result: Record<string, { exists: boolean; mtimeMs: number }> = {}
+    for (const candidate of paths.slice(0, 5000)) {
+      if (typeof candidate !== 'string') continue
+      try {
+        const target = await assertAllowed(candidate)
+        const stat = await fs.stat(target)
+        result[candidate] = { exists: true, mtimeMs: stat.mtimeMs }
+      } catch {
+        result[candidate] = { exists: false, mtimeMs: 0 }
+      }
+    }
+    return result
+  })
+
   ipcMain.handle('file:open', async (_event, filePath: string) => {
     const target = await assertAllowed(filePath)
     const error = await shell.openPath(target)
@@ -246,6 +262,11 @@ export function registerIpc(): void {
     saveLibraryItem(item)
   )
   ipcMain.handle('library:remove', async (_event, id: string) => removeLibraryItem(id))
+  ipcMain.handle('contacts:list', () => listContacts())
+  ipcMain.handle('contacts:save', async (_event, item: Parameters<typeof saveContact>[0]) =>
+    saveContact(item)
+  )
+  ipcMain.handle('contacts:remove', async (_event, id: string) => removeContact(id))
   ipcMain.handle('library:pickFiles', async (event) => {
     const win = windowOf(event)
     const result = win

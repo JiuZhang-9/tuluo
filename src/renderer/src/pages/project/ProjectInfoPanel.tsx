@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Archive,
   Copy,
@@ -11,6 +11,7 @@ import {
 import { Modal } from '../../components/Dialog'
 import { errorText, formatDate, shortenPath } from '../../lib/format'
 import { useAppStore } from '../../store'
+import { useContactsStore } from '../../stores/contacts'
 
 export function ProjectInfoPanel(): React.JSX.Element {
   const projects = useAppStore((s) => s.projects)
@@ -18,8 +19,18 @@ export function ProjectInfoPanel(): React.JSX.Element {
   const projectData = useAppStore((s) => s.projectData)
   const updateProjectData = useAppStore((s) => s.updateProjectData)
   const notify = useAppStore((s) => s.notify)
+  const contacts = useContactsStore((s) => s.items)
+  const contactsLoaded = useContactsStore((s) => s.loaded)
+  const loadContacts = useContactsStore((s) => s.load)
   const [exportOpen, setExportOpen] = useState(false)
   const [password, setPassword] = useState('')
+  const [contactOpen, setContactOpen] = useState(false)
+  const [contactId, setContactId] = useState('')
+  const [contactRole, setContactRole] = useState('')
+
+  useEffect(() => {
+    if (!contactsLoaded) void loadContacts()
+  }, [contactsLoaded, loadContacts])
 
   const project = projects.find((item) => item.id === currentProjectId)
   if (!project || !projectData) return <div className="p-6 text-[12px] text-dim">正在读取项目…</div>
@@ -113,6 +124,74 @@ export function ProjectInfoPanel(): React.JSX.Element {
               <span className="meta-label">最近打开</span>
               <span className="meta-value">{formatDate(project.lastOpenedAt ?? project.updatedAt)}</span>
             </div>
+          </div>
+        </div>
+
+        <div className="card mt-4 overflow-hidden">
+          <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+            <div>
+              <div className="text-[12.5px] font-medium text-text">
+                项目联系人 · {projectData.contacts.length}
+              </div>
+              <div className="mt-0.5 text-[10.5px] text-dim">
+                从通讯录选择人员，标注业主代表、专家组长、汇报人等角色
+              </div>
+            </div>
+            <button
+              className="btn h-7 px-2.5 text-[11px]"
+              onClick={() => {
+                setContactId('')
+                setContactRole('')
+                setContactOpen(true)
+              }}
+            >
+              <Plus size={12.5} />
+              添加联系人
+            </button>
+          </div>
+          <div className="flex flex-col">
+            {projectData.contacts.length === 0 ? (
+              <div className="px-5 py-6 text-center text-[11px] text-dim">
+                还没有项目联系人，先在通讯录建人，再回来添加。
+              </div>
+            ) : (
+              projectData.contacts.map((entry) => {
+                const person = contacts.find((item) => item.id === entry.contactId)
+                return (
+                  <div
+                    key={entry.contactId}
+                    className="flex items-center gap-2.5 border-b border-white/[0.045] px-5 py-2.5 last:border-b-0"
+                  >
+                    <span className="grid h-7 w-7 flex-none place-items-center rounded-full bg-blue/15 text-[9.5px] font-semibold text-blue">
+                      {(person?.name ?? '?').slice(0, 2)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11.5px] text-text">
+                        {person?.name ?? '联系人已删除'}
+                      </div>
+                      <div className="truncate text-[9.5px] text-dim">
+                        {person?.unit || '—'}
+                      </div>
+                    </div>
+                    <span className="badge flex-none text-[9px]">{entry.role || '项目成员'}</span>
+                    <button
+                      className="icon-btn h-7 w-7 flex-none"
+                      title="移除"
+                      onClick={() =>
+                        updateProjectData((data) => ({
+                          ...data,
+                          contacts: data.contacts.filter(
+                            (item) => item.contactId !== entry.contactId
+                          )
+                        }))
+                      }
+                    >
+                      <Trash2 size={12.5} />
+                    </button>
+                  </div>
+                )
+              })
+            )}
           </div>
         </div>
 
@@ -254,6 +333,69 @@ export function ProjectInfoPanel(): React.JSX.Element {
               value={password}
               placeholder="可选"
               onChange={(event) => setPassword(event.target.value)}
+            />
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={contactOpen}
+        title="添加项目联系人"
+        onClose={() => setContactOpen(false)}
+        footer={
+          <>
+            <button className="btn" onClick={() => setContactOpen(false)}>
+              取消
+            </button>
+            <button
+              className="btn btn-primary"
+              disabled={!contactId}
+              onClick={() => {
+                if (!contactId) return
+                updateProjectData((data) => ({
+                  ...data,
+                  contacts: [
+                    ...data.contacts.filter((item) => item.contactId !== contactId),
+                    { contactId, role: contactRole.trim() || undefined }
+                  ]
+                }))
+                setContactOpen(false)
+              }}
+            >
+              添加
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <div>
+            <div className="mb-1.5 text-[11px] text-muted">选择联系人</div>
+            <select
+              className="input h-9 w-full"
+              value={contactId}
+              onChange={(event) => setContactId(event.target.value)}
+            >
+              <option value="">请选择</option>
+              {contacts.map((contact) => (
+                <option key={contact.id} value={contact.id}>
+                  {contact.name}
+                  {contact.unit ? ` · ${contact.unit}` : ''}
+                </option>
+              ))}
+            </select>
+            {contacts.length === 0 ? (
+              <div className="mt-2 text-[10.5px] text-dim">
+                通讯录还是空的，先到左侧「通讯录」新建人员。
+              </div>
+            ) : null}
+          </div>
+          <div>
+            <div className="mb-1.5 text-[11px] text-muted">在本项目中的角色</div>
+            <input
+              className="input w-full"
+              value={contactRole}
+              placeholder="例如：业主代表 / 专家组长 / 汇报人"
+              onChange={(event) => setContactRole(event.target.value)}
             />
           </div>
         </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Background,
   BackgroundVariant,
@@ -14,9 +15,9 @@ import {
   type ReactFlowInstance
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Maximize2, Minus, Plus } from 'lucide-react'
+import { Maximize2, Minus, Plus, StickyNote } from 'lucide-react'
 import { useAppStore } from '../store'
-import type { FileNode } from '@shared/types'
+import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
 import { buildVersionStacks, type VersionStackView } from '../lib/versionStacks'
 import { metaForNode } from '../lib/nodeMeta'
@@ -25,6 +26,7 @@ import { CanvasContextMenu } from './ContextMenu'
 import { VersionStackDialog } from './VersionStackDialog'
 import { buildLayout, type LayoutNode } from './layout'
 import {
+  CanvasNoteNode,
   DragTargetContext,
   EntryNode,
   RootNode,
@@ -32,11 +34,13 @@ import {
   type TuluoFlowNode,
   type TuluoNodeData
 } from './nodes'
+import { PromptDialog } from '../components/Dialog'
 
 const nodeTypes = {
   tuluoRoot: RootNode,
   tuluoNode: EntryNode,
-  versionStack: VersionStackNode
+  versionStack: VersionStackNode,
+  canvasNote: CanvasNoteNode
 }
 
 type KindFilter = 'all' | 'doc' | 'sheet' | 'pdf' | 'cad' | 'image' | 'video'
@@ -78,6 +82,20 @@ function compactDateTime(timestamp: number): string {
   const date = new Date(timestamp)
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function referenceToNode(reference: ReferenceLink): FileNode {
+  return {
+    id: reference.targetPath,
+    path: reference.targetPath,
+    name: reference.name,
+    parentPath: reference.dirPath,
+    isDirectory: false,
+    kind: reference.kind,
+    ext: reference.ext,
+    size: reference.size,
+    mtimeMs: reference.mtimeMs
+  }
 }
 
 function isUnderPath(child: string, parent: string): boolean {
@@ -126,19 +144,36 @@ function CanvasInner(): React.JSX.Element {
   const selectNode = useAppStore((s) => s.selectNode)
   const previewFile = useAppStore((s) => s.previewFile)
   const expandDirectory = useAppStore((s) => s.expandDirectory)
-  const moveNodeTo = useAppStore((s) => s.moveNodeTo)
-  const moveNodesTo = useAppStore((s) => s.moveNodesTo)
+  const addReference = useAppStore((s) => s.addReference)
+  const removeReference = useAppStore((s) => s.removeReference)
+  const addNote = useAppStore((s) => s.addNote)
+  const updateNote = useAppStore((s) => s.updateNote)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
   const clearFocus = useAppStore((s) => s.clearFocus)
   const clearSelection = useAppStore((s) => s.clearSelection)
   const notify = useAppStore((s) => s.notify)
-  const { setCenter, fitView } = useReactFlow()
+  const { setCenter, fitView, screenToFlowPosition } = useReactFlow()
   const [menu, setMenu] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const [referenceMenu, setReferenceMenu] = useState<{
+    reference: ReferenceLink
+    x: number
+    y: number
+  } | null>(null)
+  const [noteEditing, setNoteEditing] = useState<CanvasNote | null>(null)
   const [stackView, setStackView] = useState<VersionStackView | null>(null)
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
+  const [referenceStatus, setReferenceStatus] = useState<
+    Record<string, { exists: boolean; mtimeMs: number }>
+  >({})
+  const [filterSlot, setFilterSlot] = useState<HTMLElement | null>(null)
+  const referenceMenuRef = useRef<HTMLDivElement>(null)
   const [dragTargetPath, setDragTargetPath] = useState<string | null>(null)
   const [dragEpoch, setDragEpoch] = useState(0)
   const fitDoneFor = useRef<string | null>(null)
+
+  useEffect(() => {
+    setFilterSlot(document.getElementById('canvas-filter-slot'))
+  }, [])
 
   const nodeMeta = projectData?.nodeMeta ?? {}
   const versionMap = useMemo(
@@ -153,8 +188,86 @@ function CanvasInner(): React.JSX.Element {
 
   const stackedChildren = versionStacks.childrenByDir
 
+  const referenceEntries = useMemo(() => {
+    const map = new Map<
+      string,
+      { reference: ReferenceLink; node: FileNode; targetNode: FileNode }
+    >()
+    for (const reference of projectData?.references ?? []) {
+      const targetNode: FileNode = {
+        id: reference.targetPath,
+        path: reference.targetPath,
+        name: reference.name,
+        parentPath: reference.dirPath,
+        isDirectory: false,
+        kind: reference.kind,
+        ext: reference.ext,
+        size: reference.size,
+        mtimeMs: reference.mtimeMs
+      }
+      const path = `ref:${reference.id}`
+      map.set(path, {
+        reference,
+        targetNode,
+        node: { ...targetNode, id: path, path }
+      })
+    }
+    return map
+  }, [projectData?.references])
+
+  const referenceCountByDir = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const entry of referenceEntries.values()) {
+      const dir = entry.reference.dirPath
+      counts.set(dir, (counts.get(dir) ?? 0) + 1)
+    }
+    return counts
+  }, [referenceEntries])
+
+  const childrenWithRefs = useMemo(() => {
+    if (referenceEntries.size === 0) return stackedChildren
+    const result: Record<string, FileNode[]> = {}
+    for (const [dir, list] of Object.entries(stackedChildren)) {
+      result[dir] = [...list]
+    }
+    for (const entry of referenceEntries.values()) {
+      const list = result[entry.node.parentPath]
+      if (list) list.push(entry.node)
+    }
+    return result
+  }, [stackedChildren, referenceEntries])
+
+  useEffect(() => {
+    const paths = [...new Set((projectData?.references ?? []).map((item) => item.targetPath))]
+    if (paths.length === 0) {
+      setReferenceStatus({})
+      return
+    }
+    let cancelled = false
+    void window.tuluo
+      .statFiles(paths)
+      .then((status) => {
+        if (!cancelled) setReferenceStatus(status)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [projectData?.references])
+
+  useEffect(() => {
+    if (!referenceMenu) return
+    const onDown = (event: MouseEvent): void => {
+      if (!referenceMenuRef.current?.contains(event.target as globalThis.Node)) {
+        setReferenceMenu(null)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [referenceMenu])
+
   const filteredChildren = useMemo(() => {
-    if (kindFilter === 'all') return stackedChildren
+    if (kindFilter === 'all') return childrenWithRefs
     const match = (node: FileNode): boolean => {
       if (node.isDirectory && !node.path.startsWith('stack:')) return true
       const stack = versionStacks.stackById.get(node.path)
@@ -164,11 +277,11 @@ function CanvasInner(): React.JSX.Element {
       return kindMatches(node.kind, kindFilter)
     }
     const result: Record<string, FileNode[]> = {}
-    for (const [dir, list] of Object.entries(stackedChildren)) {
+    for (const [dir, list] of Object.entries(childrenWithRefs)) {
       result[dir] = list.filter(match)
     }
     return result
-  }, [stackedChildren, kindFilter, versionStacks.stackById])
+  }, [childrenWithRefs, kindFilter, versionStacks.stackById])
 
   const deliveredMtimes = useMemo(() => {
     const map = new Map<string, number>()
@@ -265,51 +378,72 @@ function CanvasInner(): React.JSX.Element {
         continue
       }
       const stack = versionStacks.stackById.get(item.node.path)
-      const realPath = stack ? stack.members[0].node.path : item.node.path
-      const first = realPath.slice(basePath.length + 1).split(/[\\/]/)[0]
+      const reference = referenceEntries.get(item.node.path)
+      let anchorPath = item.node.path
+      if (stack) {
+        anchorPath = stack.members[0].node.path
+      } else if (reference) {
+        anchorPath =
+          reference.reference.dirPath === basePath
+            ? reference.reference.targetPath
+            : `${reference.reference.dirPath}${separator}ref`
+      }
+      const first = anchorPath.slice(basePath.length + 1).split(/[\\/]/)[0]
       const firstPath = `${basePath}${separator}${first}`
       map.set(item.node.path, branchColorForIndex(indexByPath.get(firstPath) ?? 0))
     }
     return map
-  }, [layout, rootNode, focusRoot, childrenByDir, versionStacks.stackById])
+  }, [layout, rootNode, focusRoot, childrenByDir, versionStacks.stackById, referenceEntries])
 
   const flowNodes = useMemo<TuluoFlowNode[]>(() => {
     if (!layout || !rootNode) return []
     const basePath = focusRoot?.path ?? rootNode.path
     return layout.nodes.map((item) => {
       const stack = versionStacks.stackById.get(item.node.path)
-      const realNode = stack?.representative ?? item.node
+      const reference = referenceEntries.get(item.node.path)
+      const realNode = stack?.representative ?? reference?.targetNode ?? item.node
       const version = versionMap.get(item.node.path)
       const isProjectRoot = item.node.path === rootNode.path && !focusDir
       const branchColor = branchColorMap.get(item.node.path) ?? '#6ea8fe'
       const selected = stack
         ? stack.members.some((member) => selectedPaths.includes(member.node.path))
-        : selectedPaths.includes(item.node.path)
+        : reference
+          ? selectedPaths.includes(reference.reference.targetPath)
+          : selectedPaths.includes(item.node.path)
+      const referenceMissing = reference
+        ? referenceStatus[reference.reference.targetPath]?.exists === false
+        : false
       const data: TuluoNodeData = {
         node: realNode,
-        expanded: stack ? false : item.expanded,
-        loading: stack ? false : item.loading,
-        childCount: stack
+        expanded: stack || reference ? false : item.expanded,
+        loading: stack || reference ? false : item.loading,
+        childCount: stack || reference
           ? null
           : item.node.isDirectory
-            ? (childrenByDir[item.node.path]?.length ?? item.childCount)
+            ? (childrenByDir[item.node.path]?.length ?? item.childCount ?? 0) +
+              (referenceCountByDir.get(item.node.path) ?? 0)
             : item.childCount,
         selected,
         meta: metaForNode(nodeMeta, realNode),
-        versionLabel: stack ? undefined : version?.label,
-        versionCount: stack ? undefined : version?.count,
-        isFinal: stack ? undefined : version?.isFinal,
-        album: !stack && item.node.isDirectory && albumDirs.has(item.node.path),
+        versionLabel: stack || reference ? undefined : version?.label,
+        versionCount: stack || reference ? undefined : version?.count,
+        isFinal: stack || reference ? undefined : version?.isFinal,
+        album: !stack && !reference && item.node.isDirectory && albumDirs.has(item.node.path),
         changedSinceDelivery:
           !stack &&
+          !reference &&
           !item.node.isDirectory &&
           (deliveredMtimes.get(item.node.path) ?? 0) > 0 &&
           item.node.mtimeMs > (deliveredMtimes.get(item.node.path) ?? 0) + 500,
         overview: isProjectRoot ? overview : undefined,
         branchColor,
-        dateLabel: compactDateTime(realNode.mtimeMs),
+        dateLabel: compactDateTime(
+          referenceStatus[reference?.reference.targetPath ?? '']?.mtimeMs || realNode.mtimeMs
+        ),
         isFocusRoot: Boolean(focusDir) && item.node.path === basePath,
-        stack
+        stack,
+        reference: reference?.reference,
+        missingReference: referenceMissing
       }
       return {
         id: item.node.path,
@@ -319,14 +453,55 @@ function CanvasInner(): React.JSX.Element {
         width: item.width,
         height: item.height,
         style: { width: item.width, height: item.height },
-        draggable: item.node.path !== basePath && !stack,
+        draggable: item.node.path !== basePath && !stack && !reference,
         selectable: false,
         connectable: false,
         deletable: false,
         zIndex: 1
       }
     })
-  }, [layout, rootNode, focusRoot, focusDir, selectedPath, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap])
+  }, [layout, rootNode, focusRoot, focusDir, selectedPath, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap])
+
+  const noteFlowNodes = useMemo<TuluoFlowNode[]>(() => {
+    return (projectData?.notes ?? []).map((note) => {
+      const placeholder: FileNode = {
+        id: `note:${note.id}`,
+        path: `note:${note.id}`,
+        name: '便签',
+        parentPath: '',
+        isDirectory: false,
+        kind: 'text',
+        ext: '',
+        size: 0,
+        mtimeMs: note.updatedAt
+      }
+      return {
+        id: `note:${note.id}`,
+        type: 'canvasNote',
+        position: { x: note.x, y: note.y },
+        data: {
+          node: placeholder,
+          note,
+          expanded: false,
+          loading: false,
+          childCount: null,
+          selected: false
+        },
+        width: 220,
+        style: { width: 220 },
+        draggable: true,
+        selectable: false,
+        connectable: false,
+        deletable: false,
+        zIndex: 3
+      }
+    })
+  }, [projectData?.notes])
+
+  const allFlowNodes = useMemo(
+    () => [...flowNodes, ...noteFlowNodes],
+    [flowNodes, noteFlowNodes]
+  )
 
   const flowEdges = useMemo<Edge[]>(() => {
     if (!layout || !rootNode) return []
@@ -356,6 +531,10 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (event, node) => {
+      if (node.data.note) {
+        setNoteEditing(node.data.note)
+        return
+      }
       if (node.data.stack) {
         setStackView(node.data.stack)
         return
@@ -368,6 +547,10 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeDoubleClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (_event, node) => {
+      if (node.data.note) {
+        setNoteEditing(node.data.note)
+        return
+      }
       if (node.data.stack) {
         previewFile(node.data.stack.representative)
         return
@@ -387,14 +570,25 @@ function CanvasInner(): React.JSX.Element {
     [expandDirectory, setFocusDir, previewFile, notify]
   )
 
-  const onNodeContextMenu: NodeMouseHandler<TuluoFlowNode> = useCallback((event, node) => {
-    event.preventDefault()
-    if (node.data.stack) {
-      setStackView(node.data.stack)
-      return
-    }
-    setMenu({ node: node.data.node, x: event.clientX, y: event.clientY })
-  }, [])
+  const onNodeContextMenu: NodeMouseHandler<TuluoFlowNode> = useCallback(
+    (event, node) => {
+      event.preventDefault()
+      if (node.data.note) {
+        setNoteEditing(node.data.note)
+        return
+      }
+      if (node.data.reference) {
+        setReferenceMenu({ reference: node.data.reference, x: event.clientX, y: event.clientY })
+        return
+      }
+      if (node.data.stack) {
+        setStackView(node.data.stack)
+        return
+      }
+      setMenu({ node: node.data.node, x: event.clientX, y: event.clientY })
+    },
+    []
+  )
 
   const findDropTarget = useCallback(
     (node: TuluoFlowNode): FileNode | null => {
@@ -434,6 +628,10 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeDrag: OnNodeDrag<TuluoFlowNode> = useCallback(
     (_event, node) => {
+      if (node.data.note) {
+        setDragTargetPath(null)
+        return
+      }
       const target = findDropTarget(node)
       const next = target?.path ?? null
       setDragTargetPath((previous) => (previous === next ? previous : next))
@@ -443,6 +641,10 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeDragStop: OnNodeDrag<TuluoFlowNode> = useCallback(
     (_event, node) => {
+      if (node.data.note) {
+        updateNote(node.data.note.id, { x: node.position.x, y: node.position.y })
+        return
+      }
       const target = findDropTarget(node)
       setDragTargetPath(null)
       const dragged = node.data.node
@@ -468,14 +670,10 @@ function CanvasInner(): React.JSX.Element {
         (item) => item.path !== target.path && item.parentPath !== target.path
       )
       setDragEpoch((value) => value + 1)
-      if (valid.length === 0) return
-      if (valid.length === 1) {
-        void moveNodeTo(valid[0], target.path)
-      } else {
-        void moveNodesTo(valid, target.path)
-      }
+      for (const item of valid) addReference(item, target.path)
+      if (valid.length > 0) void expandDirectory(target.path)
     },
-    [findDropTarget, layout, moveNodeTo, moveNodesTo, rootNode, selectedPaths]
+    [findDropTarget, layout, addReference, expandDirectory, rootNode, selectedPaths, updateNote]
   )
 
   useEffect(() => {
@@ -525,6 +723,20 @@ function CanvasInner(): React.JSX.Element {
     return () => clearTimeout(timer)
   }, [focusPath, focusDir, setFocusDir, layout, setCenter, clearFocus, versionStacks.stackByMember])
 
+  const addNoteAtCenter = useCallback(() => {
+    const position = screenToFlowPosition({
+      x: window.innerWidth * 0.52,
+      y: window.innerHeight * 0.52
+    })
+    const note = addNote({
+      text: '',
+      color: '#f0b86e',
+      x: Math.round(position.x),
+      y: Math.round(position.y)
+    })
+    if (note) setNoteEditing(note)
+  }, [addNote, screenToFlowPosition])
+
   if (!rootNode || !layout) {
     return <div className="grid h-full place-items-center text-[12px] text-dim">正在读取项目…</div>
   }
@@ -533,7 +745,7 @@ function CanvasInner(): React.JSX.Element {
     <>
       <DragTargetContext.Provider value={dragTargetPath}>
         <ReactFlow
-          nodes={flowNodes}
+          nodes={allFlowNodes}
           edges={flowEdges}
           nodeTypes={nodeTypes}
           onInit={onInit}
@@ -595,17 +807,22 @@ function CanvasInner(): React.JSX.Element {
           </button>
         </div>
       ) : null}
-      <div className="canvas-filters">
-        {KIND_FILTERS.map((filter) => (
-          <button
-            key={filter.id}
-            className={`canvas-filter ${kindFilter === filter.id ? 'active' : ''}`}
-            onClick={() => setKindFilter(filter.id)}
-          >
-            {filter.label}
-          </button>
-        ))}
-      </div>
+      {filterSlot
+        ? createPortal(
+            <div className="canvas-filters inline">
+              {KIND_FILTERS.map((filter) => (
+                <button
+                  key={filter.id}
+                  className={`canvas-filter ${kindFilter === filter.id ? 'active' : ''}`}
+                  onClick={() => setKindFilter(filter.id)}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>,
+            filterSlot
+          )
+        : null}
       <BatchBar />
       {menu ? (
         <CanvasContextMenu
@@ -616,8 +833,71 @@ function CanvasInner(): React.JSX.Element {
         />
       ) : null}
       <VersionStackDialog stack={stackView} onClose={() => setStackView(null)} />
+      {referenceMenu ? (
+        <div
+          ref={referenceMenuRef}
+          className="context-menu"
+          style={{
+            left: Math.min(referenceMenu.x, window.innerWidth - 240),
+            top: Math.min(referenceMenu.y, window.innerHeight - 180)
+          }}
+        >
+          <div className="context-title" title={referenceMenu.reference.targetPath}>
+            {referenceMenu.reference.name}
+          </div>
+          <div className="px-2.5 pb-1 text-[9.5px] text-dim">引用文件 · 原文件未移动</div>
+          <button
+            className="context-item"
+            onClick={() => {
+              previewFile(referenceToNode(referenceMenu.reference))
+              setReferenceMenu(null)
+            }}
+          >
+            预览原文件
+          </button>
+          <button
+            className="context-item"
+            onClick={() => {
+              void window.tuluo
+                .revealFile(referenceMenu.reference.targetPath)
+                .catch((error: unknown) => notify('error', error instanceof Error ? error.message : '无法定位'))
+              setReferenceMenu(null)
+            }}
+          >
+            在资源管理器中显示
+          </button>
+          <div className="context-sep" />
+          <button
+            className="context-item danger"
+            onClick={() => {
+              removeReference(referenceMenu.reference.id)
+              setReferenceMenu(null)
+            }}
+          >
+            移除引用
+          </button>
+        </div>
+      ) : null}
+      <button className="canvas-add-note" title="添加便签" onClick={addNoteAtCenter}>
+        <StickyNote size={13} />
+        便签
+      </button>
+      <PromptDialog
+        open={Boolean(noteEditing)}
+        title="便签"
+        label="只保存在图络里，可以拖动位置"
+        defaultValue={noteEditing?.text ?? ''}
+        placeholder="写点项目说明、现场提醒…"
+        confirmText="保存"
+        multiline
+        onClose={() => setNoteEditing(null)}
+        onConfirm={(value) => {
+          if (noteEditing) updateNote(noteEditing.id, { text: value })
+          setNoteEditing(null)
+        }}
+      />
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 text-[10.5px] text-dim">
-        滚轮缩放 · 拖动节点到文件夹可移动 · 双击文件夹进入 · Esc 返回上一级
+        滚轮缩放 · 拖动节点到文件夹可引用 · 右键可移动 · 双击文件夹进入 · Esc 返回上一级
       </div>
       {overview.folders + overview.files === 0 ? (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">

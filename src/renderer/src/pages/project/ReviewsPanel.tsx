@@ -4,10 +4,18 @@ import type { Review, ReviewStatus } from '@shared/types'
 import { ConfirmDialog, Modal } from '../../components/Dialog'
 import { errorText, todayISO } from '../../lib/format'
 import { useAppStore } from '../../store'
+import { useContactsStore } from '../../stores/contacts'
 
 const STATUS: Record<ReviewStatus, { label: string; color: string }> = {
   pending: { label: '待审', color: '#f0b86e' },
   passed: { label: '通过', color: '#3ddc97' },
+  rejected: { label: '退回', color: '#ff7b8a' }
+}
+
+const RESULTS: Record<NonNullable<Review['result']>, { label: string; color: string }> = {
+  pending: { label: '待审', color: '#f0b86e' },
+  passed: { label: '通过', color: '#3ddc97' },
+  'passed-with-changes': { label: '修改后通过', color: '#6ea8fe' },
   rejected: { label: '退回', color: '#ff7b8a' }
 }
 
@@ -26,7 +34,14 @@ function ReviewEditor({
   const [reviewer, setReviewer] = useState('')
   const [date, setDate] = useState('')
   const [status, setStatus] = useState<ReviewStatus>('pending')
+  const [stage, setStage] = useState('')
+  const [location, setLocation] = useState('')
+  const [result, setResult] = useState<NonNullable<Review['result']>>('pending')
+  const [participants, setParticipants] = useState<string[]>([])
   const [notes, setNotes] = useState('')
+  const contacts = useContactsStore((s) => s.items)
+  const contactsLoaded = useContactsStore((s) => s.loaded)
+  const loadContacts = useContactsStore((s) => s.load)
 
   useEffect(() => {
     if (!open) return
@@ -34,8 +49,13 @@ function ReviewEditor({
     setReviewer(review?.reviewer ?? '')
     setDate(review?.date ?? todayISO())
     setStatus(review?.status ?? 'pending')
+    setStage(review?.stage ?? '')
+    setLocation(review?.location ?? '')
+    setResult(review?.result ?? (review?.status === 'passed' ? 'passed' : review?.status === 'rejected' ? 'rejected' : 'pending'))
+    setParticipants(review?.participants ?? [])
     setNotes(review?.notes ?? '')
-  }, [open, review])
+    if (!contactsLoaded) void loadContacts()
+  }, [open, review, contactsLoaded, loadContacts])
 
   const submit = (): void => {
     if (!title.trim()) return
@@ -46,6 +66,10 @@ function ReviewEditor({
       reviewer: reviewer.trim() || undefined,
       date: date || undefined,
       status,
+      stage: stage.trim() || undefined,
+      location: location.trim() || undefined,
+      result,
+      participants,
       notes: notes.trim() || undefined,
       createdAt: review?.createdAt || now,
       updatedAt: now
@@ -101,21 +125,76 @@ function ReviewEditor({
             />
           </div>
         </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <div className="mb-1.5 text-[11px] text-muted">审查阶段</div>
+            <input
+              className="input w-full"
+              value={stage}
+              placeholder="例如：方案设计 · 专业内审"
+              onChange={(event) => setStage(event.target.value)}
+            />
+          </div>
+          <div>
+            <div className="mb-1.5 text-[11px] text-muted">地点</div>
+            <input
+              className="input w-full"
+              value={location}
+              placeholder="例如：宁波 · 项目会议室"
+              onChange={(event) => setLocation(event.target.value)}
+            />
+          </div>
+        </div>
         <div>
-          <div className="mb-1.5 text-[11px] text-muted">状态</div>
-          <div className="flex gap-1.5">
-            {(Object.keys(STATUS) as ReviewStatus[]).map((key) => (
+          <div className="mb-1.5 text-[11px] text-muted">审查结论</div>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ['pending', '待审', '#f0b86e'],
+                ['passed', '通过', '#3ddc97'],
+                ['passed-with-changes', '修改后通过', '#6ea8fe'],
+                ['rejected', '退回', '#ff7b8a']
+              ] as const
+            ).map(([key, label, color]) => (
               <button
                 key={key}
-                className={`badge ${
-                  status === key ? 'border-white/20 bg-white/8 text-text' : ''
-                }`}
-                onClick={() => setStatus(key)}
+                className={`badge ${result === key ? 'border-white/20 bg-white/8 text-text' : ''}`}
+                onClick={() => {
+                  setResult(key)
+                  setStatus(key === 'rejected' ? 'rejected' : key === 'pending' ? 'pending' : 'passed')
+                }}
               >
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS[key].color }} />
-                {STATUS[key].label}
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
+                {label}
               </button>
             ))}
+          </div>
+        </div>
+        <div>
+          <div className="mb-1.5 text-[11px] text-muted">参与人</div>
+          <div className="flex max-h-24 flex-wrap gap-1.5 overflow-auto">
+            {contacts.length === 0 ? (
+              <span className="text-[10.5px] text-dim">通讯录为空，可先在左侧通讯录添加。</span>
+            ) : (
+              contacts.slice(0, 40).map((contact) => {
+                const active = participants.includes(contact.id)
+                return (
+                  <button
+                    key={contact.id}
+                    className={`badge ${active ? 'border-blue/30 bg-blue/10 text-blue' : ''}`}
+                    onClick={() =>
+                      setParticipants((current) =>
+                        active
+                          ? current.filter((id) => id !== contact.id)
+                          : [...current, contact.id]
+                      )
+                    }
+                  >
+                    {contact.name}
+                  </button>
+                )
+              })
+            )}
           </div>
         </div>
         <div>
@@ -137,6 +216,7 @@ export function ReviewsPanel(): React.JSX.Element {
   const projectData = useAppStore((s) => s.projectData)
   const updateProjectData = useAppStore((s) => s.updateProjectData)
   const notify = useAppStore((s) => s.notify)
+  const contacts = useContactsStore((s) => s.items)
   const [editorOpen, setEditorOpen] = useState(false)
   const [editing, setEditing] = useState<Review | null>(null)
   const [deleting, setDeleting] = useState<Review | null>(null)
@@ -223,19 +303,49 @@ export function ReviewsPanel(): React.JSX.Element {
                 >
                   <span
                     className="mt-1.5 h-2 w-2 flex-none rounded-full"
-                    style={{ background: STATUS[review.status].color }}
+                    style={{
+                      background:
+                        RESULTS[review.result ?? (review.status === 'passed' ? 'passed' : review.status)]
+                          .color
+                    }}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[12.5px] font-medium text-text">{review.title}</span>
-                      <span className="badge" style={{ color: STATUS[review.status].color }}>
-                        {STATUS[review.status].label}
+                      <span
+                        className="badge"
+                        style={{
+                          color:
+                            RESULTS[
+                              review.result ?? (review.status === 'passed' ? 'passed' : review.status)
+                            ].color
+                        }}
+                      >
+                        {
+                          RESULTS[
+                            review.result ?? (review.status === 'passed' ? 'passed' : review.status)
+                          ].label
+                        }
                       </span>
+                      {review.stage ? <span className="badge text-[9px]">{review.stage}</span> : null}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-dim">
                       {review.reviewer ? <span>审查人：{review.reviewer}</span> : null}
                       {review.date ? <span>{review.date}</span> : null}
+                      {review.location ? <span>{review.location}</span> : null}
                     </div>
+                    {review.participants && review.participants.length > 0 ? (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {review.participants.slice(0, 6).map((id) => {
+                          const person = contacts.find((item) => item.id === id)
+                          return (
+                            <span key={id} className="badge text-[9px]">
+                              {person?.name ?? '已删除'}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    ) : null}
                     {review.notes ? (
                       <div className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted">
                         {review.notes}

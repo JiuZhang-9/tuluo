@@ -8,7 +8,8 @@ import {
   Search,
   Settings,
   Sparkles,
-  Trash2
+  Trash2,
+  Users
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useAppStore, type ViewName } from '../store'
@@ -29,6 +30,7 @@ const NAV_ITEMS: NavItem[] = [
   { view: 'library', label: '资料库', Icon: Library, planned: true },
   { view: 'knowledge', label: '知识库', Icon: BookOpen, planned: true },
   { view: 'map', label: '项目地图', Icon: Map, planned: true },
+  { view: 'contacts', label: '通讯录', Icon: Users },
   { view: 'agent', label: '智能体', Icon: Sparkles, planned: true }
 ]
 

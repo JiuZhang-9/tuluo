@@ -141,8 +141,8 @@ export function ProjectPage(): React.JSX.Element {
             </button>
           )
         })}
-        <span className="ml-auto text-[10px] text-dim">
-          右键节点可以进行文件操作 · Ctrl+Z 撤销
+        <span className="ml-auto flex items-center gap-3">
+          <div id="canvas-filter-slot" className="flex items-center" />
         </span>
       </div>
 
