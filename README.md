@@ -48,7 +48,8 @@
 - React Flow（画布缩放、平移、节点与连线）
 - pdf.js（PDF 预览）
 - electron-builder + electron-updater（安装包与自动更新）
-- GitHub Actions（每次推送到 `main` 自动构建并发布）
+- GitHub Releases + 本机一键发版脚本（GitHub API，绕过不稳定的 git push）
+- MCP SDK（智能体）、Leaflet / shpjs（地图）、docx-preview / xlsx / pptx-preview（Office 预览）
 
 ## 智能体 MCP
 
