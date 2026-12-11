@@ -12,6 +12,39 @@ import { DocxViewer } from './preview/DocxViewer'
 import { XlsxViewer } from './preview/XlsxViewer'
 import { PptxViewer } from './preview/PptxViewer'
 import { DxfViewer } from './preview/DxfViewer'
+import { ArchiveViewer } from './preview/ArchiveViewer'
+
+function ImagePreview({ node }: { node: FileNode }): React.JSX.Element {
+  const [error, setError] = useState(false)
+  const url = window.tuluo.fileUrl(node.path)
+
+  if (error) {
+    return (
+      <div className="flex w-full flex-col items-center gap-3 rounded-xl border border-white/8 bg-white/[0.02] px-6 py-10 text-center">
+        <KindIcon kind="image" size={28} />
+        <div className="text-[12.5px] text-text">这张图片无法直接解码</div>
+        <div className="max-w-[300px] text-[11px] leading-relaxed text-muted">
+          {node.ext === 'heic' || node.ext === 'heif'
+            ? 'HEIC/HEIF 需要 Windows 的「HEIF 图像扩展」和「HEVC 视频扩展」。安装后重新打开预览，或直接用系统应用打开。'
+            : '可以尝试用系统应用打开这张图片。'}
+        </div>
+        <button className="btn" onClick={() => void window.tuluo.openFile(node.path).catch(() => undefined)}>
+          用系统应用打开
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <img
+      className="preview-image"
+      src={url}
+      alt={node.name}
+      draggable={false}
+      onError={() => setError(true)}
+    />
+  )
+}
 
 function TextPreview({ node }: { node: FileNode }): React.JSX.Element {
   const [content, setContent] = useState<string | null>(null)
@@ -226,9 +259,7 @@ export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Ele
       ) : null}
 
       <div className="preview-body">
-        {node.kind === 'image' ? (
-          <img className="preview-image" src={url} alt={node.name} draggable={false} />
-        ) : null}
+        {node.kind === 'image' ? <ImagePreview node={node} /> : null}
         {node.kind === 'video' ? (
           <video
             className="max-h-full w-full rounded-lg bg-black"
@@ -253,10 +284,25 @@ export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Ele
         ) : null}
         {node.kind === 'pdf' ? <PdfViewer filePath={node.path} /> : null}
         {node.kind === 'text' || node.kind === 'code' ? <TextPreview node={node} /> : null}
-        {node.kind === 'word' ? <DocxViewer filePath={node.path} /> : null}
+        {node.kind === 'word' && node.ext === 'docx' ? <DocxViewer filePath={node.path} /> : null}
+        {node.kind === 'word' && node.ext !== 'docx' ? (
+          <UnsupportedPreview
+            node={node}
+            title="旧版 Word 文档暂不支持内嵌预览"
+            description="请用系统 Word 打开，或另存为 .docx 后再预览。"
+          />
+        ) : null}
         {node.kind === 'excel' ? <XlsxViewer filePath={node.path} /> : null}
-        {node.kind === 'ppt' ? <PptxViewer filePath={node.path} /> : null}
+        {node.kind === 'ppt' && node.ext === 'pptx' ? <PptxViewer filePath={node.path} /> : null}
+        {node.kind === 'ppt' && node.ext !== 'pptx' ? (
+          <UnsupportedPreview
+            node={node}
+            title="旧版 PPT 暂不支持内嵌预览"
+            description="请用系统 PowerPoint / WPS 打开，或另存为 .pptx 后再预览。"
+          />
+        ) : null}
         {node.kind === 'cad' && node.ext === 'dxf' ? <DxfViewer filePath={node.path} /> : null}
+        {node.kind === 'archive' && node.ext === 'zip' ? <ArchiveViewer filePath={node.path} /> : null}
         {node.kind === 'cad' && node.ext !== 'dxf' ? (
           <UnsupportedPreview
             node={node}
@@ -266,7 +312,7 @@ export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Ele
         ) : null}
         {!['image', 'video', 'audio', 'pdf', 'text', 'code', 'word', 'excel', 'ppt', 'cad'].includes(
           node.kind
-        ) ? (
+        ) && !(node.kind === 'archive' && node.ext === 'zip') ? (
           <UnsupportedPreview node={node} />
         ) : null}
       </div>

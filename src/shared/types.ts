@@ -188,6 +188,9 @@ export interface LibraryItem {
   tags: string[]
   filePath?: string
   description?: string
+  copied?: boolean
+  missing?: boolean
+  sourceMtime?: number
   createdAt: number
   updatedAt: number
 }
@@ -272,6 +275,17 @@ export interface TrashRestoreResult {
   projectId: string
   originalPath: string
   restoredPath: string
+}
+
+export interface ArchiveEntry {
+  name: string
+  size: number
+  isDirectory: boolean
+}
+
+export interface ArchiveListing {
+  entries: ArchiveEntry[]
+  truncated: boolean
 }
 
 

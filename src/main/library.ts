@@ -53,19 +53,47 @@ async function persist(): Promise<void> {
   await writeChain
 }
 
-export async function listLibrary(): Promise<LibraryItem[]> {
-  const list = await load()
-  return [...list].sort((a, b) => b.updatedAt - a.updatedAt)
+function libraryFilesDir(): string {
+  return path.join(app.getPath('userData'), 'library-files')
 }
 
-export async function saveLibraryItem(partial: Partial<LibraryItem>): Promise<LibraryItem> {
+async function copyIntoLibrary(id: string, source: string): Promise<string> {
+  const dir = path.join(libraryFilesDir(), id)
+  await fs.mkdir(dir, { recursive: true })
+  const target = path.join(dir, path.basename(source))
+  await fs.copyFile(source, target)
+  return target
+}
+
+export async function listLibrary(): Promise<LibraryItem[]> {
+  const list = await load()
+  const result: LibraryItem[] = []
+  for (const item of list) {
+    if (!item.filePath) {
+      result.push({ ...item, missing: false, sourceMtime: undefined })
+      continue
+    }
+    try {
+      const stat = await fs.stat(item.filePath)
+      result.push({ ...item, missing: false, sourceMtime: stat.mtimeMs })
+    } catch {
+      result.push({ ...item, missing: true })
+    }
+  }
+  return result.sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+export async function saveLibraryItem(
+  partial: Partial<LibraryItem> & { copy?: boolean }
+): Promise<LibraryItem> {
   const list = await load()
   const now = Date.now()
   const existing = partial.id ? list.find((item) => item.id === partial.id) : undefined
-  const filePath = typeof partial.filePath === 'string' ? normalizePath(partial.filePath) : undefined
+  const providedPath =
+    typeof partial.filePath === 'string' ? normalizePath(partial.filePath) : undefined
 
-  if (filePath) {
-    const stat = await fs.stat(filePath)
+  if (providedPath) {
+    const stat = await fs.stat(providedPath)
     if (!stat.isFile()) throw new Error('资料文件不存在')
   }
 
@@ -77,24 +105,44 @@ export async function saveLibraryItem(partial: Partial<LibraryItem>): Promise<Li
       existing.tags = Array.from(new Set(partial.tags.filter((tag) => typeof tag === 'string'))).slice(0, 30)
     }
     if (typeof partial.description === 'string') existing.description = partial.description.slice(0, 8000)
-    if (filePath !== undefined) existing.filePath = filePath
+    if (providedPath !== undefined) {
+      if (partial.copy) {
+        existing.filePath = await copyIntoLibrary(existing.id, providedPath)
+        existing.copied = true
+      } else {
+        existing.filePath = providedPath
+        existing.copied = false
+      }
+      existing.missing = false
+      existing.sourceMtime = (await fs.stat(existing.filePath!)).mtimeMs
+    }
     existing.updatedAt = now
     await persist()
     return existing
   }
 
+  const id = randomUUID()
+  let storedPath = providedPath
+  let copied = false
+  if (providedPath && partial.copy) {
+    storedPath = await copyIntoLibrary(id, providedPath)
+    copied = true
+  }
   const item: LibraryItem = {
-    id: randomUUID(),
+    id,
     name:
       (typeof partial.name === 'string' && partial.name.trim()) ||
-      (filePath ? path.basename(filePath) : '未命名资料'),
-    type: partial.type && TYPES.includes(partial.type) ? partial.type : filePath ? 'other' : 'other',
+      (storedPath ? path.basename(storedPath) : '未命名资料'),
+    type: partial.type && TYPES.includes(partial.type) ? partial.type : 'other',
     category: typeof partial.category === 'string' ? partial.category.slice(0, 120) : undefined,
     tags: Array.isArray(partial.tags)
       ? Array.from(new Set(partial.tags.filter((tag) => typeof tag === 'string'))).slice(0, 30)
       : [],
-    filePath,
+    filePath: storedPath,
     description: typeof partial.description === 'string' ? partial.description.slice(0, 8000) : undefined,
+    copied,
+    missing: false,
+    sourceMtime: storedPath ? (await fs.stat(storedPath)).mtimeMs : undefined,
     createdAt: now,
     updatedAt: now
   }
@@ -105,10 +153,17 @@ export async function saveLibraryItem(partial: Partial<LibraryItem>): Promise<Li
 
 export async function removeLibraryItem(id: string): Promise<void> {
   const list = await load()
-  const next = list.filter((item) => item.id !== id)
+  const item = list.find((entry) => entry.id === id)
+  const next = list.filter((entry) => entry.id !== id)
   if (next.length === list.length) return
   cache = next
   await persist()
+  if (item?.copied && item.filePath) {
+    const root = libraryFilesDir()
+    if (item.filePath.startsWith(root)) {
+      await fs.rm(path.dirname(item.filePath), { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
 }
 
 export async function isLibraryFilePath(target: string): Promise<boolean> {

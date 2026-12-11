@@ -5,6 +5,7 @@ import {
   Library,
   Map,
   Plus,
+  Search,
   Settings,
   Sparkles,
   Trash2
@@ -23,6 +24,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { view: 'home', label: '工作台', Icon: LayoutDashboard },
   { view: 'projects', label: '项目', Icon: FolderKanban },
+  { view: 'search', label: '全局搜索', Icon: Search },
   { view: 'trash', label: '回收站', Icon: Trash2 },
   { view: 'library', label: '资料库', Icon: Library, planned: true },
   { view: 'knowledge', label: '知识库', Icon: BookOpen, planned: true },

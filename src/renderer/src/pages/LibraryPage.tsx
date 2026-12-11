@@ -181,6 +181,7 @@ export function LibraryPage(): React.JSX.Element {
   const [editing, setEditing] = useState<LibraryItem | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
   const [deleting, setDeleting] = useState<LibraryItem | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
 
   useEffect(() => {
     if (!loaded) void load()
@@ -200,10 +201,10 @@ export function LibraryPage(): React.JSX.Element {
     })
   }, [items, query, type])
 
-  const add = (): void => {
+  const add = (copy = false): void => {
     void (async () => {
       try {
-        const count = await addFiles()
+        const count = await addFiles(copy)
         if (count > 0) notify('success', `已添加 ${count} 份资料`)
       } catch (error) {
         notify('error', `添加资料失败：${errorText(error)}`)
@@ -230,7 +231,7 @@ export function LibraryPage(): React.JSX.Element {
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
-          <button className="btn btn-primary" onClick={add}>
+          <button className="btn btn-primary" onClick={() => setAddOpen(true)}>
             <Plus size={14} />
             添加资料
           </button>
@@ -266,7 +267,7 @@ export function LibraryPage(): React.JSX.Element {
               把规范、模板、影像和案例添加进来，图络只记录文件和元数据，不会复制或移动原文件。
             </div>
             {items.length === 0 ? (
-              <button className="btn btn-primary mt-5" onClick={add}>
+              <button className="btn btn-primary mt-5" onClick={() => setAddOpen(true)}>
                 <Plus size={14} />
                 选择资料文件
               </button>
@@ -306,6 +307,11 @@ export function LibraryPage(): React.JSX.Element {
                     >
                       {TYPE_LABEL[item.type]}
                     </span>
+                    {item.missing ? (
+                      <span className="badge absolute right-2 top-2 border-rose/30 bg-black/60 text-rose backdrop-blur">
+                        文件丢失
+                      </span>
+                    ) : null}
                   </div>
                   <div className="p-3">
                     <div className="truncate text-[12px] font-medium text-text">{item.name}</div>
@@ -334,7 +340,7 @@ export function LibraryPage(): React.JSX.Element {
                       >
                         <Pencil size={11.5} />
                       </button>
-                      {item.filePath ? (
+                      {item.filePath && !item.missing ? (
                         <button
                           className="icon-btn h-6 w-6"
                           title="打开文件"
@@ -366,6 +372,44 @@ export function LibraryPage(): React.JSX.Element {
           </div>
         )}
       </div>
+
+      <Modal
+        open={addOpen}
+        title="添加资料"
+        onClose={() => setAddOpen(false)}
+        footer={
+          <button className="btn" onClick={() => setAddOpen(false)}>
+            取消
+          </button>
+        }
+      >
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <button
+            className="rounded-xl border border-white/8 bg-white/[0.02] p-4 text-left hover:border-white/16"
+            onClick={() => {
+              setAddOpen(false)
+              add(false)
+            }}
+          >
+            <div className="text-[12px] font-medium text-text">引用原文件</div>
+            <div className="mt-1 text-[10.5px] leading-relaxed text-dim">
+              不复制文件，资料库只记录路径；原文件移动/删除后需要重新关联。
+            </div>
+          </button>
+          <button
+            className="rounded-xl border border-accent/20 bg-accent/[0.05] p-4 text-left hover:border-accent/40"
+            onClick={() => {
+              setAddOpen(false)
+              add(true)
+            }}
+          >
+            <div className="text-[12px] font-medium text-accent">复制进资料库</div>
+            <div className="mt-1 text-[10.5px] leading-relaxed text-muted">
+              复制一份到图络数据目录，原文件变动不影响资料库；适合规范、模板长期保存。
+            </div>
+          </button>
+        </div>
+      </Modal>
 
       <ItemEditor
         open={editorOpen}

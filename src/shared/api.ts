@@ -17,7 +17,8 @@ import type {
   TrashEntry,
   TrashRestoreResult,
   UpdateStatus,
-  VectorFile
+  VectorFile,
+  ArchiveListing
 } from './types'
 
 export interface TuluoApi {
@@ -57,7 +58,7 @@ export interface TuluoApi {
   onFsChanged: (callback: (payload: { projectId: string; dirs: string[] }) => void) => () => void
 
   listLibrary: () => Promise<LibraryItem[]>
-  saveLibraryItem: (item: Partial<LibraryItem>) => Promise<LibraryItem>
+  saveLibraryItem: (item: Partial<LibraryItem> & { copy?: boolean }) => Promise<LibraryItem>
   removeLibraryItem: (id: string) => Promise<void>
   pickLibraryFiles: () => Promise<string[]>
 
@@ -79,6 +80,7 @@ export interface TuluoApi {
   ) => Promise<string | null>
   importProjectPackage: (password?: string, filePath?: string) => Promise<Project | null>
   openVectorFile: (filePath?: string) => Promise<VectorFile | null>
+  listArchive: (filePath: string) => Promise<ArchiveListing>
 
   agentStatus: () => Promise<AgentStatus>
   agentStart: () => Promise<AgentStatus>

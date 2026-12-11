@@ -8,7 +8,7 @@ interface KnowledgeState {
   currentId: string | null
   query: string
   load: () => Promise<void>
-  createPage: () => Promise<KnowledgePage | null>
+  createPage: (parentId?: string | null) => Promise<KnowledgePage | null>
   savePage: (page: Partial<KnowledgePage>) => Promise<KnowledgePage | null>
   removePage: (id: string) => Promise<void>
   setCurrent: (id: string | null) => void
@@ -39,11 +39,11 @@ export const useKnowledgeStore = create<KnowledgeState>()((set, get) => ({
     }
   },
 
-  createPage: async () => {
+  createPage: async (parentId = null) => {
     const page = await window.tuluo.saveKnowledgePage({
       title: '未命名页面',
       content: '',
-      parentId: null
+      parentId
     })
     await get().load()
     set({ currentId: page.id })

@@ -35,6 +35,7 @@ import {
 } from './mcp'
 import { configureSync, disconnectSync, getSyncStatus, runSync } from './sync'
 import { emptyTrash, listTrash, moveToTrash, restoreTrash } from './trash'
+import { listArchive } from './archive'
 
 const TEXT_LIMIT = 4 * 1024 * 1024
 
@@ -292,6 +293,7 @@ export function registerIpc(): void {
   ipcMain.handle('map:openVector', async (event, filePath?: string) =>
     openVectorFile(event, filePath)
   )
+  ipcMain.handle('archive:list', async (_event, filePath: string) => listArchive(filePath))
 
   ipcMain.handle('agent:status', () => getAgentStatus())
   ipcMain.handle('agent:start', () => setMcpConfig({ enabled: true }))

@@ -9,6 +9,7 @@ import { LibraryPage } from './pages/LibraryPage'
 import { MapPage } from './pages/MapPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { ProjectsPage } from './pages/ProjectsPage'
+import { SearchPage } from './pages/SearchPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TrashPage } from './pages/TrashPage'
 import { useKnowledgeStore } from './stores/knowledge'
@@ -88,6 +89,8 @@ export default function App(): React.JSX.Element {
         return <ProjectPage />
       case 'trash':
         return <TrashPage />
+      case 'search':
+        return <SearchPage />
       case 'settings':
         return <SettingsPage />
       case 'library':

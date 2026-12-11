@@ -73,7 +73,8 @@ const api: TuluoApi = {
   },
 
   listLibrary: () => ipcRenderer.invoke('library:list'),
-  saveLibraryItem: (item: Partial<LibraryItem>) => ipcRenderer.invoke('library:save', item),
+  saveLibraryItem: (item: Partial<LibraryItem> & { copy?: boolean }) =>
+    ipcRenderer.invoke('library:save', item),
   removeLibraryItem: (id) => ipcRenderer.invoke('library:remove', id),
   pickLibraryFiles: () => ipcRenderer.invoke('library:pickFiles'),
 
@@ -92,6 +93,7 @@ const api: TuluoApi = {
   importProjectPackage: (password, filePath) =>
     ipcRenderer.invoke('package:import', password, filePath),
   openVectorFile: (filePath) => ipcRenderer.invoke('map:openVector', filePath),
+  listArchive: (filePath) => ipcRenderer.invoke('archive:list', filePath),
 
   agentStatus: () => ipcRenderer.invoke('agent:status'),
   agentStart: () => ipcRenderer.invoke('agent:start'),

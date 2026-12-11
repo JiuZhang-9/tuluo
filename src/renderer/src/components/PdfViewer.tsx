@@ -12,6 +12,7 @@ export function PdfViewer({ filePath }: { filePath: string }): React.JSX.Element
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [rendered, setRendered] = useState(0)
+  const [pageLimit, setPageLimit] = useState(20)
 
   useEffect(() => {
     let cancelled = false
@@ -19,6 +20,7 @@ export function PdfViewer({ filePath }: { filePath: string }): React.JSX.Element
     setError(null)
     setLoading(true)
     setRendered(0)
+    setPageLimit(20)
 
     let task: ReturnType<typeof pdfjs.getDocument> | null = null
 
@@ -61,7 +63,7 @@ export function PdfViewer({ filePath }: { filePath: string }): React.JSX.Element
 
     const render = async (): Promise<void> => {
       const available = Math.max(300, container.clientWidth - 2)
-      const limit = Math.min(doc.numPages, 80)
+      const limit = Math.min(doc.numPages, pageLimit)
       const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
 
       for (let pageNumber = 1; pageNumber <= limit; pageNumber += 1) {
@@ -96,7 +98,7 @@ export function PdfViewer({ filePath }: { filePath: string }): React.JSX.Element
     return () => {
       cancelled = true
     }
-  }, [doc])
+  }, [doc, pageLimit])
 
   if (error) {
     return (
@@ -115,9 +117,17 @@ export function PdfViewer({ filePath }: { filePath: string }): React.JSX.Element
         </div>
       ) : null}
       <div ref={containerRef} className="w-full" />
-      {doc && doc.numPages > 80 ? (
-        <div className="py-2 text-center text-[11px] text-dim">
-          文档共 {doc.numPages} 页，当前预览前 80 页
+      {doc && doc.numPages > pageLimit ? (
+        <div className="flex flex-col items-center gap-2 py-3">
+          <div className="text-[10.5px] text-dim">
+            已显示 {pageLimit} / {doc.numPages} 页
+          </div>
+          <button
+            className="btn h-7 px-2.5 text-[10.5px]"
+            onClick={() => setPageLimit((value) => value + 20)}
+          >
+            加载更多 20 页
+          </button>
         </div>
       ) : null}
       {rendered > 0 ? <div className="h-1" /> : null}

@@ -8,7 +8,7 @@ interface LibraryState {
   query: string
   type: LibraryType | 'all'
   load: () => Promise<void>
-  addFiles: () => Promise<number>
+  addFiles: (copy?: boolean) => Promise<number>
   saveItem: (item: Partial<LibraryItem>) => Promise<LibraryItem | null>
   removeItem: (id: string) => Promise<void>
   setQuery: (query: string) => void
@@ -32,7 +32,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     }
   },
 
-  addFiles: async () => {
+  addFiles: async (copy = false) => {
     const paths = await window.tuluo.pickLibraryFiles()
     if (paths.length === 0) return 0
     for (const filePath of paths) {
@@ -46,7 +46,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
             : /\.(docx?|pdf|txt|md)$/.test(lower)
               ? 'standard'
               : 'other'
-      await window.tuluo.saveLibraryItem({ filePath, type })
+      await window.tuluo.saveLibraryItem({ filePath, type, copy })
     }
     await get().load()
     return paths.length

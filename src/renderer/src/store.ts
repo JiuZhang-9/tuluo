@@ -19,6 +19,7 @@ export type ViewName =
   | 'projects'
   | 'project'
   | 'trash'
+  | 'search'
   | 'library'
   | 'knowledge'
   | 'map'

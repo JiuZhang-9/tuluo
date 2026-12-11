@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Bold,
   BookOpen,
   Clock3,
+  Code2,
   FilePlus2,
+  Heading1,
+  Heading2,
   History,
+  Italic,
+  Link2,
+  List,
   Loader2,
   Plus,
   Save,
@@ -40,6 +47,7 @@ export function KnowledgePage(): React.JSX.Element {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const currentRef = useRef(current)
   currentRef.current = current
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     if (!loaded) void load()
@@ -101,15 +109,95 @@ export function KnowledgePage(): React.JSX.Element {
     }
   }, [content])
 
+  const tree = useMemo(() => {
+    const ids = new Set(pages.map((page) => page.id))
+    const children = new Map<string | null, typeof pages>()
+    for (const page of pages) {
+      const parentId = page.parentId && ids.has(page.parentId) ? page.parentId : null
+      const list = children.get(parentId) ?? []
+      list.push(page)
+      children.set(parentId, list)
+    }
+    for (const list of children.values()) {
+      list.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN', { numeric: true }))
+    }
+    const result: Array<{ page: (typeof pages)[number]; depth: number }> = []
+    const seen = new Set<string>()
+    const walk = (parentId: string | null, depth: number): void => {
+      for (const page of children.get(parentId) ?? []) {
+        if (seen.has(page.id)) continue
+        seen.add(page.id)
+        result.push({ page, depth })
+        walk(page.id, depth + 1)
+      }
+    }
+    walk(null, 0)
+    for (const page of pages) if (!seen.has(page.id)) result.push({ page, depth: 0 })
+    return result
+  }, [pages])
+
+  const descendantIds = useMemo(() => {
+    const result = new Set<string>()
+    if (!current) return result
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const page of pages) {
+        if (
+          page.parentId &&
+          (page.parentId === current.id || result.has(page.parentId)) &&
+          !result.has(page.id)
+        ) {
+          result.add(page.id)
+          changed = true
+        }
+      }
+    }
+    return result
+  }, [pages, current])
+
+  const parentOptions = pages.filter(
+    (page) => page.id !== current?.id && !descendantIds.has(page.id)
+  )
+
+  const insert = (before: string, after = before, placeholder = '文本'): void => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    const start = textarea.selectionStart
+    const end = textarea.selectionEnd
+    const selected = content.slice(start, end) || placeholder
+    const next = `${content.slice(0, start)}${before}${selected}${after}${content.slice(end)}`
+    setContent(next)
+    setDirty(true)
+    requestAnimationFrame(() => {
+      textarea.focus()
+      textarea.setSelectionRange(start + before.length, start + before.length + selected.length)
+    })
+  }
+
+  const prefixLine = (prefix: string): void => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    const start = textarea.selectionStart
+    const lineStart = content.lastIndexOf('\n', start - 1) + 1
+    const next = `${content.slice(0, lineStart)}${prefix}${content.slice(lineStart)}`
+    setContent(next)
+    setDirty(true)
+    requestAnimationFrame(() => {
+      textarea.focus()
+      textarea.setSelectionRange(start + prefix.length, start + prefix.length)
+    })
+  }
+
   const selectPage = (id: string): void => {
     if (dirty) void saveNow()
     setCurrent(id)
   }
 
-  const create = (): void => {
+  const create = (parentId: string | null = null): void => {
     void (async () => {
       if (dirty) await saveNow()
-      const page = await createPage()
+      const page = await createPage(parentId)
       if (page) {
         setTitle(page.title)
         setContent(page.content)
@@ -131,7 +219,7 @@ export function KnowledgePage(): React.JSX.Element {
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
-          <button className="icon-btn h-8 w-8" title="新建页面" onClick={create}>
+          <button className="icon-btn h-8 w-8" title="新建页面" onClick={() => create()}>
             <Plus size={15} />
           </button>
         </div>
@@ -145,10 +233,14 @@ export function KnowledgePage(): React.JSX.Element {
               {pages.length === 0 ? '还没有页面，点右上角 + 新建' : '没有匹配的页面'}
             </div>
           ) : (
-            filtered.map((page) => (
+            (query.trim()
+              ? filtered.map((page) => ({ page, depth: 0 }))
+              : tree
+            ).map(({ page, depth }) => (
               <div
                 key={page.id}
-                className={`group mb-1 flex cursor-pointer items-start gap-2 rounded-lg px-2.5 py-2 ${
+                style={{ paddingLeft: 10 + depth * 12 }}
+                className={`group mb-1 flex cursor-pointer items-start gap-2 rounded-lg py-2 pr-2.5 ${
                   page.id === currentId ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-white/5'
                 }`}
                 onClick={() => selectPage(page.id)}
@@ -181,7 +273,7 @@ export function KnowledgePage(): React.JSX.Element {
             <div className="mt-1.5 max-w-[380px] text-[11.5px] leading-relaxed text-muted">
               把项目经验、技术笔记、会议纪要沉淀成页面。支持 Markdown、版本历史和全文搜索。
             </div>
-            <button className="btn btn-primary mt-5" onClick={create}>
+            <button className="btn btn-primary mt-5" onClick={() => create()}>
               <Plus size={14} />
               新建第一页
             </button>
@@ -210,6 +302,14 @@ export function KnowledgePage(): React.JSX.Element {
                 ))}
                 <button
                   className="btn h-7 gap-1.5 px-2.5 text-[11px]"
+                  onClick={() => create(current.id)}
+                  title="新建子页面"
+                >
+                  <FilePlus2 size={12.5} />
+                  子页面
+                </button>
+                <button
+                  className="btn h-7 gap-1.5 px-2.5 text-[11px]"
                   onClick={() => setHistoryOpen(true)}
                 >
                   <History size={12.5} />
@@ -226,9 +326,62 @@ export function KnowledgePage(): React.JSX.Element {
               </div>
             </div>
 
+            <div className="flex h-9 flex-none items-center gap-0.5 border-b border-white/[0.06] px-3">
+              <button className="icon-btn h-7 w-7" title="标题 1" onClick={() => prefixLine('# ')}>
+                <Heading1 size={13.5} />
+              </button>
+              <button className="icon-btn h-7 w-7" title="标题 2" onClick={() => prefixLine('## ')}>
+                <Heading2 size={13.5} />
+              </button>
+              <button className="icon-btn h-7 w-7" title="加粗" onClick={() => insert('**')}>
+                <Bold size={13.5} />
+              </button>
+              <button className="icon-btn h-7 w-7" title="斜体" onClick={() => insert('*')}>
+                <Italic size={13.5} />
+              </button>
+              <button className="icon-btn h-7 w-7" title="列表" onClick={() => prefixLine('- ')}>
+                <List size={13.5} />
+              </button>
+              <button className="icon-btn h-7 w-7" title="代码" onClick={() => insert('`')}>
+                <Code2 size={13.5} />
+              </button>
+              <button
+                className="icon-btn h-7 w-7"
+                title="链接"
+                onClick={() => insert('[', '](url)', '链接文字')}
+              >
+                <Link2 size={13.5} />
+              </button>
+              <select
+                className="input ml-auto h-7 w-[190px] text-[10.5px]"
+                value={current.parentId ?? ''}
+                onChange={(event) => {
+                  void (async () => {
+                    if (dirty) await saveNow()
+                    const saved = await savePage({
+                      id: current.id,
+                      parentId: event.target.value || null
+                    })
+                    if (saved) {
+                      await load()
+                      notify('success', '页面位置已更新')
+                    }
+                  })()
+                }}
+              >
+                <option value="">顶层页面</option>
+                {parentOptions.map((page) => (
+                  <option key={page.id} value={page.id}>
+                    {page.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="flex min-h-0 flex-1">
               {mode !== 'preview' ? (
                 <textarea
+                  ref={textareaRef}
                   className="knowledge-editor h-full min-w-0 flex-1 resize-none border-0 bg-transparent p-5 font-mono text-[12px] leading-relaxed text-[#c7cedc] outline-none"
                   value={content}
                   placeholder={'# 开始写\n\n支持 Markdown：标题、列表、表格、代码块、引用…'}
