@@ -171,35 +171,68 @@ export function AgentPage(): React.JSX.Element {
               </div>
             </div>
             <div className="ml-auto flex items-center gap-2">
-              <label className="flex items-center gap-1.5 text-[10.5px] text-muted">
-                <input
-                  type="checkbox"
-                  checked={Boolean(status?.allowWrite)}
-                  disabled={busy}
-                  onChange={(event) => {
-                    void (async () => {
-                      try {
-                        const next = await window.tuluo.agentSetConfig({
-                          allowWrite: event.target.checked
-                        })
-                        setStatus(next)
-                        notify(
-                          'success',
-                          event.target.checked ? '已允许智能体写操作' : '已切换为只读模式'
-                        )
-                      } catch (error) {
-                        notify('error', errorText(error))
-                      }
-                    })()
-                  }}
-                />
-                允许写操作
-              </label>
               <button className="btn" disabled={busy} onClick={() => void toggle()}>
                 {status?.running ? <Square size={13} /> : <Play size={13} />}
                 {status?.running ? '停止服务' : '启动服务'}
               </button>
             </div>
+          </div>
+          <div className="px-5 pt-3 text-[9.5px] uppercase tracking-wider text-dim">访问权限</div>
+          <div className="grid grid-cols-3 gap-2 border-b border-white/[0.06] px-5 py-2.5">
+            {(
+              [
+                {
+                  key: 'off',
+                  label: '关闭',
+                  desc: '不对外开放',
+                  active: !status?.running,
+                  config: { enabled: false }
+                },
+                {
+                  key: 'read',
+                  label: '只读',
+                  desc: '查看项目、文件、任务和知识库',
+                  active: Boolean(status?.running) && !status?.allowWrite,
+                  config: { enabled: true, allowWrite: false }
+                },
+                {
+                  key: 'write',
+                  label: '可读写',
+                  desc: '可整理文件、写备注、建任务和知识库',
+                  active: Boolean(status?.running) && Boolean(status?.allowWrite),
+                  config: { enabled: true, allowWrite: true }
+                }
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.key}
+                disabled={busy}
+                className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                  item.active
+                    ? 'border-accent/35 bg-accent/[0.06]'
+                    : 'border-white/[0.07] bg-white/[0.02] hover:border-white/15'
+                }`}
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      const next = await window.tuluo.agentSetConfig(item.config)
+                      setStatus(next)
+                      notify('success', `访问权限：${item.label}`)
+                    } catch (error) {
+                      notify('error', errorText(error))
+                    }
+                  })()
+                }}
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${item.active ? 'bg-accent' : 'bg-dim'}`}
+                  />
+                  <span className="text-[11px] font-medium text-text">{item.label}</span>
+                </div>
+                <div className="mt-1 text-[9.5px] leading-relaxed text-dim">{item.desc}</div>
+              </button>
+            ))}
           </div>
 
           <div className="grid grid-cols-1 gap-4 px-5 py-4 md:grid-cols-2">
@@ -278,6 +311,23 @@ export function AgentPage(): React.JSX.Element {
               </span>
               。
             </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5 px-5 pb-1 pt-3">
+            {[
+              'Claude Desktop',
+              'Codex / ChatGPT',
+              'Cursor',
+              'VS Code',
+              'WorkBuddy',
+              '千问办公',
+              '豆包工作',
+              'Cherry Studio',
+              '其他（Trae 等）'
+            ].map((client) => (
+              <span key={client} className="badge text-[9.5px]">
+                {client}
+              </span>
+            ))}
           </div>
           <div className="grid grid-cols-1 gap-3 px-5 py-4 md:grid-cols-3">
             {[

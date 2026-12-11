@@ -109,7 +109,9 @@ export function MapPage(): React.JSX.Element {
   const projects = useAppStore((s) => s.projects)
   const projectData = useAppStore((s) => s.projectData)
   const updateProjectData = useAppStore((s) => s.updateProjectData)
+  const openProject = useAppStore((s) => s.openProject)
   const notify = useAppStore((s) => s.notify)
+  const [baseLayer, setBaseLayer] = useState<'vector' | 'satellite'>('vector')
   const [layers, setLayers] = useState<MapLayer[]>([])
   const [loading, setLoading] = useState(false)
   const [center, setCenter] = useState<[number, number]>([34.5, 108.9])
@@ -175,9 +177,29 @@ export function MapPage(): React.JSX.Element {
   return (
     <div className="flex h-full min-h-0">
       <aside className="flex w-[264px] flex-none flex-col border-r border-white/[0.06]">
-        <div className="border-b border-white/[0.06] px-4 py-3">
-          <div className="text-[13px] font-semibold text-text">项目地图</div>
-          <div className="mt-0.5 text-[10.5px] text-dim">KML / KMZ / GeoJSON / SHP</div>
+        <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
+          <div>
+            <div className="text-[13px] font-semibold text-text">项目地图</div>
+            <div className="mt-0.5 text-[10.5px] text-dim">KML / KMZ / GeoJSON / SHP</div>
+          </div>
+          <div className="flex gap-1">
+            {(
+              [
+                ['vector', '矢量'],
+                ['satellite', '影像']
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                className={`badge text-[9.5px] ${
+                  baseLayer === key ? 'border-white/20 bg-white/8 text-text' : ''
+                }`}
+                onClick={() => setBaseLayer(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-col gap-2 px-3 py-3">
@@ -202,7 +224,28 @@ export function MapPage(): React.JSX.Element {
           )}
         </div>
 
-        <div className="flex items-center gap-2 px-4 pb-1 text-[10px] text-dim">
+        <div className="flex items-center gap-2 px-4 pb-1 pt-2 text-[10px] text-dim">
+          <MapPinned size={11} />
+          项目 · {projects.length}
+        </div>
+        <div className="max-h-[190px] overflow-auto px-2">
+          {projects.map((item) => (
+            <button
+              key={item.id}
+              className={`mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[10.5px] ${
+                item.id === currentProjectId
+                  ? 'bg-accent/10 text-accent'
+                  : 'text-muted hover:bg-white/5'
+              }`}
+              onClick={() => void openProject(item.id)}
+            >
+              <span className="h-1.5 w-1.5 flex-none rounded-full bg-current" />
+              <span className="truncate">{item.name}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 px-4 pb-1 pt-2 text-[10px] text-dim">
           <Layers size={11} />
           图层 · {layers.length}
         </div>
@@ -295,8 +338,15 @@ export function MapPage(): React.JSX.Element {
             preferCanvas
           >
             <TileLayer
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+              key={baseLayer}
+              url={
+                baseLayer === 'satellite'
+                  ? 'https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}'
+                  : 'https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}'
+              }
+              attribution={
+                baseLayer === 'satellite' ? '高德影像' : '高德地图'
+              }
             />
             <CenterTracker onChange={setCenter} />
             <FitBounds data={visibleLayers[visibleLayers.length - 1]?.data ?? null} />

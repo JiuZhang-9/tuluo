@@ -28,6 +28,7 @@ export default function App(): React.JSX.Element {
   const redo = useAppStore((s) => s.redo)
   const selectedPaths = useAppStore((s) => s.selectedPaths)
   const clearSelection = useAppStore((s) => s.clearSelection)
+  const setView = useAppStore((s) => s.setView)
   const focusDir = useAppStore((s) => s.focusDir)
   const focusUp = useAppStore((s) => s.focusUp)
 
@@ -50,6 +51,11 @@ export default function App(): React.JSX.Element {
 
       if (event.ctrlKey || event.metaKey) {
         const key = event.key.toLowerCase()
+        if (event.code === 'Space' || key === ' ') {
+          event.preventDefault()
+          setView('search')
+          return
+        }
         if (key === 'z') {
           if (!typing) {
             event.preventDefault()
@@ -84,7 +90,7 @@ export default function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [previewNode, searchQuery, selectedPaths, closePreview, clearSearch, clearSelection, focusDir, focusUp, undo, redo])
+  }, [previewNode, searchQuery, selectedPaths, closePreview, clearSearch, clearSelection, setView, focusDir, focusUp, undo, redo])
 
   const renderView = (): React.JSX.Element => {
     switch (view) {

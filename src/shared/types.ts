@@ -243,6 +243,7 @@ export interface LibraryItem {
   copied?: boolean
   missing?: boolean
   sourceMtime?: number
+  status?: 'active' | 'replaced' | 'stopped'
   createdAt: number
   updatedAt: number
 }

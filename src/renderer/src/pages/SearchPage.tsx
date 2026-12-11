@@ -4,17 +4,20 @@ import {
   FileSearch,
   FolderOpen,
   Library,
+  ListTodo,
   Loader2,
-  Search
+  Search,
+  UserRound
 } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { KindIcon } from '../lib/fileIcons'
 import { errorText, formatRelative, shortenPath } from '../lib/format'
 import { useKnowledgeStore } from '../stores/knowledge'
 import { useLibraryStore } from '../stores/library'
+import { useContactsStore } from '../stores/contacts'
 import { useAppStore } from '../store'
 
-type Scope = 'all' | 'files' | 'library' | 'knowledge'
+type Scope = 'all' | 'files' | 'library' | 'knowledge' | 'tasks' | 'contacts'
 
 export function SearchPage(): React.JSX.Element {
   const currentProjectId = useAppStore((s) => s.currentProjectId)
@@ -22,6 +25,11 @@ export function SearchPage(): React.JSX.Element {
   const jumpToNode = useAppStore((s) => s.jumpToNode)
   const setView = useAppStore((s) => s.setView)
   const notify = useAppStore((s) => s.notify)
+  const projectData = useAppStore((s) => s.projectData)
+  const setProjectTab = useAppStore((s) => s.setProjectTab)
+  const contactItems = useContactsStore((s) => s.items)
+  const contactsLoaded = useContactsStore((s) => s.loaded)
+  const loadContacts = useContactsStore((s) => s.load)
   const libraryItems = useLibraryStore((s) => s.items)
   const libraryLoaded = useLibraryStore((s) => s.loaded)
   const loadLibrary = useLibraryStore((s) => s.load)
@@ -38,7 +46,8 @@ export function SearchPage(): React.JSX.Element {
   useEffect(() => {
     if (!libraryLoaded) void loadLibrary()
     if (!knowledgeLoaded) void loadKnowledge()
-  }, [libraryLoaded, knowledgeLoaded, loadLibrary, loadKnowledge])
+    if (!contactsLoaded) void loadContacts()
+  }, [libraryLoaded, knowledgeLoaded, contactsLoaded, loadLibrary, loadKnowledge, loadContacts])
 
   useEffect(() => {
     if (!currentProjectId || !query.trim()) {
@@ -89,7 +98,32 @@ export function SearchPage(): React.JSX.Element {
     )
   }, [pages, q])
 
-  const total = fileResults.length + libraryResults.length + knowledgeResults.length
+  const taskResults = useMemo(() => {
+    if (!q) return []
+    return (projectData?.tasks ?? []).filter(
+      (task) =>
+        task.title.toLowerCase().includes(q) ||
+        (task.description ?? '').toLowerCase().includes(q)
+    )
+  }, [projectData, q])
+
+  const contactResults = useMemo(() => {
+    if (!q) return []
+    return contactItems.filter(
+      (contact) =>
+        contact.name.toLowerCase().includes(q) ||
+        (contact.unit ?? '').toLowerCase().includes(q) ||
+        (contact.title ?? '').toLowerCase().includes(q) ||
+        contact.tags.some((tag) => tag.toLowerCase().includes(q))
+    )
+  }, [contactItems, q])
+
+  const total =
+    fileResults.length +
+    libraryResults.length +
+    knowledgeResults.length +
+    taskResults.length +
+    contactResults.length
 
   const openFileResult = (node: FileNode): void => {
     setView('project')
@@ -111,7 +145,9 @@ export function SearchPage(): React.JSX.Element {
     ['all', '全部'],
     ['files', '项目文件'],
     ['library', '资料库'],
-    ['knowledge', '知识库']
+    ['knowledge', '知识库'],
+    ['tasks', '待办'],
+    ['contacts', '通讯录']
   ]
 
   return (
@@ -255,6 +291,75 @@ export function SearchPage(): React.JSX.Element {
                         <div className="mt-1 text-[9px] text-dim">
                           更新于 {formatRelative(page.updatedAt)}
                         </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : null}
+
+            {scope === 'all' || scope === 'tasks' ? (
+              <section>
+                <div className="mb-2 flex items-center gap-2 text-[11px] text-dim">
+                  <ListTodo size={12} />
+                  当前项目待办 · {taskResults.length}
+                </div>
+                {taskResults.length === 0 ? (
+                  <div className="rounded-lg border border-white/6 px-3 py-3 text-[11px] text-dim">
+                    没有匹配的待办
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {taskResults.slice(0, 50).map((task) => (
+                      <button
+                        key={task.id}
+                        className="flex items-center gap-2.5 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2 text-left hover:border-white/12 hover:bg-white/[0.04]"
+                        onClick={() => {
+                          setProjectTab('tasks')
+                          setView('project')
+                        }}
+                      >
+                        <ListTodo size={13} className="text-amber" />
+                        <span className="min-w-0 flex-1 truncate text-[11.5px] text-text">
+                          {task.title}
+                        </span>
+                        <span className="text-[9.5px] text-dim">
+                          {task.status === 'done' ? '已完成' : task.dueDate || '未排期'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : null}
+
+            {scope === 'all' || scope === 'contacts' ? (
+              <section>
+                <div className="mb-2 flex items-center gap-2 text-[11px] text-dim">
+                  <UserRound size={12} />
+                  通讯录 · {contactResults.length}
+                </div>
+                {contactResults.length === 0 ? (
+                  <div className="rounded-lg border border-white/6 px-3 py-3 text-[11px] text-dim">
+                    没有匹配的联系人
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {contactResults.slice(0, 50).map((contact) => (
+                      <button
+                        key={contact.id}
+                        className="flex items-center gap-2.5 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2 text-left hover:border-white/12 hover:bg-white/[0.04]"
+                        onClick={() => setView('contacts')}
+                      >
+                        <span className="grid h-6 w-6 flex-none place-items-center rounded-full bg-blue/15 text-[9px] font-semibold text-blue">
+                          {contact.name.slice(0, 2)}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[11.5px] text-text">
+                          {contact.name}
+                        </span>
+                        <span className="truncate text-[9.5px] text-dim">
+                          {contact.unit || contact.title || '联系人'}
+                        </span>
                       </button>
                     ))}
                   </div>
