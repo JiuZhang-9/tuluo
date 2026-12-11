@@ -55,20 +55,36 @@ async function api(method, endpoint, payload) {
 }
 
 async function request(url, method, payload) {
-  const response = await fetch(url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'tuluo-release-agent',
-      ...(payload ? { 'Content-Type': 'application/json' } : {})
-    },
-    body: payload ? JSON.stringify(payload) : undefined
-  })
-  const text = await response.text()
-  if (!response.ok) throw new Error(`${method} ${url} -> ${response.status}: ${text.slice(0, 500)}`)
-  return text ? JSON.parse(text) : {}
+  const attempts = url.endsWith('/git/blobs') ? 3 : 1
+  let lastError
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'tuluo-release-agent',
+          ...(payload ? { 'Content-Type': 'application/json' } : {})
+        },
+        body: payload ? JSON.stringify(payload) : undefined,
+        signal: AbortSignal.timeout(120000)
+      })
+      const text = await response.text()
+      if (!response.ok) throw new Error(`${method} ${url} -> ${response.status}: ${text.slice(0, 500)}`)
+      return text ? JSON.parse(text) : {}
+    } catch (error) {
+      lastError = error
+      if (attempt < attempts) {
+        console.log(
+          `  请求失败，重试 ${attempt}/${attempts - 1}：${error instanceof Error ? error.message : String(error)}`
+        )
+        await new Promise((resolve) => setTimeout(resolve, 1500 * attempt))
+      }
+    }
+  }
+  throw lastError
 }
 
 function formatPath(relative) {
@@ -130,6 +146,7 @@ const parent = ref.object.sha
 
 const files = walkFiles(ROOT)
 const treeEntries = []
+let uploadedCount = 0
 for (const file of files) {
   const relative = formatPath(file.relative)
   if (relative === 'release' || relative.startsWith('release/')) continue
@@ -139,6 +156,10 @@ for (const file of files) {
     encoding: 'base64'
   })
   treeEntries.push({ path: relative, mode: '100644', type: 'blob', sha: blob.sha })
+  uploadedCount += 1
+  if (uploadedCount % 20 === 0) {
+    console.log(`  已上传 ${uploadedCount}/${files.length}`)
+  }
 }
 console.log(`已上传 ${treeEntries.length} 个文件对象`)
 
