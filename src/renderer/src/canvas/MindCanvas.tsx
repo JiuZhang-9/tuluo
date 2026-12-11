@@ -705,6 +705,27 @@ function CanvasInner(): React.JSX.Element {
         setSelection(next)
       }
 
+      const previewInRect = (left: number, top: number, width: number, height: number): void => {
+        document.querySelectorAll<HTMLElement>('.marquee-preview').forEach((element) => {
+          element.classList.remove('marquee-preview')
+        })
+        if (width < 3 && height < 3) return
+        document.querySelectorAll<HTMLElement>('.react-flow__node').forEach((element) => {
+          if (element.classList.contains('react-flow__node-tuluoRoot')) return
+          const id = element.getAttribute('data-id') ?? ''
+          if (!id || id.startsWith('stack:') || id.startsWith('note:')) return
+          const rect = element.getBoundingClientRect()
+          if (
+            rect.left < left + width &&
+            rect.right > left &&
+            rect.top < top + height &&
+            rect.bottom > top
+          ) {
+            element.querySelector('.node-card')?.classList.add('marquee-preview')
+          }
+        })
+      }
+
       const update = (clientX: number, clientY: number): { width: number; height: number } => {
         const left = Math.min(startX, clientX)
         const top = Math.min(startY, clientY)
@@ -722,6 +743,7 @@ function CanvasInner(): React.JSX.Element {
             box.style.display = 'none'
           }
         }
+        previewInRect(left, top, width, height)
         return { width, height }
       }
 
@@ -736,6 +758,9 @@ function CanvasInner(): React.JSX.Element {
         const left = Math.min(startX, upEvent.clientX)
         const top = Math.min(startY, upEvent.clientY)
         if (marqueeRef.current) marqueeRef.current.style.display = 'none'
+        document.querySelectorAll<HTMLElement>('.marquee-preview').forEach((element) => {
+          element.classList.remove('marquee-preview')
+        })
         if (size.width < 4 && size.height < 4) {
           if (!additive) clearSelection()
           return
