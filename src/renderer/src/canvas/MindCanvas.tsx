@@ -17,6 +17,8 @@ import { Maximize2, Minus, Plus } from 'lucide-react'
 import { useAppStore } from '../store'
 import type { FileNode } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
+import { metaForNode } from '../lib/nodeMeta'
+import { BatchBar } from './BatchBar'
 import { CanvasContextMenu } from './ContextMenu'
 import { buildLayout } from './layout'
 import { EntryNode, RootNode, type TuluoFlowNode, type TuluoNodeData } from './nodes'
@@ -54,11 +56,13 @@ function CanvasInner(): React.JSX.Element {
   const expandedDirs = useAppStore((s) => s.expandedDirs)
   const loadingDirs = useAppStore((s) => s.loadingDirs)
   const selectedPath = useAppStore((s) => s.selectedPath)
+  const selectedPaths = useAppStore((s) => s.selectedPaths)
   const focusPath = useAppStore((s) => s.focusPath)
   const projectData = useAppStore((s) => s.projectData)
   const selectNode = useAppStore((s) => s.selectNode)
   const toggleDir = useAppStore((s) => s.toggleDir)
   const clearFocus = useAppStore((s) => s.clearFocus)
+  const clearSelection = useAppStore((s) => s.clearSelection)
   const notify = useAppStore((s) => s.notify)
   const { setCenter } = useReactFlow()
   const [menu, setMenu] = useState<{ node: FileNode; x: number; y: number } | null>(null)
@@ -104,8 +108,8 @@ function CanvasInner(): React.JSX.Element {
         expanded: item.expanded,
         loading: item.loading,
         childCount: item.childCount,
-        selected: selectedPath === item.node.path,
-        meta: nodeMeta[item.node.path],
+        selected: selectedPaths.includes(item.node.path),
+        meta: metaForNode(nodeMeta, item.node),
         versionLabel: version?.label,
         versionCount: version?.count,
         isFinal: version?.isFinal,
@@ -125,7 +129,7 @@ function CanvasInner(): React.JSX.Element {
         deletable: false
       }
     })
-  }, [layout, rootNode, selectedPath, overview, nodeMeta, versionMap])
+  }, [layout, rootNode, selectedPath, selectedPaths, overview, nodeMeta, versionMap])
 
   const flowEdges = useMemo<Edge[]>(() => {
     if (!layout) return []
@@ -153,7 +157,10 @@ function CanvasInner(): React.JSX.Element {
   }, [])
 
   const onNodeClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
-    (_event, node) => selectNode(node.data.node),
+    (event, node) => {
+      const mode = event.metaKey || event.ctrlKey ? 'toggle' : event.shiftKey ? 'add' : 'single'
+      selectNode(node.data.node, mode)
+    },
     [selectNode]
   )
 
@@ -210,7 +217,10 @@ function CanvasInner(): React.JSX.Element {
         onNodeClick={onNodeClick}
         onNodeDoubleClick={onNodeDoubleClick}
         onNodeContextMenu={onNodeContextMenu}
-        onPaneClick={() => setMenu(null)}
+        onPaneClick={() => {
+          setMenu(null)
+          clearSelection()
+        }}
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
@@ -237,6 +247,7 @@ function CanvasInner(): React.JSX.Element {
         ) : null}
         <CanvasControls />
       </ReactFlow>
+      <BatchBar />
       {menu ? (
         <CanvasContextMenu
           node={menu.node}

@@ -7,7 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import type { AgentLogEntry, AgentStatus, ProjectData, Task, TaskPriority, TaskStatus } from '@shared/types'
-import { isPathInside, normalizePath } from './files'
+import { isPathInside, normalizePath, stableIdFromStat } from './files'
 import { isLibraryFilePath, listLibrary } from './library'
 import { listKnowledge } from './knowledge'
 import { getProjectData, saveProjectData } from './project-data'
@@ -202,6 +202,23 @@ async function readAllowedText(target: string): Promise<string> {
 }
 
 const projectId = z.string().describe('项目 ID，可从 list_projects 获取')
+
+async function nodeIdentity(target: string): Promise<string> {
+  const normalized = normalizePath(target)
+  const stat = await fs.stat(normalized)
+  return stableIdFromStat(stat, normalized)
+}
+
+function migrateNodeMetaKey(
+  meta: Record<string, import('@shared/types').NodeMeta>,
+  pathKey: string,
+  id: string
+): void {
+  if (pathKey !== id && meta[pathKey]) {
+    meta[id] = { ...meta[pathKey], ...(meta[id] ?? {}) }
+    delete meta[pathKey]
+  }
+}
 
 function createMcpServer(): McpServer {
   const server = new McpServer(
@@ -488,13 +505,15 @@ function createMcpServer(): McpServer {
         const project = await requireProject(id)
         if (!isPathInside(target, project.rootPath)) throw new Error('路径不在项目内')
         const data = await getProjectData(id)
-        data.nodeMeta[target] = {
-          ...(data.nodeMeta[target] ?? {}),
+        const identity = await nodeIdentity(target)
+        migrateNodeMetaKey(data.nodeMeta, target, identity)
+        data.nodeMeta[identity] = {
+          ...(data.nodeMeta[identity] ?? {}),
           note: note.slice(0, 8000),
           updatedAt: Date.now()
         }
         await saveProjectData(id, data)
-        return data.nodeMeta[target]
+        return data.nodeMeta[identity]
       })
   )
 
@@ -511,13 +530,15 @@ function createMcpServer(): McpServer {
         const project = await requireProject(id)
         if (!isPathInside(target, project.rootPath)) throw new Error('路径不在项目内')
         const data = await getProjectData(id)
-        data.nodeMeta[target] = {
-          ...(data.nodeMeta[target] ?? {}),
+        const identity = await nodeIdentity(target)
+        migrateNodeMetaKey(data.nodeMeta, target, identity)
+        data.nodeMeta[identity] = {
+          ...(data.nodeMeta[identity] ?? {}),
           color,
           updatedAt: Date.now()
         }
         await saveProjectData(id, data)
-        return data.nodeMeta[target]
+        return data.nodeMeta[identity]
       })
   )
 
@@ -538,16 +559,21 @@ function createMcpServer(): McpServer {
         if (!isPathInside(target, project.rootPath)) throw new Error('路径不在项目内')
         const data = await getProjectData(id)
         const meta = data.nodeMeta
+        const identity = await nodeIdentity(target)
+        migrateNodeMetaKey(meta, target, identity)
         if (siblings) {
           for (const sibling of siblings) {
             if (sibling === target) continue
-            if (meta[sibling]) {
-              delete meta[sibling].finalVersion
-              if (Object.keys(meta[sibling]).length === 0) delete meta[sibling]
+            const siblingId = await nodeIdentity(sibling).catch(() => null)
+            if (!siblingId) continue
+            migrateNodeMetaKey(meta, sibling, siblingId)
+            if (meta[siblingId]) {
+              delete meta[siblingId].finalVersion
+              if (Object.keys(meta[siblingId]).length === 0) delete meta[siblingId]
             }
           }
         }
-        meta[target] = { ...(meta[target] ?? {}), finalVersion: true, updatedAt: Date.now() }
+        meta[identity] = { ...(meta[identity] ?? {}), finalVersion: true, updatedAt: Date.now() }
         await saveProjectData(id, data)
         return { path: target, finalVersion: true }
       })

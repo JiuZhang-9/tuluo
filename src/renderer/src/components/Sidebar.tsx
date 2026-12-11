@@ -6,7 +6,8 @@ import {
   Map,
   Plus,
   Settings,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useAppStore, type ViewName } from '../store'
@@ -22,6 +23,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { view: 'home', label: '工作台', Icon: LayoutDashboard },
   { view: 'projects', label: '项目', Icon: FolderKanban },
+  { view: 'trash', label: '回收站', Icon: Trash2 },
   { view: 'library', label: '资料库', Icon: Library, planned: true },
   { view: 'knowledge', label: '知识库', Icon: BookOpen, planned: true },
   { view: 'map', label: '项目地图', Icon: Map, planned: true },

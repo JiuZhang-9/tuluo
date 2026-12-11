@@ -112,6 +112,18 @@ export function normalizePath(p: string): string {
   return path.normalize(path.resolve(p))
 }
 
+export function stableIdFromStat(
+  stat: { dev?: number | bigint; ino?: number | bigint },
+  normalizedPath: string
+): string {
+  const dev = Number(stat.dev ?? 0)
+  const ino = Number(stat.ino ?? 0)
+  if (Number.isFinite(dev) && Number.isFinite(ino) && ino > 0) {
+    return `${dev}:${ino}`
+  }
+  return `path:${normalizedPath}`
+}
+
 export function isPathInside(child: string, parent: string): boolean {
   const rel = path.relative(normalizePath(parent), normalizePath(child))
   if (!rel) return true

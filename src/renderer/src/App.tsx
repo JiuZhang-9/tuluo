@@ -10,6 +10,7 @@ import { MapPage } from './pages/MapPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { TrashPage } from './pages/TrashPage'
 import { useKnowledgeStore } from './stores/knowledge'
 import { useLibraryStore } from './stores/library'
 import { useAppStore } from './store'
@@ -22,6 +23,9 @@ export default function App(): React.JSX.Element {
   const closePreview = useAppStore((s) => s.closePreview)
   const clearSearch = useAppStore((s) => s.clearSearch)
   const undo = useAppStore((s) => s.undo)
+  const redo = useAppStore((s) => s.redo)
+  const selectedPaths = useAppStore((s) => s.selectedPaths)
+  const clearSelection = useAppStore((s) => s.clearSelection)
 
   useEffect(() => {
     void bootstrap()
@@ -40,12 +44,23 @@ export default function App(): React.JSX.Element {
       const typing =
         target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable
 
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
-        if (!typing) {
-          event.preventDefault()
-          void undo()
+      if (event.ctrlKey || event.metaKey) {
+        const key = event.key.toLowerCase()
+        if (key === 'z') {
+          if (!typing) {
+            event.preventDefault()
+            if (event.shiftKey) void redo()
+            else void undo()
+          }
+          return
         }
-        return
+        if (key === 'y') {
+          if (!typing) {
+            event.preventDefault()
+            void redo()
+          }
+          return
+        }
       }
 
       if (event.key !== 'Escape') return
@@ -53,11 +68,15 @@ export default function App(): React.JSX.Element {
         closePreview()
         return
       }
-      if (!typing && searchQuery) clearSearch()
+      if (!typing && searchQuery) {
+        clearSearch()
+        return
+      }
+      if (selectedPaths.length > 0) clearSelection()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [previewNode, searchQuery, closePreview, clearSearch, undo])
+  }, [previewNode, searchQuery, selectedPaths, closePreview, clearSearch, clearSelection, undo, redo])
 
   const renderView = (): React.JSX.Element => {
     switch (view) {
@@ -67,6 +86,8 @@ export default function App(): React.JSX.Element {
         return <ProjectsPage />
       case 'project':
         return <ProjectPage />
+      case 'trash':
+        return <TrashPage />
       case 'settings':
         return <SettingsPage />
       case 'library':

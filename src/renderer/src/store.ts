@@ -5,10 +5,12 @@ import type {
   NodeMeta,
   Project,
   ProjectData,
+  TrashEntry,
   UpdateStatus
 } from '@shared/types'
 import { emptyProjectData } from '@shared/types'
 import { errorText, parentDirectories } from './lib/format'
+import { migrateNodesMeta } from './lib/nodeMeta'
 
 const api = window.tuluo
 
@@ -16,6 +18,7 @@ export type ViewName =
   | 'home'
   | 'projects'
   | 'project'
+  | 'trash'
   | 'library'
   | 'knowledge'
   | 'map'
@@ -34,7 +37,8 @@ export interface ToastMessage {
 
 interface UndoAction {
   label: string
-  run: () => Promise<void>
+  undo: () => Promise<void>
+  redo: () => Promise<void>
 }
 
 interface AppState {
@@ -48,6 +52,7 @@ interface AppState {
   expandedDirs: Record<string, true>
   loadingDirs: Record<string, true>
   selectedPath: string | null
+  selectedPaths: string[]
   previewNode: FileNode | null
   focusPath: string | null
   searchQuery: string
@@ -59,6 +64,7 @@ interface AppState {
   projectData: ProjectData | null
   projectTab: ProjectTab
   undoStack: UndoAction[]
+  redoStack: UndoAction[]
 
   bootstrap: () => Promise<void>
   refreshProjects: () => Promise<void>
@@ -71,7 +77,9 @@ interface AppState {
   loadChildren: (dirPath: string) => Promise<void>
   expandDirectory: (dirPath: string) => Promise<void>
   toggleDir: (node: FileNode) => Promise<void>
-  selectNode: (node: FileNode) => void
+  selectNode: (node: FileNode, mode?: 'single' | 'toggle' | 'add') => void
+  selectAllVisible: () => void
+  clearSelection: () => void
   previewFile: (node: FileNode) => void
   closePreview: () => void
   clearFocus: () => void
@@ -84,15 +92,19 @@ interface AppState {
 
   loadProjectData: (id: string) => Promise<void>
   updateProjectData: (updater: (data: ProjectData) => ProjectData) => void
-  setNodeMeta: (path: string, patch: NodeMeta) => void
-  markFinalVersion: (path: string, siblings: string[]) => void
+  setNodeMeta: (node: FileNode, patch: NodeMeta) => void
+  setNodesColor: (nodes: FileNode[], color: string | undefined) => void
+  markFinalVersion: (node: FileNode, siblings: FileNode[]) => void
+  migrateNodeMeta: (nodes: FileNode[]) => void
   reloadDir: (dirPath: string) => Promise<void>
   createFolderAt: (parentPath: string, name: string) => Promise<FileNode | null>
   renameNodeTo: (node: FileNode, newName: string) => Promise<FileNode | null>
   moveNodeTo: (node: FileNode, destDir: string) => Promise<FileNode | null>
   trashNode: (node: FileNode) => Promise<void>
+  trashNodes: (nodes: FileNode[]) => Promise<void>
   pushUndo: (action: UndoAction) => void
   undo: () => Promise<void>
+  redo: () => Promise<void>
 }
 
 let subscribed = false
@@ -154,8 +166,25 @@ function isUnder(child: string, parent: string): boolean {
   return child.startsWith(`${parent}${separator}`)
 }
 
+function flattenVisible(
+  root: FileNode,
+  childrenByDir: Record<string, FileNode[]>,
+  expandedDirs: Record<string, true>
+): FileNode[] {
+  const result: FileNode[] = []
+  const walk = (node: FileNode): void => {
+    result.push(node)
+    if (!node.isDirectory) return
+    if (node.path !== root.path && !expandedDirs[node.path]) return
+    for (const child of childrenByDir[node.path] ?? []) walk(child)
+  }
+  walk(root)
+  return result
+}
+
 function makeRootNode(project: Project): FileNode {
   return {
+    id: `root:${project.rootPath}`,
     path: project.rootPath,
     name: project.name,
     parentPath: '',
@@ -178,6 +207,15 @@ function schedulePersist(): void {
   }, 600)
 }
 
+async function persistExpandedFor(projectId: string): Promise<void> {
+  const updated = await api.updateProject(projectId, {
+    expandedPaths: Object.keys(useAppStore.getState().expandedDirs)
+  })
+  useAppStore.setState((state) => ({
+    projects: state.projects.map((project) => (project.id === projectId ? updated : project))
+  }))
+}
+
 export const useAppStore = create<AppState>()((set, get) => ({
   booted: false,
   appInfo: null,
@@ -189,6 +227,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   expandedDirs: {},
   loadingDirs: {},
   selectedPath: null,
+  selectedPaths: [],
   previewNode: null,
   focusPath: null,
   searchQuery: '',
@@ -200,6 +239,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   projectData: null,
   projectTab: 'canvas',
   undoStack: [],
+  redoStack: [],
 
   bootstrap: async () => {
     if (get().booted) return
@@ -273,8 +313,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
 
     const previousId = get().currentProjectId
+    const sameProject = previousId === id
+    flushDataSave()
     if (previousId && previousId !== id) {
-      flushDataSave()
       void api.unwatchProject(previousId)
     }
 
@@ -287,6 +328,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       expandedDirs: { [project.rootPath]: true },
       loadingDirs: {},
       selectedPath: null,
+      selectedPaths: [],
       previewNode: null,
       focusPath: null,
       searchQuery: '',
@@ -295,7 +337,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       searching: false,
       projectData: null,
       projectTab: 'canvas',
-      undoStack: []
+      undoStack: sameProject ? get().undoStack : [],
+      redoStack: sameProject ? get().redoStack : []
     })
 
     void api.watchProject(id).catch(() => undefined)
@@ -317,6 +360,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const result = await api.scan(id, root.path)
       if (get().currentProjectId !== id) return
       set((state) => ({ childrenByDir: { ...state.childrenByDir, [root.path]: result.children } }))
+      get().migrateNodeMeta(result.children)
     } catch (error) {
       get().notify('error', `读取项目文件夹失败：${errorText(error)}`)
       return
@@ -340,6 +384,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
           childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
           expandedDirs: { ...state.expandedDirs, [dirPath]: true }
         }))
+        get().migrateNodeMeta(result.children)
       } catch {
         // Folder may have been moved or deleted; skip it.
       }
@@ -359,6 +404,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       expandedDirs: {},
       loadingDirs: {},
       selectedPath: null,
+      selectedPaths: [],
       previewNode: null,
       focusPath: null,
       searchQuery: '',
@@ -366,7 +412,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       searching: false,
       projectData: null,
       projectTab: 'canvas',
-      undoStack: []
+      undoStack: [],
+      redoStack: []
     })
   },
 
@@ -396,6 +443,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       set((state) => ({
         childrenByDir: { ...state.childrenByDir, [dirPath]: result.children }
       }))
+      get().migrateNodeMeta(result.children)
     } catch (error) {
       get().notify('error', `读取文件夹失败：${errorText(error)}`)
     } finally {
@@ -435,16 +483,50 @@ export const useAppStore = create<AppState>()((set, get) => ({
     schedulePersist()
   },
 
-  selectNode: (node) => {
+  selectNode: (node, mode = 'single') => {
+    const current = get().selectedPaths
+    let next: string[]
+    if (mode === 'toggle') {
+      next = current.includes(node.path)
+        ? current.filter((path) => path !== node.path)
+        : [...current, node.path]
+    } else if (mode === 'add') {
+      next = Array.from(new Set([...current, node.path]))
+    } else {
+      next = [node.path]
+    }
+
+    const stillSelected = next.includes(node.path)
+    let previewNode = get().previewNode
+    if (stillSelected && !node.isDirectory) previewNode = node
+    if (!stillSelected && previewNode?.path === node.path) previewNode = null
+    if (mode === 'single' && node.isDirectory) previewNode = null
+
     set({
-      selectedPath: node.path,
-      previewNode: node.isDirectory ? null : node
+      selectedPaths: next,
+      selectedPath: stillSelected ? node.path : (next[next.length - 1] ?? null),
+      previewNode
     })
   },
 
+  selectAllVisible: () => {
+    const { rootNode, childrenByDir, expandedDirs } = get()
+    if (!rootNode) return
+    const nodes = flattenVisible(rootNode, childrenByDir, expandedDirs).filter(
+      (node) => node.path !== rootNode.path
+    )
+    set({
+      selectedPaths: nodes.map((node) => node.path),
+      selectedPath: nodes[nodes.length - 1]?.path ?? null,
+      previewNode: null
+    })
+  },
+
+  clearSelection: () => set({ selectedPath: null, selectedPaths: [], previewNode: null }),
+
   previewFile: (node) => {
     if (node.isDirectory) return
-    set({ selectedPath: node.path, previewNode: node })
+    set({ selectedPath: node.path, selectedPaths: [node.path], previewNode: node })
   },
 
   closePreview: () => set({ previewNode: null }),
@@ -492,6 +574,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
     set({
       selectedPath: node.path,
+      selectedPaths: [node.path],
       previewNode: node.isDirectory ? null : node,
       focusPath: node.path,
       searchQuery: '',
@@ -506,7 +589,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   loadProjectData: async (id) => {
     try {
       const data = await api.getProjectData(id)
-      if (get().currentProjectId === id) set({ projectData: data })
+      if (get().currentProjectId !== id) return
+      set({ projectData: data })
+      const state = get()
+      const nodes = state.rootNode ? [state.rootNode] : []
+      for (const list of Object.values(state.childrenByDir)) nodes.push(...list)
+      get().migrateNodeMeta(nodes)
     } catch (error) {
       get().notify('error', `读取项目数据失败：${errorText(error)}`)
     }
@@ -520,50 +608,106 @@ export const useAppStore = create<AppState>()((set, get) => ({
     scheduleDataSave(currentProjectId, next)
   },
 
-  setNodeMeta: (path, patch) => {
+  setNodeMeta: (node, patch) => {
     const data = get().projectData ?? emptyProjectData()
-    const previous = data.nodeMeta[path] ?? {}
-    const nextMeta: NodeMeta = { ...previous, ...patch, updatedAt: Date.now() }
+    const previous = data.nodeMeta
+    const nodeMeta: ProjectData['nodeMeta'] = { ...previous }
+    if (node.path !== node.id && nodeMeta[node.path]) {
+      nodeMeta[node.id] = { ...nodeMeta[node.path], ...(nodeMeta[node.id] ?? {}) }
+      delete nodeMeta[node.path]
+    }
+    const nextMeta: NodeMeta = { ...(nodeMeta[node.id] ?? {}), ...patch, updatedAt: Date.now() }
     if (!nextMeta.note) delete nextMeta.note
     if (!nextMeta.color) delete nextMeta.color
     if (!nextMeta.finalVersion) delete nextMeta.finalVersion
+    nodeMeta[node.id] = nextMeta
+    const next = { ...data, nodeMeta }
 
-    get().updateProjectData((current) => ({
-      ...current,
-      nodeMeta: { ...current.nodeMeta, [path]: nextMeta }
-    }))
-
+    get().updateProjectData((current) => ({ ...current, nodeMeta }))
     get().pushUndo({
       label: '修改节点信息',
-      run: async () => {
-        const now = get().projectData ?? emptyProjectData()
-        const nodeMeta = { ...now.nodeMeta }
-        if (Object.keys(previous).length === 0) delete nodeMeta[path]
-        else nodeMeta[path] = previous
+      undo: async () => {
+        get().updateProjectData((current) => ({ ...current, nodeMeta: previous }))
+      },
+      redo: async () => {
+        get().updateProjectData((current) => ({ ...current, nodeMeta: next.nodeMeta }))
+      }
+    })
+  },
+
+  setNodesColor: (nodes, color) => {
+    if (nodes.length === 0) return
+    const data = get().projectData ?? emptyProjectData()
+    const previous = data.nodeMeta
+    const nodeMeta: ProjectData['nodeMeta'] = { ...previous }
+    const now = Date.now()
+    for (const node of nodes) {
+      if (node.path !== node.id && nodeMeta[node.path]) {
+        nodeMeta[node.id] = { ...nodeMeta[node.path], ...(nodeMeta[node.id] ?? {}) }
+        delete nodeMeta[node.path]
+      }
+      const current = { ...(nodeMeta[node.id] ?? {}) }
+      if (color) current.color = color
+      else delete current.color
+      current.updatedAt = now
+      if (Object.keys(current).length === 0) delete nodeMeta[node.id]
+      else nodeMeta[node.id] = current
+    }
+    get().updateProjectData((current) => ({ ...current, nodeMeta }))
+    get().pushUndo({
+      label: color ? `设置 ${nodes.length} 个节点颜色` : `清除 ${nodes.length} 个节点颜色`,
+      undo: async () => {
+        get().updateProjectData((current) => ({ ...current, nodeMeta: previous }))
+      },
+      redo: async () => {
         get().updateProjectData((current) => ({ ...current, nodeMeta }))
       }
     })
   },
 
-  markFinalVersion: (path, siblings) => {
+  markFinalVersion: (node, siblings) => {
     const data = get().projectData ?? emptyProjectData()
     const previous = data.nodeMeta
     const nodeMeta: ProjectData['nodeMeta'] = { ...previous }
-    for (const sibling of siblings) {
-      if (sibling === path) continue
-      const meta = { ...(nodeMeta[sibling] ?? {}) }
-      delete meta.finalVersion
-      if (Object.keys(meta).length === 0) delete nodeMeta[sibling]
-      else nodeMeta[sibling] = meta
+    const migrate = (item: FileNode): string => {
+      if (item.path !== item.id && nodeMeta[item.path]) {
+        nodeMeta[item.id] = { ...nodeMeta[item.path], ...(nodeMeta[item.id] ?? {}) }
+        delete nodeMeta[item.path]
+      }
+      return item.id
     }
-    nodeMeta[path] = { ...(nodeMeta[path] ?? {}), finalVersion: true, updatedAt: Date.now() }
+    const targetId = migrate(node)
+    for (const sibling of siblings) {
+      const id = migrate(sibling)
+      if (id === targetId) continue
+      if (nodeMeta[id]) {
+        delete nodeMeta[id].finalVersion
+        if (Object.keys(nodeMeta[id]).length === 0) delete nodeMeta[id]
+      }
+    }
+    nodeMeta[targetId] = {
+      ...(nodeMeta[targetId] ?? {}),
+      finalVersion: true,
+      updatedAt: Date.now()
+    }
     get().updateProjectData((current) => ({ ...current, nodeMeta }))
     get().pushUndo({
       label: '标记定稿版本',
-      run: async () => {
+      undo: async () => {
         get().updateProjectData((current) => ({ ...current, nodeMeta: previous }))
+      },
+      redo: async () => {
+        get().updateProjectData((current) => ({ ...current, nodeMeta }))
       }
     })
+  },
+
+  migrateNodeMeta: (nodes) => {
+    const data = get().projectData
+    if (!data || nodes.length === 0) return
+    const migrated = migrateNodesMeta(data.nodeMeta, nodes)
+    if (!migrated.changed) return
+    get().updateProjectData((current) => ({ ...current, nodeMeta: migrated.nodeMeta }))
   },
 
   reloadDir: async (dirPath) => {
@@ -575,6 +719,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       set((state) => ({
         childrenByDir: { ...state.childrenByDir, [dirPath]: result.children }
       }))
+      get().migrateNodeMeta(result.children)
     } catch {
       // Directory may have disappeared; the parent reload will remove it.
     }
@@ -587,14 +732,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const node = await api.createFolder(parentPath, name)
       set((state) => ({
         expandedDirs: { ...state.expandedDirs, [parentPath]: true },
-        selectedPath: node.path
+        selectedPath: node.path,
+        selectedPaths: [node.path]
       }))
       await get().reloadDir(parentPath)
       schedulePersist()
+      let trashId: string | null = null
       get().pushUndo({
         label: `新建文件夹 ${node.name}`,
-        run: async () => {
-          await api.trashNodes([node.path])
+        undo: async () => {
+          const entries = await api.moveToTrash(projectId, [node.path])
+          trashId = entries[0]?.id ?? null
+          await get().reloadDir(parentPath)
+        },
+        redo: async () => {
+          if (!trashId) throw new Error('找不到可恢复的文件夹')
+          await api.restoreTrash(trashId)
           await get().reloadDir(parentPath)
         }
       })
@@ -648,6 +801,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
           selectedPath: state.selectedPath
             ? remapValue(state.selectedPath, oldPath, newPath)
             : null,
+          selectedPaths: state.selectedPaths.map((path) => remapValue(path, oldPath, newPath)),
           previewNode: state.previewNode
             ? remapNode(state.previewNode, oldPath, newPath)
             : null,
@@ -659,8 +813,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
       schedulePersist()
       get().pushUndo({
         label: `重命名 ${node.name} → ${updated.name}`,
-        run: async () => {
+        undo: async () => {
           await api.renameNode(newPath, node.name)
+          await persistExpandedFor(projectId)
+          await get().openProject(projectId)
+        },
+        redo: async () => {
+          await api.renameNode(oldPath, updated.name)
+          await persistExpandedFor(projectId)
           await get().openProject(projectId)
         }
       })
@@ -676,17 +836,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (!projectId) return null
     try {
       const updated = await api.moveNode(node.path, destDir)
-      const project = await api.updateProject(projectId, {
-        expandedPaths: Object.keys(get().expandedDirs)
-      })
-      set((state) => ({
-        projects: state.projects.map((item) => (item.id === projectId ? project : item))
-      }))
+      await persistExpandedFor(projectId)
       await get().openProject(projectId)
       get().pushUndo({
         label: `移动 ${node.name}`,
-        run: async () => {
+        undo: async () => {
           await api.moveNode(updated.path, node.parentPath)
+          await persistExpandedFor(projectId)
+          await get().openProject(projectId)
+        },
+        redo: async () => {
+          await api.moveNode(node.path, destDir)
+          await persistExpandedFor(projectId)
           await get().openProject(projectId)
         }
       })
@@ -698,34 +859,87 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   trashNode: async (node) => {
+    await get().trashNodes([node])
+  },
+
+  trashNodes: async (nodes) => {
     const projectId = get().currentProjectId
-    if (!projectId) return
+    if (!projectId || nodes.length === 0) return
+    const paths = nodes.map((node) => node.path)
     try {
-      await api.trashNodes([node.path])
+      const data = get().projectData ?? emptyProjectData()
+      const previousMeta = data.nodeMeta
+      const affectedIds = new Set<string>()
+      const { rootNode, childrenByDir, expandedDirs } = get()
+      if (rootNode) {
+        for (const candidate of flattenVisible(rootNode, childrenByDir, expandedDirs)) {
+          if (paths.some((target) => isUnder(candidate.path, target))) {
+            affectedIds.add(candidate.id)
+            affectedIds.add(candidate.path)
+          }
+        }
+      }
+      for (const node of nodes) {
+        affectedIds.add(node.id)
+        affectedIds.add(node.path)
+      }
+      const nextMeta = Object.fromEntries(
+        Object.entries(previousMeta).filter(([key]) => !affectedIds.has(key))
+      )
+
+      const entries = await api.moveToTrash(projectId, paths)
+      let currentEntries = entries
+      let currentPaths = paths
+
       set((state) => ({
         selectedPath:
-          state.selectedPath && isUnder(state.selectedPath, node.path) ? null : state.selectedPath,
+          state.selectedPath && paths.some((target) => isUnder(state.selectedPath!, target))
+            ? null
+            : state.selectedPath,
+        selectedPaths: state.selectedPaths.filter(
+          (path) => !paths.some((target) => isUnder(path, target))
+        ),
         previewNode:
-          state.previewNode && isUnder(state.previewNode.path, node.path)
+          state.previewNode && paths.some((target) => isUnder(state.previewNode!.path, target))
             ? null
             : state.previewNode
       }))
-      const data = get().projectData
-      if (data) {
-        const nodeMeta = Object.fromEntries(
-          Object.entries(data.nodeMeta).filter(([key]) => !isUnder(key, node.path))
-        )
-        get().updateProjectData((current) => ({ ...current, nodeMeta }))
-      }
-      await get().reloadDir(dirName(node.path))
-      get().notify('success', `已把「${node.name}」移到回收站`)
+      get().updateProjectData((current) => ({ ...current, nodeMeta: nextMeta }))
+
+      const parents = Array.from(new Set(nodes.map((node) => dirName(node.path))))
+      for (const parent of parents) await get().reloadDir(parent)
+
+      get().pushUndo({
+        label: `删除 ${nodes.length} 项到图络回收站`,
+        undo: async () => {
+          const restored: string[] = []
+          for (const entry of currentEntries) {
+            const result = await api.restoreTrash(entry.id)
+            restored.push(result.restoredPath)
+          }
+          currentPaths = restored
+          get().updateProjectData((current) => ({ ...current, nodeMeta: previousMeta }))
+          await persistExpandedFor(projectId)
+          await get().openProject(projectId)
+        },
+        redo: async () => {
+          currentEntries = await api.moveToTrash(projectId, currentPaths)
+          get().updateProjectData((current) => ({ ...current, nodeMeta: nextMeta }))
+          await persistExpandedFor(projectId)
+          await get().openProject(projectId)
+        }
+      })
+      get().notify('success', `已把 ${nodes.length} 项移到图络回收站`)
     } catch (error) {
       get().notify('error', `删除失败：${errorText(error)}`)
     }
   },
 
   pushUndo: (action) => {
-    set((state) => ({ undoStack: [...state.undoStack.slice(-29), action] }))
+    set((state) => ({
+      undoStack: [...state.undoStack.slice(-29), action],
+      redoStack: []
+    }))
   },
 
   undo: async () => {
@@ -733,11 +947,30 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const action = stack.pop()
     if (!action) return
     try {
-      await action.run()
-      set({ undoStack: stack })
+      await action.undo()
+      set((state) => ({
+        undoStack: stack,
+        redoStack: [...state.redoStack.slice(-29), action]
+      }))
       get().notify('success', `已撤销：${action.label}`)
     } catch (error) {
       get().notify('error', `撤销失败：${errorText(error)}`)
+    }
+  },
+
+  redo: async () => {
+    const stack = [...get().redoStack]
+    const action = stack.pop()
+    if (!action) return
+    try {
+      await action.redo()
+      set((state) => ({
+        redoStack: stack,
+        undoStack: [...state.undoStack.slice(-29), action]
+      }))
+      get().notify('success', `已重做：${action.label}`)
+    } catch (error) {
+      get().notify('error', `重做失败：${errorText(error)}`)
     }
   },
 

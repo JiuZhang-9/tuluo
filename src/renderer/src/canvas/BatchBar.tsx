@@ -1,0 +1,137 @@
+import { useMemo, useState } from 'react'
+import { Archive, Palette, Trash2, X } from 'lucide-react'
+import type { FileNode } from '@shared/types'
+import { ConfirmDialog } from '../components/Dialog'
+import { errorText, shortenPath } from '../lib/format'
+import { useAppStore } from '../store'
+
+const COLORS = ['#3ddc97', '#6ea8fe', '#f0b86e', '#c792ea', '#ff7b8a', '#5ee0d8']
+
+function flattenSelected(
+  root: FileNode,
+  childrenByDir: Record<string, FileNode[]>,
+  expandedDirs: Record<string, true>,
+  selectedPaths: string[]
+): FileNode[] {
+  const selected = new Set(selectedPaths)
+  const result: FileNode[] = []
+  const walk = (node: FileNode): void => {
+    if (selected.has(node.path)) result.push(node)
+    if (!node.isDirectory) return
+    if (node.path !== root.path && !expandedDirs[node.path]) return
+    for (const child of childrenByDir[node.path] ?? []) walk(child)
+  }
+  walk(root)
+  return result
+}
+
+export function BatchBar(): React.JSX.Element | null {
+  const rootNode = useAppStore((s) => s.rootNode)
+  const childrenByDir = useAppStore((s) => s.childrenByDir)
+  const expandedDirs = useAppStore((s) => s.expandedDirs)
+  const selectedPaths = useAppStore((s) => s.selectedPaths)
+  const currentProjectId = useAppStore((s) => s.currentProjectId)
+  const setNodesColor = useAppStore((s) => s.setNodesColor)
+  const trashNodes = useAppStore((s) => s.trashNodes)
+  const clearSelection = useAppStore((s) => s.clearSelection)
+  const notify = useAppStore((s) => s.notify)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [showColors, setShowColors] = useState(false)
+
+  const nodes = useMemo(() => {
+    if (!rootNode || !currentProjectId) return []
+    return flattenSelected(rootNode, childrenByDir, expandedDirs, selectedPaths)
+  }, [rootNode, childrenByDir, expandedDirs, selectedPaths, currentProjectId])
+
+  if (nodes.length < 2) return null
+
+  const deliver = (): void => {
+    if (!currentProjectId) return
+    void (async () => {
+      try {
+        const record = await window.tuluo.createDelivery(
+          currentProjectId,
+          nodes.map((node) => node.path),
+          {}
+        )
+        if (record) notify('success', `交付包已生成：${shortenPath(record.outputPath, 48)}`)
+      } catch (error) {
+        notify('error', `打包失败：${errorText(error)}`)
+      }
+    })()
+  }
+
+  return (
+    <>
+      <div className="batch-bar">
+        <span className="flex items-center gap-1.5 pr-1 text-[11px] text-text">
+          <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent/15 px-1 text-[10px] font-semibold text-accent">
+            {nodes.length}
+          </span>
+          项已选择
+        </span>
+        <div className="h-4 w-px bg-white/10" />
+        <div className="relative">
+          <button
+            className="btn h-7 gap-1.5 px-2.5 text-[11px]"
+            onClick={() => setShowColors((value) => !value)}
+          >
+            <Palette size={12.5} />
+            颜色
+          </button>
+          {showColors ? (
+            <div className="absolute bottom-9 left-0 flex items-center gap-1.5 rounded-lg border border-white/10 bg-raised p-2 shadow-xl">
+              {COLORS.map((color) => (
+                <button
+                  key={color}
+                  className="color-dot"
+                  style={{ background: color }}
+                  onClick={() => {
+                    setNodesColor(nodes, color)
+                    setShowColors(false)
+                  }}
+                />
+              ))}
+              <button
+                className="ml-1 text-[9.5px] text-dim hover:text-text"
+                onClick={() => {
+                  setNodesColor(nodes, undefined)
+                  setShowColors(false)
+                }}
+              >
+                清除
+              </button>
+            </div>
+          ) : null}
+        </div>
+        <button className="btn h-7 gap-1.5 px-2.5 text-[11px]" onClick={deliver}>
+          <Archive size={12.5} />
+          打包交付
+        </button>
+        <button
+          className="btn h-7 gap-1.5 border-rose/25 bg-rose/8 px-2.5 text-[11px] text-rose"
+          onClick={() => setConfirmDelete(true)}
+        >
+          <Trash2 size={12.5} />
+          删除
+        </button>
+        <button className="icon-btn h-7 w-7" title="取消选择" onClick={clearSelection}>
+          <X size={13} />
+        </button>
+      </div>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="删除所选项目"
+        message={`确定把选中的 ${nodes.length} 项移到图络回收站吗？文件夹里的内容也会一起移入，之后可以从回收站恢复。`}
+        confirmText="删除"
+        danger
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          void trashNodes(nodes)
+          setConfirmDelete(false)
+        }}
+      />
+    </>
+  )
+}

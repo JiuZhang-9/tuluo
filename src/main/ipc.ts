@@ -34,6 +34,7 @@ import {
   stopMcpServer
 } from './mcp'
 import { configureSync, disconnectSync, getSyncStatus, runSync } from './sync'
+import { emptyTrash, listTrash, moveToTrash, restoreTrash } from './trash'
 
 const TEXT_LIMIT = 4 * 1024 * 1024
 
@@ -309,4 +310,12 @@ export function registerIpc(): void {
   )
   ipcMain.handle('sync:run', () => runSync())
   ipcMain.handle('sync:disconnect', () => disconnectSync())
+
+  ipcMain.handle('trash:list', async (_event, projectId?: string) => listTrash(projectId))
+  ipcMain.handle('trash:move', async (_event, projectId: string, paths: string[]) => {
+    if (!Array.isArray(paths)) throw new Error('参数无效')
+    return moveToTrash(projectId, paths)
+  })
+  ipcMain.handle('trash:restore', async (_event, entryId: string) => restoreTrash(entryId))
+  ipcMain.handle('trash:empty', async (_event, projectId?: string) => emptyTrash(projectId))
 }

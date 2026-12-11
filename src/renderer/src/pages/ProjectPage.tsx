@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   ArrowLeft,
   CalendarRange,
@@ -13,6 +14,7 @@ import { MindCanvas } from '../canvas/MindCanvas'
 import { PreviewPanel } from '../components/PreviewPanel'
 import { SearchBox } from '../components/SearchBox'
 import { errorText, shortenPath } from '../lib/format'
+import { ProjectShortcuts } from '../components/ProjectShortcuts'
 import { useAppStore, type ProjectTab } from '../store'
 import { TasksPanel } from './project/TasksPanel'
 import { ReviewsPanel } from './project/ReviewsPanel'
@@ -34,6 +36,8 @@ export function ProjectPage(): React.JSX.Element {
   const projectTab = useAppStore((s) => s.projectTab)
   const setProjectTab = useAppStore((s) => s.setProjectTab)
   const setView = useAppStore((s) => s.setView)
+  const previewNode = useAppStore((s) => s.previewNode)
+  const [previewWidth, setPreviewWidth] = useState(440)
   const openProject = useAppStore((s) => s.openProject)
   const notify = useAppStore((s) => s.notify)
 
@@ -72,6 +76,21 @@ export function ProjectPage(): React.JSX.Element {
         notify('error', `刷新失败：${errorText(error)}`)
       }
     })()
+  }
+
+  const startResize = (event: React.MouseEvent): void => {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = previewWidth
+    const onMove = (moveEvent: MouseEvent): void => {
+      setPreviewWidth(Math.min(760, Math.max(320, startWidth + (startX - moveEvent.clientX))))
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
   }
 
   return (
@@ -132,7 +151,11 @@ export function ProjectPage(): React.JSX.Element {
             <div className="canvas-wrap">
               <MindCanvas key={project.id} />
             </div>
-            <PreviewPanel />
+            {previewNode ? (
+              <div className="preview-resize-handle" onMouseDown={startResize} />
+            ) : null}
+            <PreviewPanel width={previewWidth} />
+            <ProjectShortcuts />
           </>
         ) : null}
         {projectTab === 'tasks' ? <TasksPanel /> : null}

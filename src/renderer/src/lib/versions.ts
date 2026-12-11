@@ -1,4 +1,5 @@
 import type { FileNode, NodeMeta } from '@shared/types'
+import { metaForNode } from './nodeMeta'
 
 export interface VersionMember {
   node: FileNode
@@ -114,7 +115,7 @@ export function buildVersionMap(
   for (const siblings of Object.values(childrenByDir)) {
     for (const node of siblings) {
       if (node.isDirectory) continue
-      const badge = versionBadge(node, siblings, nodeMeta[node.path])
+      const badge = versionBadge(node, siblings, metaForNode(nodeMeta, node))
       if (badge) result.set(node.path, badge)
     }
   }

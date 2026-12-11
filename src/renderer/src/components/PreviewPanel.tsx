@@ -4,6 +4,7 @@ import type { FileNode } from '@shared/types'
 import { KindIcon, kindMeta } from '../lib/fileIcons'
 import { errorText, formatBytes, formatDate, shortenPath } from '../lib/format'
 import { versionGroupMembers } from '../lib/versions'
+import { metaForNode } from '../lib/nodeMeta'
 import { useAppStore } from '../store'
 import { PdfViewer } from './PdfViewer'
 import { PromptDialog } from './Dialog'
@@ -103,7 +104,7 @@ function UnsupportedPreview({
   )
 }
 
-export function PreviewPanel(): React.JSX.Element | null {
+export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Element | null {
   const node = useAppStore((s) => s.previewNode)
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const projectData = useAppStore((s) => s.projectData)
@@ -118,7 +119,7 @@ export function PreviewPanel(): React.JSX.Element | null {
 
   const meta = kindMeta(node.kind)
   const url = window.tuluo.fileUrl(node.path)
-  const nodeMeta = projectData?.nodeMeta[node.path]
+  const nodeMeta = projectData ? metaForNode(projectData.nodeMeta, node) : undefined
   const siblings = childrenByDir[node.parentPath] ?? []
   const versions = versionGroupMembers(node, siblings)
 
@@ -140,7 +141,11 @@ export function PreviewPanel(): React.JSX.Element | null {
   }
 
   return (
-    <aside className="preview-panel slide-in-right" key={node.path}>
+    <aside
+      className="preview-panel slide-in-right"
+      key={node.path}
+      style={{ width, flexBasis: width }}
+    >
       <div className="flex items-start gap-3 border-b border-white/[0.06] px-4 py-3">
         <div className="mt-0.5 flex-none">
           <KindIcon kind={node.kind} size={19} />
@@ -180,7 +185,7 @@ export function PreviewPanel(): React.JSX.Element | null {
             className={`btn h-7 gap-1.5 px-2.5 text-[11px] ${
               nodeMeta?.finalVersion ? 'border-accent/25 bg-accent/10 text-accent' : ''
             }`}
-            onClick={() => markFinalVersion(node.path, versions.map((item) => item.node.path))}
+            onClick={() => markFinalVersion(node, versions.map((item) => item.node))}
           >
             <CheckCircle2 size={12.5} />
             {nodeMeta?.finalVersion ? '已是定稿' : '标记定稿'}
@@ -282,7 +287,7 @@ export function PreviewPanel(): React.JSX.Element | null {
         confirmText="保存"
         multiline
         onClose={() => setNoteOpen(false)}
-        onConfirm={(value) => setNodeMeta(node.path, { note: value })}
+        onConfirm={(value) => setNodeMeta(node, { note: value })}
       />
     </aside>
   )

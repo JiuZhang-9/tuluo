@@ -14,6 +14,8 @@ export type NodeKind =
   | 'other'
 
 export interface FileNode {
+  /** Stable identity across rename/move on the same volume (dev:ino), or path fallback. */
+  id: string
   /** Absolute, normalized path. Used as the node id. */
   path: string
   name: string
@@ -254,6 +256,22 @@ export interface SyncResult {
   skipped: number
   conflicts: number
   message?: string
+}
+
+export interface TrashEntry {
+  id: string
+  projectId: string
+  projectName?: string
+  name: string
+  originalPath: string
+  isDirectory: boolean
+  deletedAt: number
+}
+
+export interface TrashRestoreResult {
+  projectId: string
+  originalPath: string
+  restoredPath: string
 }
 
 

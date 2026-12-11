@@ -2,7 +2,7 @@ import { shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { FileNode } from '@shared/types'
-import { classify, extensionOf, isPathInside, normalizePath } from './files'
+import { classify, extensionOf, isPathInside, normalizePath, stableIdFromStat } from './files'
 import { requireProject } from './storage'
 
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
@@ -19,6 +19,7 @@ async function toNode(target: string, parentPath: string): Promise<FileNode> {
   const stat = await fs.stat(target)
   const name = path.basename(target)
   return {
+    id: stableIdFromStat(stat, normalizePath(target)),
     path: normalizePath(target),
     name,
     parentPath: normalizePath(parentPath),

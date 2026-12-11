@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import path from 'node:path'
 import type { FileNode, ScanResult, SearchResult } from '@shared/types'
-import { JUNK_NAMES, classify, extensionOf, normalizePath } from './files'
+import { JUNK_NAMES, classify, extensionOf, normalizePath, stableIdFromStat } from './files'
 
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
 const SCAN_LIMIT = 5000
@@ -17,6 +17,7 @@ async function toNode(dirPath: string, entry: Dirent): Promise<FileNode | null> 
     const stat = await fs.stat(fullPath)
     const isDirectory = stat.isDirectory()
     return {
+      id: stableIdFromStat(stat, normalizePath(fullPath)),
       path: normalizePath(fullPath),
       name: entry.name,
       parentPath: normalizePath(dirPath),
@@ -105,6 +106,7 @@ export async function searchProject(rootPath: string, query: string): Promise<Se
         try {
           const stat = await fs.stat(fullPath)
           results.push({
+            id: stableIdFromStat(stat, normalizePath(fullPath)),
             path: normalizePath(fullPath),
             name: entry.name,
             parentPath: normalizePath(dir),

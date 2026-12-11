@@ -14,6 +14,8 @@ import type {
   SyncResult,
   SyncStatus,
   TextFileResult,
+  TrashEntry,
+  TrashRestoreResult,
   UpdateStatus,
   VectorFile
 } from './types'
@@ -96,5 +98,10 @@ export interface TuluoApi {
   syncDisconnect: () => Promise<SyncStatus>
   onSyncStatus: (callback: (status: SyncStatus) => void) => () => void
   onSyncApplied: (callback: (result: SyncResult) => void) => () => void
+
+  listTrash: (projectId?: string) => Promise<TrashEntry[]>
+  moveToTrash: (projectId: string, paths: string[]) => Promise<TrashEntry[]>
+  restoreTrash: (entryId: string) => Promise<TrashRestoreResult>
+  emptyTrash: (projectId?: string) => Promise<number>
 }
 

@@ -8,6 +8,8 @@ import type {
   ProjectPatch,
   SyncResult,
   SyncStatus,
+  TrashEntry,
+  TrashRestoreResult,
   UpdateStatus
 } from '@shared/types'
 
@@ -119,7 +121,14 @@ const api: TuluoApi = {
       callback(result)
     ipcRenderer.on('sync:applied', listener)
     return () => ipcRenderer.removeListener('sync:applied', listener)
-  }
+  },
+
+  listTrash: (projectId?: string) => ipcRenderer.invoke('trash:list', projectId),
+  moveToTrash: (projectId: string, paths: string[]) =>
+    ipcRenderer.invoke('trash:move', projectId, paths),
+  restoreTrash: (entryId: string): Promise<TrashRestoreResult> =>
+    ipcRenderer.invoke('trash:restore', entryId),
+  emptyTrash: (projectId?: string) => ipcRenderer.invoke('trash:empty', projectId)
 }
 
 contextBridge.exposeInMainWorld('tuluo', api)

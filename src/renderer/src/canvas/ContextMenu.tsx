@@ -14,6 +14,7 @@ import {
 import type { FileNode } from '@shared/types'
 import { errorText, shortenPath } from '../lib/format'
 import { versionGroupMembers } from '../lib/versions'
+import { metaForNode } from '../lib/nodeMeta'
 import { useAppStore } from '../store'
 import { ConfirmDialog, Modal, MoveDialog, PromptDialog } from '../components/Dialog'
 
@@ -42,7 +43,7 @@ export function CanvasContextMenu({
   const trashNode = useAppStore((s) => s.trashNode)
   const notify = useAppStore((s) => s.notify)
 
-  const meta = projectData?.nodeMeta[node.path]
+  const meta = projectData ? metaForNode(projectData.nodeMeta, node) : undefined
   const siblings = childrenByDir[node.parentPath] ?? []
   const versions = versionGroupMembers(node, siblings)
 
@@ -168,7 +169,7 @@ export function CanvasContextMenu({
               style={{ background: color, boxShadow: meta?.color === color ? `0 0 0 2px ${color}55` : undefined }}
               title={color}
               onClick={() => {
-                setNodeMeta(node.path, { color: meta?.color === color ? undefined : color })
+                setNodeMeta(node, { color: meta?.color === color ? undefined : color })
                 onClose()
               }}
             />
@@ -176,7 +177,7 @@ export function CanvasContextMenu({
           <button
             className="ml-1 text-[9.5px] text-dim hover:text-text"
             onClick={() => {
-              setNodeMeta(node.path, { color: undefined })
+              setNodeMeta(node, { color: undefined })
               onClose()
             }}
           >
@@ -188,7 +189,7 @@ export function CanvasContextMenu({
           <button
             className="context-item"
             onClick={() => {
-              markFinalVersion(node.path, versions.map((item) => item.node.path))
+              markFinalVersion(node, versions.map((item) => item.node))
               onClose()
             }}
           >
@@ -201,7 +202,7 @@ export function CanvasContextMenu({
           className="context-item danger"
           onClick={() => setConfirmDelete(true)}
         >
-          <Trash2 size={13.5} /> 删除到回收站
+          <Trash2 size={13.5} /> 删除到图络回收站
         </button>
       </div>
 
@@ -239,14 +240,14 @@ export function CanvasContextMenu({
         multiline
         onClose={() => setPrompt(null)}
         onConfirm={(value) => {
-          setNodeMeta(node.path, { note: value })
+          setNodeMeta(node, { note: value })
         }}
       />
 
       <ConfirmDialog
         open={confirmDelete}
-        title="删除到回收站"
-        message={`确定把「${node.name}」移到系统回收站吗？${
+        title="删除到图络回收站"
+        message={`确定把「${node.name}」移到图络回收站吗？${
           node.isDirectory ? '文件夹里的内容也会一起进回收站。' : ''
         }`}
         confirmText="删除"
