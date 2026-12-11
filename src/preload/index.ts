@@ -124,6 +124,12 @@ const api: TuluoApi = {
     ipcRenderer.on('sync:applied', listener)
     return () => ipcRenderer.removeListener('sync:applied', listener)
   },
+  onProjectDataChanged: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { projectId: string }): void =>
+      callback(payload.projectId)
+    ipcRenderer.on('project:data-changed', listener)
+    return () => ipcRenderer.removeListener('project:data-changed', listener)
+  },
 
   listTrash: (projectId?: string) => ipcRenderer.invoke('trash:list', projectId),
   moveToTrash: (projectId: string, paths: string[]) =>

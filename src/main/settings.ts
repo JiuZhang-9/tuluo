@@ -7,6 +7,7 @@ export interface AppSettings {
   mcpEnabled: boolean
   mcpPort: number
   mcpToken: string
+  mcpAllowWrite: boolean
   syncFolder: string
   syncEnabled: boolean
   syncPasswordEnc: string
@@ -31,6 +32,7 @@ function defaults(): AppSettings {
     mcpEnabled: false,
     mcpPort: 3921,
     mcpToken: randomBytes(24).toString('hex'),
+    mcpAllowWrite: false,
     syncFolder: '',
     syncEnabled: false,
     syncPasswordEnc: '',
@@ -54,6 +56,7 @@ function normalize(raw: unknown): AppSettings {
       typeof value.mcpToken === 'string' && value.mcpToken.length >= 16
         ? value.mcpToken
         : base.mcpToken,
+    mcpAllowWrite: value.mcpAllowWrite === true,
     syncFolder: typeof value.syncFolder === 'string' ? value.syncFolder : '',
     syncEnabled: value.syncEnabled === true,
     syncPasswordEnc: typeof value.syncPasswordEnc === 'string' ? value.syncPasswordEnc : '',

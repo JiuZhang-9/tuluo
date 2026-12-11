@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { CalendarRange } from 'lucide-react'
 import type { Task } from '@shared/types'
 import { useAppStore } from '../../store'
@@ -9,6 +9,15 @@ function parseDay(value: string | undefined): number | null {
   if (!value) return null
   const time = new Date(`${value}T00:00:00`).getTime()
   return Number.isFinite(time) ? time : null
+}
+
+function shiftDay(value: string | undefined, days: number): string | undefined {
+  if (!value) return undefined
+  const time = parseDay(value)
+  if (time === null) return value
+  const date = new Date(time + days * DAY)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 function monthLabel(date: Date): string {
@@ -24,6 +33,9 @@ function barColor(task: Task): string {
 export function TimelinePanel(): React.JSX.Element {
   const projectData = useAppStore((s) => s.projectData)
   const tasks = projectData?.tasks ?? []
+  const updateProjectData = useAppStore((s) => s.updateProjectData)
+  const notify = useAppStore((s) => s.notify)
+  const [dragging, setDragging] = useState<{ taskId: string; deltaDays: number; pxPerDay: number } | null>(null)
 
   const model = useMemo(() => {
     const dated = tasks.filter((task) => task.startDate || task.dueDate)
@@ -72,7 +84,7 @@ export function TimelinePanel(): React.JSX.Element {
       .filter((row): row is { task: Task; left: number; width: number } => row !== null)
       .sort((a, b) => a.left - b.left)
 
-    return { months, rows }
+    return { months, rows, days: Math.max(Math.round(total / DAY), 1) }
   }, [tasks])
 
   if (!model) {
@@ -95,7 +107,7 @@ export function TimelinePanel(): React.JSX.Element {
         <div>
           <div className="text-[13px] font-semibold text-text">项目时间轴</div>
           <div className="mt-0.5 text-[10.5px] text-dim">
-            {model.rows.length} 个有日期的任务 · 拖动日期请在任务面板修改
+            {model.rows.length} 个有日期的任务 · 拖动色条改日期
           </div>
         </div>
       </div>
@@ -131,14 +143,49 @@ export function TimelinePanel(): React.JSX.Element {
                     />
                   ))}
                   <div
-                    className="absolute top-1/2 h-3.5 -translate-y-1/2 rounded-full opacity-85 transition-opacity group-hover:opacity-100"
+                    className="absolute top-1/2 h-3.5 -translate-y-1/2 cursor-grab rounded-full opacity-85 transition-opacity active:cursor-grabbing group-hover:opacity-100"
                     style={{
-                      left: `${left}%`,
+                      left: `${left + (dragging?.taskId === task.id ? (dragging.deltaDays / model.days) * 100 : 0)}%`,
                       width: `${Math.min(width, 100 - left)}%`,
                       background: barColor(task),
                       minWidth: 4
                     }}
-                    title={`${task.title}：${task.startDate ?? '—'} → ${task.dueDate ?? '—'}`}
+                    title={`${task.title}：${task.startDate ?? '—'} → ${task.dueDate ?? '—'}（拖动改日期）`}
+                    onMouseDown={(event) => {
+                      event.preventDefault()
+                      const track = event.currentTarget.parentElement
+                      if (!track) return
+                      const startX = event.clientX
+                      const trackWidth = track.clientWidth
+                      const pxPerDay = trackWidth / model.days
+                      let deltaDays = 0
+                      const onMove = (moveEvent: MouseEvent): void => {
+                        deltaDays = Math.round((moveEvent.clientX - startX) / pxPerDay)
+                        setDragging({ taskId: task.id, deltaDays, pxPerDay })
+                      }
+                      const onUp = (): void => {
+                        window.removeEventListener('mousemove', onMove)
+                        window.removeEventListener('mouseup', onUp)
+                        setDragging(null)
+                        if (deltaDays === 0) return
+                        updateProjectData((data) => ({
+                          ...data,
+                          tasks: data.tasks.map((item) =>
+                            item.id === task.id
+                              ? {
+                                  ...item,
+                                  startDate: shiftDay(item.startDate, deltaDays),
+                                  dueDate: shiftDay(item.dueDate, deltaDays),
+                                  updatedAt: Date.now()
+                                }
+                              : item
+                          )
+                        }))
+                        notify('success', `任务日期已移动 ${deltaDays} 天`)
+                      }
+                      window.addEventListener('mousemove', onMove)
+                      window.addEventListener('mouseup', onUp)
+                    }}
                   />
                 </div>
               </div>

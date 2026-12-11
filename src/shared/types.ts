@@ -110,6 +110,7 @@ export interface Task {
   startDate?: string
   dueDate?: string
   assignees: string[]
+  dependencies?: string[]
   createdAt: number
   updatedAt: number
 }
@@ -234,6 +235,7 @@ export interface AgentLogEntry {
 export interface AgentStatus {
   running: boolean
   enabled: boolean
+  allowWrite: boolean
   port: number
   endpoint: string
   token: string

@@ -112,6 +112,7 @@ interface AppState {
 let subscribed = false
 let fsSubscribed = false
 let syncSubscribed = false
+let dataChangedSubscribed = false
 let searchToken = 0
 let persistTimer: ReturnType<typeof setTimeout> | null = null
 let dataSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -263,6 +264,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
         if (state.currentProjectId !== payload.projectId) return
         for (const dir of payload.dirs) {
           if (state.childrenByDir[dir]) void get().reloadDir(dir)
+        }
+      })
+    }
+    if (!dataChangedSubscribed) {
+      dataChangedSubscribed = true
+      api.onProjectDataChanged((projectId) => {
+        if (get().currentProjectId === projectId) {
+          void get().loadProjectData(projectId)
         }
       })
     }

@@ -18,6 +18,7 @@ export interface TuluoNodeData extends Record<string, unknown> {
   versionCount?: number
   isFinal?: boolean
   album?: boolean
+  changedSinceDelivery?: boolean
   overview?: { folders: number; files: number }
 }
 
@@ -112,7 +113,7 @@ export function RootNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element 
 }
 
 export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
-  const { node, selected, expanded, loading, childCount, meta, versionLabel, versionCount, isFinal, album } =
+  const { node, selected, expanded, loading, childCount, meta, versionLabel, versionCount, isFinal, album, changedSinceDelivery } =
     data
   const toggleDir = useAppStore((s) => s.toggleDir)
   const moveNodeTo = useAppStore((s) => s.moveNodeTo)
@@ -206,6 +207,11 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
       <span className="node-name">{node.name}</span>
 
       {album ? <Images size={10.5} className="flex-none text-blue/80" /> : null}
+      {changedSinceDelivery ? (
+        <span className="version-badge" style={{ borderColor: 'rgba(240,184,110,.35)', color: '#f0b86e' }} title="交付后又修改过">
+          改
+        </span>
+      ) : null}
 
       {versionCount && versionCount > 1 ? (
         <span className={`version-badge ${isFinal ? 'final' : ''}`}>

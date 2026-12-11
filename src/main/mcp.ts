@@ -29,6 +29,7 @@ function statusShell(): AgentStatus {
   return {
     running: Boolean(httpServer?.listening),
     enabled: false,
+    allowWrite: false,
     port: 3921,
     endpoint: '',
     token: '',
@@ -43,6 +44,7 @@ export async function getAgentStatus(): Promise<AgentStatus> {
   return {
     ...statusShell(),
     enabled: settings.mcpEnabled,
+    allowWrite: settings.mcpAllowWrite,
     port: settings.mcpPort,
     endpoint: `http://127.0.0.1:${settings.mcpPort}/mcp`,
     token: settings.mcpToken
@@ -203,6 +205,13 @@ async function readAllowedText(target: string): Promise<string> {
 
 const projectId = z.string().describe('项目 ID，可从 list_projects 获取')
 
+async function saveMcpData(projectId: string, data: ProjectData): Promise<void> {
+  await saveProjectData(projectId, data)
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('project:data-changed', { projectId })
+  }
+}
+
 async function nodeIdentity(target: string): Promise<string> {
   const normalized = normalizePath(target)
   const stat = await fs.stat(normalized)
@@ -220,7 +229,13 @@ function migrateNodeMetaKey(
   }
 }
 
-function createMcpServer(): McpServer {
+function createMcpServer(allowWrite: boolean): McpServer {
+  const requireWrite = (): void => {
+    if (!allowWrite) {
+      throw new Error('图络智能体当前为只读模式，请在「智能体」页面开启写操作后再试')
+    }
+  }
+
   const server = new McpServer(
     { name: 'tuluo', version: app.getVersion() },
     {
@@ -384,6 +399,7 @@ function createMcpServer(): McpServer {
     },
     async (args) =>
       runTool('create_task', args as Record<string, unknown>, async () => {
+        requireWrite()
         const data = await getProjectData(args.projectId)
         const now = Date.now()
         const task: Task = {
@@ -399,7 +415,7 @@ function createMcpServer(): McpServer {
           updatedAt: now
         }
         data.tasks.push(task)
-        await saveProjectData(args.projectId, data)
+        await saveMcpData(args.projectId, data)
         return task
       })
   )
@@ -423,6 +439,7 @@ function createMcpServer(): McpServer {
     },
     async (args) =>
       runTool('update_task', args as Record<string, unknown>, async () => {
+        requireWrite()
         const data = await getProjectData(args.projectId)
         const task = data.tasks.find((item) => item.id === args.taskId)
         if (!task) throw new Error('任务不存在')
@@ -434,7 +451,7 @@ function createMcpServer(): McpServer {
         if (args.assignees !== undefined) task.assignees = args.assignees
         if (args.description !== undefined) task.description = args.description
         task.updatedAt = Date.now()
-        await saveProjectData(args.projectId, data)
+        await saveMcpData(args.projectId, data)
         return task
       })
   )
@@ -449,11 +466,12 @@ function createMcpServer(): McpServer {
     },
     async ({ projectId: id, taskId }) =>
       runTool('delete_task', { projectId: id, taskId }, async () => {
+        requireWrite()
         const data = await getProjectData(id)
         const before = data.tasks.length
         data.tasks = data.tasks.filter((item) => item.id !== taskId)
         if (data.tasks.length === before) throw new Error('任务不存在')
-        await saveProjectData(id, data)
+        await saveMcpData(id, data)
         return { deleted: taskId }
       })
   )
@@ -474,6 +492,7 @@ function createMcpServer(): McpServer {
     },
     async (args) =>
       runTool('add_review', args as Record<string, unknown>, async () => {
+        requireWrite()
         const data = await getProjectData(args.projectId)
         const now = Date.now()
         const review = {
@@ -487,7 +506,7 @@ function createMcpServer(): McpServer {
           updatedAt: now
         }
         data.reviews.push(review)
-        await saveProjectData(args.projectId, data)
+        await saveMcpData(args.projectId, data)
         return review
       })
   )
@@ -502,6 +521,7 @@ function createMcpServer(): McpServer {
     },
     async ({ projectId: id, path: target, note }) =>
       runTool('set_node_note', { projectId: id, path: target, note }, async () => {
+        requireWrite()
         const project = await requireProject(id)
         if (!isPathInside(target, project.rootPath)) throw new Error('路径不在项目内')
         const data = await getProjectData(id)
@@ -512,7 +532,7 @@ function createMcpServer(): McpServer {
           note: note.slice(0, 8000),
           updatedAt: Date.now()
         }
-        await saveProjectData(id, data)
+        await saveMcpData(id, data)
         return data.nodeMeta[identity]
       })
   )
@@ -527,6 +547,7 @@ function createMcpServer(): McpServer {
     },
     async ({ projectId: id, path: target, color }) =>
       runTool('set_node_color', { projectId: id, path: target, color }, async () => {
+        requireWrite()
         const project = await requireProject(id)
         if (!isPathInside(target, project.rootPath)) throw new Error('路径不在项目内')
         const data = await getProjectData(id)
@@ -537,7 +558,7 @@ function createMcpServer(): McpServer {
           color,
           updatedAt: Date.now()
         }
-        await saveProjectData(id, data)
+        await saveMcpData(id, data)
         return data.nodeMeta[identity]
       })
   )
@@ -555,6 +576,7 @@ function createMcpServer(): McpServer {
     },
     async ({ projectId: id, path: target, siblings }) =>
       runTool('mark_final_version', { projectId: id, path: target, siblings }, async () => {
+        requireWrite()
         const project = await requireProject(id)
         if (!isPathInside(target, project.rootPath)) throw new Error('路径不在项目内')
         const data = await getProjectData(id)
@@ -574,7 +596,7 @@ function createMcpServer(): McpServer {
           }
         }
         meta[identity] = { ...(meta[identity] ?? {}), finalVersion: true, updatedAt: Date.now() }
-        await saveProjectData(id, data)
+        await saveMcpData(id, data)
         return { path: target, finalVersion: true }
       })
   )
@@ -700,7 +722,7 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     }
 
     requestCount += 1
-    const server = createMcpServer()
+    const server = createMcpServer(settings.mcpAllowWrite)
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true
@@ -762,13 +784,18 @@ export async function stopMcpServer(): Promise<AgentStatus> {
 export async function setMcpConfig(config: {
   enabled?: boolean
   port?: number
+  allowWrite?: boolean
 }): Promise<AgentStatus> {
   const settings = await getSettings()
   const port =
     typeof config.port === 'number' && config.port >= 1024 && config.port <= 65535
       ? config.port
       : settings.mcpPort
-  await updateSettings({ mcpEnabled: config.enabled ?? settings.mcpEnabled, mcpPort: port })
+  await updateSettings({
+    mcpEnabled: config.enabled ?? settings.mcpEnabled,
+    mcpPort: port,
+    mcpAllowWrite: config.allowWrite ?? settings.mcpAllowWrite
+  })
   return startMcpServer()
 }
 

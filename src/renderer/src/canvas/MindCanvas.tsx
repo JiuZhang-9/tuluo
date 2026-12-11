@@ -80,6 +80,17 @@ function CanvasInner(): React.JSX.Element {
     [childrenByDir, nodeMeta]
   )
 
+  const deliveredMtimes = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const delivery of projectData?.deliveries ?? []) {
+      for (const file of delivery.files) {
+        const previous = map.get(file.path)
+        if (previous === undefined || file.mtimeMs > previous) map.set(file.path, file.mtimeMs)
+      }
+    }
+    return map
+  }, [projectData])
+
   const albumDirs = useMemo(() => {
     const result = new Set<string>()
     for (const [dir, list] of Object.entries(childrenByDir)) {
@@ -131,6 +142,10 @@ function CanvasInner(): React.JSX.Element {
         versionCount: version?.count,
         isFinal: version?.isFinal,
         album: item.node.isDirectory && albumDirs.has(item.node.path),
+        changedSinceDelivery:
+          !item.node.isDirectory &&
+          (deliveredMtimes.get(item.node.path) ?? 0) > 0 &&
+          item.node.mtimeMs > (deliveredMtimes.get(item.node.path) ?? 0) + 500,
         overview: item.node.path === rootNode.path ? overview : undefined
       }
       return {
@@ -148,7 +163,7 @@ function CanvasInner(): React.JSX.Element {
         zIndex: 1
       }
     })
-  }, [layout, rootNode, selectedPath, selectedPaths, overview, nodeMeta, versionMap, albumDirs])
+  }, [layout, rootNode, selectedPath, selectedPaths, overview, nodeMeta, versionMap, albumDirs, deliveredMtimes])
 
   const groupNodes = useMemo<TuluoGroupFlowNode[]>(() => {
     if (!layout) return []

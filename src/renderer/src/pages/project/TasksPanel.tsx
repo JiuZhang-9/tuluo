@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, Plus, Trash2, UserRound } from 'lucide-react'
 import type { Task, TaskPriority, TaskStatus } from '@shared/types'
 import { ConfirmDialog, Modal } from '../../components/Dialog'
-import { errorText } from '../../lib/format'
+import { errorText, todayISO } from '../../lib/format'
 import { useAppStore } from '../../store'
 
 const COLUMNS: Array<{ status: TaskStatus; title: string; tone: string }> = [
@@ -27,11 +27,13 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
 function TaskEditor({
   open,
   task,
+  tasks,
   onClose,
   onSave
 }: {
   open: boolean
   task: Task | null
+  tasks: Task[]
   onClose: () => void
   onSave: (task: Task) => void
 }): React.JSX.Element {
@@ -42,6 +44,7 @@ function TaskEditor({
   const [dueDate, setDueDate] = useState('')
   const [assignees, setAssignees] = useState('')
   const [description, setDescription] = useState('')
+  const [dependencies, setDependencies] = useState<string[]>([])
 
   useEffect(() => {
     if (!open) return
@@ -52,6 +55,7 @@ function TaskEditor({
     setDueDate(task?.dueDate ?? '')
     setAssignees(task?.assignees.join('、') ?? '')
     setDescription(task?.description ?? '')
+    setDependencies(task?.dependencies ?? [])
   }, [open, task])
 
   const submit = (): void => {
@@ -69,6 +73,7 @@ function TaskEditor({
         .map((item) => item.trim())
         .filter(Boolean),
       description: description.trim() || undefined,
+      dependencies,
       createdAt: task?.createdAt || now,
       updatedAt: now
     })
@@ -155,6 +160,25 @@ function TaskEditor({
             placeholder="张三、李四"
             onChange={(event) => setAssignees(event.target.value)}
           />
+        </div>
+        <div>
+          <div className="mb-1.5 text-[11px] text-muted">前置任务（可多选）</div>
+          <select
+            multiple
+            className="input h-20 w-full"
+            value={dependencies}
+            onChange={(event) =>
+              setDependencies(Array.from(event.target.selectedOptions, (option) => option.value))
+            }
+          >
+            {tasks
+              .filter((item) => item.id !== task?.id)
+              .map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))}
+          </select>
         </div>
         <div>
           <div className="mb-1.5 text-[11px] text-muted">说明</div>
@@ -252,7 +276,31 @@ export function TasksPanel(): React.JSX.Element {
       <div className="panel-scroll">
         <div className="flex gap-4">
           {COLUMNS.map((column) => (
-            <div key={column.status} className="task-column">
+            <div
+              key={column.status}
+              className="task-column"
+              onDragOver={(event) => {
+                if (event.dataTransfer.types.includes('text/tuluo-task')) {
+                  event.preventDefault()
+                  event.currentTarget.classList.add('task-column-drop')
+                }
+              }}
+              onDragLeave={(event) => event.currentTarget.classList.remove('task-column-drop')}
+              onDrop={(event) => {
+                event.preventDefault()
+                event.currentTarget.classList.remove('task-column-drop')
+                const taskId = event.dataTransfer.getData('text/tuluo-task')
+                if (!taskId) return
+                updateProjectData((data) => ({
+                  ...data,
+                  tasks: data.tasks.map((item) =>
+                    item.id === taskId
+                      ? { ...item, status: column.status, updatedAt: Date.now() }
+                      : item
+                  )
+                }))
+              }}
+            >
               <div className="flex items-center gap-2 px-1">
                 <span className="h-2 w-2 rounded-full" style={{ background: column.tone }} />
                 <span className="text-[11.5px] font-medium text-muted">{column.title}</span>
@@ -281,6 +329,11 @@ export function TasksPanel(): React.JSX.Element {
                   <div
                     key={task.id}
                     className="task-card group"
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData('text/tuluo-task', task.id)
+                      event.dataTransfer.effectAllowed = 'move'
+                    }}
                     onClick={() => {
                       setEditing(task)
                       setEditorOpen(true)
@@ -306,9 +359,23 @@ export function TasksPanel(): React.JSX.Element {
                       </button>
                     </div>
                     {task.dueDate || task.startDate ? (
-                      <div className="mt-1.5 flex items-center gap-1 text-[10px] text-dim">
+                      <div
+                        className={`mt-1.5 flex items-center gap-1 text-[10px] ${
+                          task.status !== 'done' && task.dueDate && task.dueDate < todayISO()
+                            ? 'text-rose'
+                            : 'text-dim'
+                        }`}
+                      >
                         <CalendarDays size={10.5} />
                         {task.startDate || '—'} → {task.dueDate || '—'}
+                        {task.status !== 'done' && task.dueDate && task.dueDate < todayISO()
+                          ? ' · 已逾期'
+                          : ''}
+                      </div>
+                    ) : null}
+                    {task.dependencies && task.dependencies.length > 0 ? (
+                      <div className="mt-1 text-[9.5px] text-dim">
+                        依赖 {task.dependencies.length} 个前置任务
                       </div>
                     ) : null}
                     {task.assignees.length > 0 ? (
@@ -338,6 +405,7 @@ export function TasksPanel(): React.JSX.Element {
       <TaskEditor
         open={editorOpen}
         task={editing}
+        tasks={tasks}
         onClose={() => setEditorOpen(false)}
         onSave={saveTask}
       />

@@ -998,6 +998,13 @@ button {
   gap: 9px;
 }
 
+.task-column-drop {
+  outline: 1px dashed rgba(61, 220, 151, 0.55);
+  outline-offset: 4px;
+  border-radius: 10px;
+  background: rgba(61, 220, 151, 0.04);
+}
+
 .task-card {
   padding: 11px 12px;
   border-radius: 10px;

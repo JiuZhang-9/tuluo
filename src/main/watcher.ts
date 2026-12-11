@@ -46,6 +46,7 @@ export async function watchProject(project: Project): Promise<void> {
   })
 
   watcher.on('add', (target) => queue(project.id, target))
+  watcher.on('change', (target) => queue(project.id, target))
   watcher.on('unlink', (target) => queue(project.id, target))
   watcher.on('addDir', (target) => queue(project.id, target))
   watcher.on('unlinkDir', (target) => queue(project.id, target))

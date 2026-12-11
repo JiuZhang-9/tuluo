@@ -298,7 +298,9 @@ export function registerIpc(): void {
   ipcMain.handle('agent:status', () => getAgentStatus())
   ipcMain.handle('agent:start', () => setMcpConfig({ enabled: true }))
   ipcMain.handle('agent:stop', () => setMcpConfig({ enabled: false }))
-  ipcMain.handle('agent:config', async (_event, config: { enabled?: boolean; port?: number }) =>
+  ipcMain.handle(
+    'agent:config',
+    async (_event, config: { enabled?: boolean; port?: number; allowWrite?: boolean }) =>
     setMcpConfig(config)
   )
   ipcMain.handle('agent:resetToken', async () => resetAgentToken())

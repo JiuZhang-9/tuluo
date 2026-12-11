@@ -163,12 +163,38 @@ export function AgentPage(): React.JSX.Element {
                 </div>
                 <div className="mt-0.5 text-[10.5px] text-dim">
                   {status?.running
-                    ? `已处理 ${status.requestCount} 次请求 · 端口 ${status.port}`
+                    ? `已处理 ${status.requestCount} 次请求 · 端口 ${status.port} · ${
+                        status.allowWrite ? '可写模式' : '只读模式'
+                      }`
                     : '本地 127.0.0.1，仅监听本机'}
                 </div>
               </div>
             </div>
             <div className="ml-auto flex items-center gap-2">
+              <label className="flex items-center gap-1.5 text-[10.5px] text-muted">
+                <input
+                  type="checkbox"
+                  checked={Boolean(status?.allowWrite)}
+                  disabled={busy}
+                  onChange={(event) => {
+                    void (async () => {
+                      try {
+                        const next = await window.tuluo.agentSetConfig({
+                          allowWrite: event.target.checked
+                        })
+                        setStatus(next)
+                        notify(
+                          'success',
+                          event.target.checked ? '已允许智能体写操作' : '已切换为只读模式'
+                        )
+                      } catch (error) {
+                        notify('error', errorText(error))
+                      }
+                    })()
+                  }}
+                />
+                允许写操作
+              </label>
               <button className="btn" disabled={busy} onClick={() => void toggle()}>
                 {status?.running ? <Square size={13} /> : <Play size={13} />}
                 {status?.running ? '停止服务' : '启动服务'}
@@ -296,8 +322,13 @@ export function AgentPage(): React.JSX.Element {
                 <span className="flex-1 truncate text-dim">{label}</span>
                 <span
                   className={`badge h-[18px] px-1.5 text-[9px] ${
-                    mode === '写' ? 'border-amber/25 text-amber' : 'border-blue/20 text-blue'
+                    mode === '写'
+                      ? status?.allowWrite
+                        ? 'border-amber/25 text-amber'
+                        : 'border-white/10 text-dim'
+                      : 'border-blue/20 text-blue'
                   }`}
+                  title={mode === '写' && !status?.allowWrite ? '只读模式下不可用' : undefined}
                 >
                   {mode}
                 </span>

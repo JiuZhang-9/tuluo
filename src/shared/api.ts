@@ -85,7 +85,7 @@ export interface TuluoApi {
   agentStatus: () => Promise<AgentStatus>
   agentStart: () => Promise<AgentStatus>
   agentStop: () => Promise<AgentStatus>
-  agentSetConfig: (config: { enabled?: boolean; port?: number }) => Promise<AgentStatus>
+  agentSetConfig: (config: { enabled?: boolean; port?: number; allowWrite?: boolean }) => Promise<AgentStatus>
   agentResetToken: () => Promise<string>
   agentLogs: () => Promise<AgentLogEntry[]>
   onAgentLog: (callback: (entry: AgentLogEntry) => void) => () => void
@@ -100,6 +100,7 @@ export interface TuluoApi {
   syncDisconnect: () => Promise<SyncStatus>
   onSyncStatus: (callback: (status: SyncStatus) => void) => () => void
   onSyncApplied: (callback: (result: SyncResult) => void) => () => void
+  onProjectDataChanged: (callback: (projectId: string) => void) => () => void
 
   listTrash: (projectId?: string) => Promise<TrashEntry[]>
   moveToTrash: (projectId: string, paths: string[]) => Promise<TrashEntry[]>
