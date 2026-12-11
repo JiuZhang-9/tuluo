@@ -10,6 +10,7 @@ import {
   type Edge,
   type Node,
   type NodeMouseHandler,
+  type OnNodeDrag,
   type ReactFlowInstance
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -20,8 +21,9 @@ import { buildVersionMap } from '../lib/versions'
 import { metaForNode } from '../lib/nodeMeta'
 import { BatchBar } from './BatchBar'
 import { CanvasContextMenu } from './ContextMenu'
-import { buildLayout } from './layout'
+import { buildLayout, type LayoutNode } from './layout'
 import {
+  DragTargetContext,
   EntryNode,
   RootNode,
   VersionGroupNode,
@@ -31,6 +33,12 @@ import {
 } from './nodes'
 
 const nodeTypes = { tuluoRoot: RootNode, tuluoNode: EntryNode, versionGroup: VersionGroupNode }
+
+function isUnderPath(child: string, parent: string): boolean {
+  if (child === parent) return true
+  const separator = parent.includes('\\') ? '\\' : '/'
+  return child.startsWith(`${parent}${separator}`)
+}
 
 function CanvasControls(): React.JSX.Element {
   const { zoomIn, zoomOut, fitView } = useReactFlow()
@@ -68,11 +76,17 @@ function CanvasInner(): React.JSX.Element {
   const projectData = useAppStore((s) => s.projectData)
   const selectNode = useAppStore((s) => s.selectNode)
   const toggleDir = useAppStore((s) => s.toggleDir)
+  const moveNodeTo = useAppStore((s) => s.moveNodeTo)
+  const moveNodesTo = useAppStore((s) => s.moveNodesTo)
+  const currentProjectId = useAppStore((s) => s.currentProjectId)
   const clearFocus = useAppStore((s) => s.clearFocus)
   const clearSelection = useAppStore((s) => s.clearSelection)
   const notify = useAppStore((s) => s.notify)
-  const { setCenter } = useReactFlow()
+  const { setCenter, fitView } = useReactFlow()
   const [menu, setMenu] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const [dragTargetPath, setDragTargetPath] = useState<string | null>(null)
+  const [dragEpoch, setDragEpoch] = useState(0)
+  const fitDoneFor = useRef<string | null>(null)
 
   const nodeMeta = projectData?.nodeMeta ?? {}
   const versionMap = useMemo(
@@ -156,14 +170,14 @@ function CanvasInner(): React.JSX.Element {
         width: item.width,
         height: item.height,
         style: { width: item.width, height: item.height },
-        draggable: false,
+        draggable: item.node.path !== rootNode.path,
         selectable: false,
         connectable: false,
         deletable: false,
         zIndex: 1
       }
     })
-  }, [layout, rootNode, selectedPath, selectedPaths, overview, nodeMeta, versionMap, albumDirs, deliveredMtimes])
+  }, [layout, rootNode, selectedPath, selectedPaths, overview, nodeMeta, versionMap, albumDirs, deliveredMtimes, dragEpoch])
 
   const groupNodes = useMemo<TuluoGroupFlowNode[]>(() => {
     if (!layout) return []
@@ -259,6 +273,97 @@ function CanvasInner(): React.JSX.Element {
     setMenu({ node: node.data.node, x: event.clientX, y: event.clientY })
   }, [])
 
+  const findDropTarget = useCallback(
+    (node: TuluoFlowNode): FileNode | null => {
+      if (!layout || !rootNode) return null
+      const dragged = node.data.node
+      if (dragged.path === rootNode.path) return null
+      const item = layout.byPath.get(dragged.path)
+      const width = item?.width ?? node.measured?.width ?? 232
+      const height = item?.height ?? node.measured?.height ?? 34
+      const centerX = node.position.x + width / 2
+      const centerY = node.position.y + height / 2
+
+      let best: LayoutNode | null = null
+      for (const candidate of layout.nodes) {
+        if (!candidate.node.isDirectory) continue
+        if (candidate.node.path === dragged.path) continue
+        if (dragged.isDirectory && isUnderPath(candidate.node.path, dragged.path)) continue
+        if (
+          centerX < candidate.x ||
+          centerX > candidate.x + candidate.width ||
+          centerY < candidate.y ||
+          centerY > candidate.y + candidate.height
+        ) {
+          continue
+        }
+        if (!best || candidate.depth > best.depth) best = candidate
+      }
+      return best?.node ?? null
+    },
+    [layout, rootNode]
+  )
+
+  const onNodeDragStart: OnNodeDrag<TuluoFlowNode> = useCallback(() => {
+    setDragTargetPath(null)
+  }, [])
+
+  const onNodeDrag: OnNodeDrag<TuluoFlowNode> = useCallback(
+    (_event, node) => {
+      const target = findDropTarget(node)
+      const next = target?.path ?? null
+      setDragTargetPath((previous) => (previous === next ? previous : next))
+    },
+    [findDropTarget]
+  )
+
+  const onNodeDragStop: OnNodeDrag<TuluoFlowNode> = useCallback(
+    (_event, node) => {
+      const target = findDropTarget(node)
+      setDragTargetPath(null)
+      const dragged = node.data.node
+      if (!target || target.path === dragged.parentPath) {
+        setDragEpoch((value) => value + 1)
+        return
+      }
+
+      const moving = selectedPaths.includes(dragged.path)
+        ? selectedPaths
+            .map((targetPath) => layout?.byPath.get(targetPath)?.node)
+            .filter((item): item is FileNode => Boolean(item))
+        : [dragged]
+      const topLevel = moving.filter(
+        (item) =>
+          item.path !== rootNode?.path &&
+          !moving.some(
+            (other) =>
+              other.path !== item.path && other.isDirectory && isUnderPath(item.path, other.path)
+          )
+      )
+      const valid = topLevel.filter(
+        (item) => item.path !== target.path && item.parentPath !== target.path
+      )
+      setDragEpoch((value) => value + 1)
+      if (valid.length === 0) return
+      if (valid.length === 1) {
+        void moveNodeTo(valid[0], target.path)
+      } else {
+        void moveNodesTo(valid, target.path)
+      }
+    },
+    [findDropTarget, layout, moveNodeTo, moveNodesTo, rootNode, selectedPaths]
+  )
+
+  useEffect(() => {
+    if (!layout || !currentProjectId) return
+    if (fitDoneFor.current === currentProjectId) return
+    const timer = setTimeout(() => {
+      fitDoneFor.current = currentProjectId
+      void fitView({ padding: 0.22, duration: 0 })
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [layout, currentProjectId, fitView])
+
   const focusHandled = useRef<string | null>(null)
   useEffect(() => {
     if (!focusPath) {
@@ -285,44 +390,48 @@ function CanvasInner(): React.JSX.Element {
 
   return (
     <>
-      <ReactFlow
-        nodes={allNodes}
-        edges={flowEdges}
-        nodeTypes={nodeTypes}
-        onInit={onInit}
-        onNodeClick={onNodeClick}
-        onNodeDoubleClick={onNodeDoubleClick}
-        onNodeContextMenu={onNodeContextMenu}
-        onPaneClick={() => {
-          setMenu(null)
-          clearSelection()
-        }}
-        nodesDraggable={false}
-        nodesConnectable={false}
-        elementsSelectable={false}
-        nodesFocusable={false}
-        zoomOnDoubleClick={false}
-        minZoom={0.12}
-        maxZoom={1.8}
-        onlyRenderVisibleElements={layout.nodes.length > 600}
-        proOptions={{ hideAttribution: true }}
-        className="fade-in"
-      >
-        <Background variant={BackgroundVariant.Dots} gap={26} size={1.1} color="#2a3242" />
-        {layout.nodes.length > 2 && layout.nodes.length <= 800 ? (
-          <MiniMap
-            pannable
-            zoomable
-            nodeColor={(node: Node) => {
-              const data = node.data as TuluoNodeData
-              return data.node?.isDirectory ? '#f0b86e' : '#6ea8fe'
-            }}
-            maskColor="rgba(14,17,22,0.62)"
-            style={{ right: 14, bottom: 56, width: 150, height: 96 }}
-          />
-        ) : null}
-        <CanvasControls />
-      </ReactFlow>
+      <DragTargetContext.Provider value={dragTargetPath}>
+        <ReactFlow
+          nodes={allNodes}
+          edges={flowEdges}
+          nodeTypes={nodeTypes}
+          onInit={onInit}
+          onNodeClick={onNodeClick}
+          onNodeDoubleClick={onNodeDoubleClick}
+          onNodeContextMenu={onNodeContextMenu}
+          onNodeDragStart={onNodeDragStart}
+          onNodeDrag={onNodeDrag}
+          onNodeDragStop={onNodeDragStop}
+          onPaneClick={() => {
+            setMenu(null)
+            clearSelection()
+          }}
+          nodesConnectable={false}
+          elementsSelectable={false}
+          nodesFocusable={false}
+          zoomOnDoubleClick={false}
+          minZoom={0.12}
+          maxZoom={1.8}
+          onlyRenderVisibleElements={layout.nodes.length > 600}
+          proOptions={{ hideAttribution: true }}
+          className="fade-in"
+        >
+          <Background variant={BackgroundVariant.Dots} gap={26} size={1.1} color="#2a3242" />
+          {layout.nodes.length > 2 && layout.nodes.length <= 800 ? (
+            <MiniMap
+              pannable
+              zoomable
+              nodeColor={(node: Node) => {
+                const data = node.data as TuluoNodeData
+                return data.node?.isDirectory ? '#f0b86e' : '#6ea8fe'
+              }}
+              maskColor="rgba(14,17,22,0.62)"
+              style={{ right: 14, bottom: 56, width: 150, height: 96 }}
+            />
+          ) : null}
+          <CanvasControls />
+        </ReactFlow>
+      </DragTargetContext.Provider>
       <BatchBar />
       {menu ? (
         <CanvasContextMenu
@@ -333,7 +442,7 @@ function CanvasInner(): React.JSX.Element {
         />
       ) : null}
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 text-[10.5px] text-dim">
-        滚轮缩放 · 拖动平移 · 单击预览 · 双击文件夹展开
+        滚轮缩放 · 拖动节点到文件夹可移动 · 单击预览 · 双击文件夹展开
       </div>
       {overview.folders + overview.files === 0 ? (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">

@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { createContext, useContext } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { ChevronRight, Images, Loader2, Network, StickyNote } from 'lucide-react'
 import type { FileNode, NodeMeta } from '@shared/types'
 import { KindIcon } from '../lib/fileIcons'
 import { formatBytes, shortenPath } from '../lib/format'
 import { useAppStore } from '../store'
-import { clearDraggedNode, getDraggedNode, setDraggedNode } from './drag'
 
 export interface TuluoNodeData extends Record<string, unknown> {
   node: FileNode
@@ -31,6 +30,8 @@ export type TuluoFlowNode = Node<TuluoNodeData, 'tuluoRoot' | 'tuluoNode'>
 
 export type TuluoGroupFlowNode = Node<TuluoGroupData, 'versionGroup'>
 
+export const DragTargetContext = createContext<string | null>(null)
+
 export function VersionGroupNode({ data }: NodeProps<TuluoGroupFlowNode>): React.JSX.Element {
   return (
     <div className="version-group-box">
@@ -41,43 +42,15 @@ export function VersionGroupNode({ data }: NodeProps<TuluoGroupFlowNode>): React
   )
 }
 
-function isUnderPath(child: string, parent: string): boolean {
-  if (child === parent) return true
-  const separator = parent.includes(String.fromCharCode(92)) ? String.fromCharCode(92) : '/'
-  return child.startsWith(`${parent}${separator}`)
-}
-
 export function RootNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const { node, selected, overview } = data
-  const moveNodeTo = useAppStore((s) => s.moveNodeTo)
-  const [dropActive, setDropActive] = useState(false)
-
-  const acceptsDrop = (event: React.DragEvent): boolean =>
-    event.dataTransfer.types.includes('text/tuluo-path')
+  const dragTarget = useContext(DragTargetContext)
+  const dropActive = dragTarget === node.path
 
   return (
     <div
       className={`node-root ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''}`}
       title={node.path}
-      onDragOver={(event) => {
-        if (!acceptsDrop(event)) return
-        event.preventDefault()
-        event.stopPropagation()
-        event.dataTransfer.dropEffect = 'move'
-        setDropActive(true)
-      }}
-      onDragLeave={() => setDropActive(false)}
-      onDrop={(event) => {
-        if (!acceptsDrop(event)) return
-        event.preventDefault()
-        event.stopPropagation()
-        setDropActive(false)
-        const dragged = getDraggedNode()
-        clearDraggedNode()
-        if (!dragged || dragged.path === node.path) return
-        if (dragged.isDirectory && isUnderPath(node.path, dragged.path)) return
-        void moveNodeTo(dragged, node.path)
-      }}
     >
       <div className="relative z-10 flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -116,11 +89,8 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
   const { node, selected, expanded, loading, childCount, meta, versionLabel, versionCount, isFinal, album, changedSinceDelivery } =
     data
   const toggleDir = useAppStore((s) => s.toggleDir)
-  const moveNodeTo = useAppStore((s) => s.moveNodeTo)
-  const [dropActive, setDropActive] = useState(false)
-
-  const acceptsDrop = (event: React.DragEvent): boolean =>
-    node.isDirectory && event.dataTransfer.types.includes('text/tuluo-path')
+  const dragTarget = useContext(DragTargetContext)
+  const dropActive = node.isDirectory && dragTarget === node.path
 
   const isFolder = node.isDirectory
   const metaText = loading
@@ -138,33 +108,6 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
       className={`node-card ${isFolder ? 'folder' : ''} ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''}`}
       title={meta?.note ? `${node.name}\n备注：${meta.note}` : node.path}
       style={meta?.color && !selected ? { borderColor: `${meta.color}66` } : undefined}
-      draggable
-      onDragStart={(event) => {
-        event.stopPropagation()
-        event.dataTransfer.setData('text/tuluo-path', node.path)
-        event.dataTransfer.effectAllowed = 'move'
-        setDraggedNode(node)
-      }}
-      onDragEnd={() => clearDraggedNode()}
-      onDragOver={(event) => {
-        if (!acceptsDrop(event)) return
-        event.preventDefault()
-        event.stopPropagation()
-        event.dataTransfer.dropEffect = 'move'
-        setDropActive(true)
-      }}
-      onDragLeave={() => setDropActive(false)}
-      onDrop={(event) => {
-        if (!acceptsDrop(event)) return
-        event.preventDefault()
-        event.stopPropagation()
-        setDropActive(false)
-        const dragged = getDraggedNode()
-        clearDraggedNode()
-        if (!dragged || dragged.path === node.path) return
-        if (dragged.isDirectory && isUnderPath(node.path, dragged.path)) return
-        void moveNodeTo(dragged, node.path)
-      }}
     >
       {meta?.color ? (
         <span

@@ -470,7 +470,6 @@ button {
   background: transparent !important;
   padding: 0 !important;
   box-shadow: none !important;
-  width: auto !important;
 }
 
 .react-flow__node.selected {
@@ -529,7 +528,9 @@ button {
 }
 
 .node-card {
+  width: 100%;
   height: 100%;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -537,10 +538,14 @@ button {
   border-radius: 9px;
   border: 1px solid rgba(255, 255, 255, 0.075);
   background: linear-gradient(180deg, rgba(28, 34, 46, 0.94), rgba(22, 27, 36, 0.94));
-  cursor: default;
+  cursor: grab;
   user-select: none;
   transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
   position: relative;
+}
+
+.node-card:active {
+  cursor: grabbing;
 }
 
 .node-card:hover {
@@ -568,7 +573,7 @@ button {
 }
 
 .node-card.folder {
-  cursor: pointer;
+  cursor: grab;
 }
 
 .node-name {

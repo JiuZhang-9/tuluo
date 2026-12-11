@@ -59,17 +59,17 @@ export function buildLayout(
     return childrenByDir[node.path] ?? []
   }
 
+  const childrenHeight = (children: FileNode[]): number =>
+    children.length === 0
+      ? 0
+      : children.reduce((sum, child) => sum + measure(child), 0) + V_GAP * (children.length - 1)
+
   const measure = (node: FileNode): number => {
     const cached = heights.get(node.path)
     if (cached !== undefined) return cached
     const own = heightOf(node, root.path)
     const children = childrenOf(node)
-    let total = own
-    if (children.length > 0) {
-      const childrenTotal =
-        children.reduce((sum, child) => sum + measure(child), 0) + V_GAP * (children.length - 1)
-      total = Math.max(own, childrenTotal)
-    }
+    const total = Math.max(own, childrenHeight(children))
     heights.set(node.path, total)
     return total
   }
@@ -83,7 +83,9 @@ export function buildLayout(
     if (children.length === 0) {
       centerY = top + block / 2
     } else {
-      let cursor = top
+      const totalChildrenHeight = childrenHeight(children)
+      const cursorTop = top + (block - totalChildrenHeight) / 2
+      let cursor = cursorTop
       const centers: number[] = []
       for (const child of children) {
         const childBlock = measure(child)
@@ -95,7 +97,10 @@ export function buildLayout(
 
     const layoutNode: LayoutNode = {
       node,
-      x: depth * (NODE_WIDTH + H_GAP),
+      x:
+        depth === 0
+          ? 0
+          : ROOT_WIDTH + H_GAP + (depth - 1) * (NODE_WIDTH + H_GAP),
       y: centerY - ownHeight / 2,
       width: widthOf(node, root.path),
       height: ownHeight,
