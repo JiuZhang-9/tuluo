@@ -12,9 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "start": "electron-vite preview",
     "dist:win": "electron-vite build && electron-builder --win --x64 --publish never",
-    "dist:mac": "electron-vite build && electron-builder --mac --arm64 --x64 --publish never",
-    "release:gh": "node scripts/release.mjs",
-    "release:mac": "electron-vite build && electron-builder --mac --arm64 --x64 --publish always"
+    "release:gh": "node scripts/release.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -2,7 +2,7 @@
 
 以思维导图管理项目与资料的 Windows 桌面软件。文件留在原文件夹，图络只读取目录结构，把项目画成一张可缩放、可折叠的图。
 
-> 当前版本：**0.7.0**（0.1–0.7 的核心功能已完成）
+> 当前版本：**0.7.0**（Windows 桌面版；0.1–0.7 的核心功能已完成）
 >
 > 本仓库是原创实现，功能形态参考规划、设计、工程咨询行业的同类工具，与「案序」等产品没有隶属关系，不包含其代码、图标、文案或品牌资源。
 
@@ -38,9 +38,11 @@
 | 0.4 | 任务、时间轴、审查记录、台账导出 | 已完成 |
 | 0.5 | 资料库、知识库、全文搜索 | 已完成 |
 | 0.6 | 项目地图、打包交付、数据包导入导出 | 已完成 |
-| 0.7 | MCP 智能体、加密同步、macOS 构建配置 | 已完成 |
+| 0.7 | MCP 智能体、加密同步 | 已完成 |
 
 目标是逐步做到与同类产品功能对等：思维导图 + 文件管理 + 项目管理 + 地图 + 资料库 + 知识库 + 智能体。
+
+完整打磨计划见 [docs/POLISH-PLAN.md](docs/POLISH-PLAN.md)（Windows 专用，分 0.8 / 0.9 / 0.10 / 1.0 四个阶段）。
 
 ## 技术栈
 
@@ -71,17 +73,6 @@
 - 可选「每 60 秒自动同步」，同步内容使用 AES-256-GCM 加密
 - 同步项目引用、任务、审查、备注、知识库；不同步原项目文件
 - 冲突时远端优先，覆盖前会把本机版本备份到 `%APPDATA%\tuluo\data\sync-backups`
-
-## macOS
-
-`electron-builder.yml` 已配置 macOS 的 DMG / ZIP（arm64 + x64）、entitlements 和 hardened runtime。macOS 安装包需要在 macOS 上构建：
-
-```bash
-npm run dist:mac      # 本机构建
-npm run release:mac   # 构建并上传到 GitHub Release
-```
-
-目前没有 Apple 开发者签名证书，macOS 上需要手动允许打开；自动更新也需要签名后才稳定。
 
 ## 下载与安装
 
@@ -133,7 +124,7 @@ npm run release:gh 0.2.0    # 指定版本
 
 | 版本 | 发布时间 | 重点 |
 | --- | --- | --- |
-| [0.7.0](https://github.com/JiuZhang-9/tuluo/releases/tag/v0.7.0) | 2026-12-11 | MCP 智能体、加密同步、macOS 构建配置 |
+| [0.7.0](https://github.com/JiuZhang-9/tuluo/releases/tag/v0.7.0) | 2026-12-11 | MCP 智能体、加密同步 |
 | [0.6.1](https://github.com/JiuZhang-9/tuluo/releases/tag/v0.6.1) | 2026-12-11 | 修复交付包重名与文件名清理 |
 | [0.6.0](https://github.com/JiuZhang-9/tuluo/releases/tag/v0.6.0) | 2026-12-11 | 项目地图、打包交付、加密数据包 |
 | [0.5.0](https://github.com/JiuZhang-9/tuluo/releases/tag/v0.5.0) | 2026-12-11 | 资料库、知识库 |
