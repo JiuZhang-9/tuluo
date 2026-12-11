@@ -82,6 +82,7 @@ interface AppState {
   expandDirectory: (dirPath: string) => Promise<void>
   toggleDir: (node: FileNode) => Promise<void>
   selectNode: (node: FileNode, mode?: 'single' | 'toggle' | 'add') => void
+  setSelection: (paths: string[]) => void
   selectAllVisible: () => void
   clearSelection: () => void
   previewFile: (node: FileNode) => void
@@ -511,6 +512,24 @@ export const useAppStore = create<AppState>()((set, get) => ({
       await get().loadChildren(node.path)
     }
     schedulePersist()
+  },
+
+  setSelection: (paths) => {
+    const unique = [...new Set(paths.filter(Boolean))]
+    const current = get().selectedPaths
+    if (
+      unique.length === current.length &&
+      unique.every((path, index) => current[index] === path)
+    ) {
+      return
+    }
+    const preview = get().previewNode
+    set({
+      selectedPaths: unique,
+      selectedPath: unique[unique.length - 1] ?? null,
+      previewNode:
+        unique.length === 1 && preview?.path === unique[0] ? preview : null
+    })
   },
 
   selectNode: (node, mode = 'single') => {

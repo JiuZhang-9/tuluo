@@ -3,6 +3,7 @@ import { Archive, MoveRight, Palette, Trash2, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { ConfirmDialog, MoveDialog } from '../components/Dialog'
 import { errorText, shortenPath } from '../lib/format'
+import { topLevelNodes } from '../lib/selection'
 import { useAppStore } from '../store'
 
 const COLORS = ['#3ddc97', '#6ea8fe', '#f0b86e', '#c792ea', '#ff7b8a', '#5ee0d8']
@@ -42,7 +43,7 @@ export function BatchBar(): React.JSX.Element | null {
 
   const nodes = useMemo(() => {
     if (!rootNode || !currentProjectId) return []
-    return flattenSelected(rootNode, childrenByDir, expandedDirs, selectedPaths)
+    return topLevelNodes(flattenSelected(rootNode, childrenByDir, expandedDirs, selectedPaths))
   }, [rootNode, childrenByDir, expandedDirs, selectedPaths, currentProjectId])
 
   if (nodes.length < 2) return null

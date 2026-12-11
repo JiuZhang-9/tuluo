@@ -22,6 +22,7 @@ export interface TuluoNodeData extends Record<string, unknown> {
   branchColor?: string
   dateLabel?: string
   isFocusRoot?: boolean
+  showTypeTab?: boolean
   stack?: VersionStackView
   reference?: ReferenceLink
   missingReference?: boolean
@@ -149,6 +150,7 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
     branchColor,
     dateLabel,
     isFocusRoot,
+    showTypeTab,
     reference,
     missingReference
   } = data
@@ -162,7 +164,7 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
 
   return (
     <div className="node-shell">
-      {selected ? (
+      {showTypeTab ? (
         <span className="node-type-tab">{isFolder ? '文件夹' : '文件'}</span>
       ) : null}
       <div

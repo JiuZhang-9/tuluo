@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FileNode } from '@shared/types'
 import { metaForNode } from '../lib/nodeMeta'
+import { topLevelNodes } from '../lib/selection'
 import { useAppStore } from '../store'
 import { ConfirmDialog, PromptDialog } from './Dialog'
 
@@ -39,8 +40,10 @@ export function ProjectShortcuts(): React.JSX.Element {
   const selectedNodes = useMemo(() => {
     if (!rootNode) return []
     const selected = new Set(selectedPaths)
-    return flatten(rootNode, childrenByDir, expandedDirs).filter(
-      (node) => selected.has(node.path) && node.path !== rootNode.path
+    return topLevelNodes(
+      flatten(rootNode, childrenByDir, expandedDirs).filter(
+        (node) => selected.has(node.path) && node.path !== rootNode.path
+      )
     )
   }, [rootNode, childrenByDir, expandedDirs, selectedPaths])
 

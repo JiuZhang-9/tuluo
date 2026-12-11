@@ -26,11 +26,13 @@ export function CanvasContextMenu({
   node,
   x,
   y,
+  selectionCount = 0,
   onClose
 }: {
   node: FileNode
   x: number
   y: number
+  selectionCount?: number
   onClose: () => void
 }): React.JSX.Element {
   const childrenByDir = useAppStore((s) => s.childrenByDir)
@@ -147,6 +149,11 @@ export function CanvasContextMenu({
         <div className="context-title" title={node.path}>
           {node.name}
         </div>
+        {selectionCount > 1 ? (
+          <div className="px-2.5 pb-1 text-[9.5px] leading-relaxed text-dim">
+            当前多选了 {selectionCount} 项；这里只操作此节点，批量操作请用底部工具栏。
+          </div>
+        ) : null}
 
         {!node.isDirectory ? (
           <button className="context-item" onClick={() => { previewFile(node); onClose() }}>

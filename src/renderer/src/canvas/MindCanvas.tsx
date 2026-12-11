@@ -142,10 +142,15 @@ function CanvasInner(): React.JSX.Element {
   const focusUp = useAppStore((s) => s.focusUp)
   const projectData = useAppStore((s) => s.projectData)
   const selectNode = useAppStore((s) => s.selectNode)
+  const setSelection = useAppStore((s) => s.setSelection)
   const previewFile = useAppStore((s) => s.previewFile)
   const expandDirectory = useAppStore((s) => s.expandDirectory)
+  const selectAllVisible = useAppStore((s) => s.selectAllVisible)
+  const createFolderAt = useAppStore((s) => s.createFolderAt)
   const addReference = useAppStore((s) => s.addReference)
   const removeReference = useAppStore((s) => s.removeReference)
+  const moveNodeTo = useAppStore((s) => s.moveNodeTo)
+  const moveNodesTo = useAppStore((s) => s.moveNodesTo)
   const addNote = useAppStore((s) => s.addNote)
   const updateNote = useAppStore((s) => s.updateNote)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
@@ -160,6 +165,9 @@ function CanvasInner(): React.JSX.Element {
     y: number
   } | null>(null)
   const [noteEditing, setNoteEditing] = useState<CanvasNote | null>(null)
+  const [canvasMenu, setCanvasMenu] = useState<{ x: number; y: number } | null>(null)
+  const [newFolderOpen, setNewFolderOpen] = useState(false)
+  const [dragSourceNode, setDragSourceNode] = useState<FileNode | null>(null)
   const [stackView, setStackView] = useState<VersionStackView | null>(null)
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [referenceStatus, setReferenceStatus] = useState<
@@ -167,12 +175,36 @@ function CanvasInner(): React.JSX.Element {
   >({})
   const [filterSlot, setFilterSlot] = useState<HTMLElement | null>(null)
   const referenceMenuRef = useRef<HTMLDivElement>(null)
+  const canvasMenuRef = useRef<HTMLDivElement>(null)
   const [dragTargetPath, setDragTargetPath] = useState<string | null>(null)
   const [dragEpoch, setDragEpoch] = useState(0)
+  const marqueeRef = useRef<HTMLDivElement>(null)
+  const marqueeBase = useRef<string[]>([])
+  const spaceHeld = useRef(false)
   const fitDoneFor = useRef<string | null>(null)
 
   useEffect(() => {
     setFilterSlot(document.getElementById('canvas-filter-slot'))
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.code === 'Space') spaceHeld.current = true
+    }
+    const onKeyUp = (event: KeyboardEvent): void => {
+      if (event.code === 'Space') spaceHeld.current = false
+    }
+    const onBlur = (): void => {
+      spaceHeld.current = false
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
   }, [])
 
   const nodeMeta = projectData?.nodeMeta ?? {}
@@ -265,6 +297,17 @@ function CanvasInner(): React.JSX.Element {
     document.addEventListener('mousedown', onDown)
     return () => document.removeEventListener('mousedown', onDown)
   }, [referenceMenu])
+
+  useEffect(() => {
+    if (!canvasMenu) return
+    const onDown = (event: MouseEvent): void => {
+      if (!canvasMenuRef.current?.contains(event.target as globalThis.Node)) {
+        setCanvasMenu(null)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [canvasMenu])
 
   const filteredChildren = useMemo(() => {
     if (kindFilter === 'all') return childrenWithRefs
@@ -440,6 +483,7 @@ function CanvasInner(): React.JSX.Element {
         dateLabel: compactDateTime(
           referenceStatus[reference?.reference.targetPath ?? '']?.mtimeMs || realNode.mtimeMs
         ),
+        showTypeTab: selected && selectedPaths.length === 1 && !stack && !reference,
         isFocusRoot: Boolean(focusDir) && item.node.path === basePath,
         stack,
         reference: reference?.reference,
@@ -539,10 +583,39 @@ function CanvasInner(): React.JSX.Element {
         setStackView(node.data.stack)
         return
       }
-      const mode = event.metaKey || event.ctrlKey ? 'toggle' : event.shiftKey ? 'add' : 'single'
+      const targetPath = node.data.reference?.targetPath ?? node.data.node.path
+      if (event.shiftKey && selectedPath && layout) {
+        const basePath = focusRoot?.path ?? rootNode?.path
+        const visible = layout.nodes
+          .filter(
+            (item) =>
+              item.node.path !== basePath && !item.node.path.startsWith('stack:')
+          )
+          .map(
+            (item) => referenceEntries.get(item.node.path)?.reference.targetPath ?? item.node.path
+          )
+        const from = visible.indexOf(selectedPath)
+        const to = visible.indexOf(targetPath)
+        if (from >= 0 && to >= 0) {
+          const [start, end] = from <= to ? [from, to] : [to, from]
+          setSelection(visible.slice(start, end + 1))
+          return
+        }
+      }
+      const mode = event.metaKey || event.ctrlKey ? 'toggle' : 'single'
       selectNode(node.data.node, mode)
+      if (mode === 'single' && !node.data.node.isDirectory) previewFile(node.data.node)
     },
-    [selectNode]
+    [
+      selectNode,
+      setSelection,
+      previewFile,
+      selectedPath,
+      layout,
+      focusRoot,
+      rootNode,
+      referenceEntries
+    ]
   )
 
   const onNodeDoubleClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
@@ -590,6 +663,91 @@ function CanvasInner(): React.JSX.Element {
     []
   )
 
+  const onPaneContextMenu = useCallback((event: MouseEvent | React.MouseEvent) => {
+    event.preventDefault()
+    setCanvasMenu({ x: event.clientX, y: event.clientY })
+  }, [])
+
+  const onPaneMouseDown = useCallback(
+    (event: React.MouseEvent) => {
+      if (event.button !== 0 || spaceHeld.current) return
+      event.preventDefault()
+      const target = event.target as HTMLElement
+      if (!target.closest('.react-flow__pane')) return
+      if (target.closest('.react-flow__node')) return
+      const startX = event.clientX
+      const startY = event.clientY
+      const additive = event.ctrlKey || event.metaKey || event.shiftKey
+      marqueeBase.current = additive ? [...selectedPaths] : []
+      const previousUserSelect = document.body.style.userSelect
+      document.body.style.userSelect = 'none'
+
+      const selectInRect = (left: number, top: number, width: number, height: number): void => {
+        const paths: string[] = []
+        document.querySelectorAll<HTMLElement>('.react-flow__node').forEach((element) => {
+          if (element.classList.contains('react-flow__node-tuluoRoot')) return
+          const id = element.getAttribute('data-id') ?? ''
+          if (!id || id.startsWith('stack:') || id.startsWith('note:')) return
+          const rect = element.getBoundingClientRect()
+          if (
+            rect.left < left + width &&
+            rect.right > left &&
+            rect.top < top + height &&
+            rect.bottom > top
+          ) {
+            const reference = referenceEntries.get(id)
+            paths.push(reference?.reference.targetPath ?? id)
+          }
+        })
+        const next = additive
+          ? [...new Set([...marqueeBase.current, ...paths])]
+          : paths
+        setSelection(next)
+      }
+
+      const update = (clientX: number, clientY: number): { width: number; height: number } => {
+        const left = Math.min(startX, clientX)
+        const top = Math.min(startY, clientY)
+        const width = Math.abs(clientX - startX)
+        const height = Math.abs(clientY - startY)
+        const box = marqueeRef.current
+        if (box) {
+          if (width >= 3 || height >= 3) {
+            box.style.display = 'block'
+            box.style.left = `${left}px`
+            box.style.top = `${top}px`
+            box.style.width = `${width}px`
+            box.style.height = `${height}px`
+          } else {
+            box.style.display = 'none'
+          }
+        }
+        return { width, height }
+      }
+
+      const onMove = (moveEvent: MouseEvent): void => {
+        update(moveEvent.clientX, moveEvent.clientY)
+      }
+      const onUp = (upEvent: MouseEvent): void => {
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+        document.body.style.userSelect = previousUserSelect
+        const size = update(upEvent.clientX, upEvent.clientY)
+        const left = Math.min(startX, upEvent.clientX)
+        const top = Math.min(startY, upEvent.clientY)
+        if (marqueeRef.current) marqueeRef.current.style.display = 'none'
+        if (size.width < 4 && size.height < 4) {
+          if (!additive) clearSelection()
+          return
+        }
+        selectInRect(left, top, size.width, size.height)
+      }
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+    },
+    [referenceEntries, selectedPaths, setSelection, clearSelection]
+  )
+
   const findDropTarget = useCallback(
     (node: TuluoFlowNode): FileNode | null => {
       if (!layout || !rootNode) return null
@@ -622,8 +780,9 @@ function CanvasInner(): React.JSX.Element {
     [layout, rootNode]
   )
 
-  const onNodeDragStart: OnNodeDrag<TuluoFlowNode> = useCallback(() => {
+  const onNodeDragStart: OnNodeDrag<TuluoFlowNode> = useCallback((_event, node) => {
     setDragTargetPath(null)
+    setDragSourceNode(node.data.note ? null : node.data.node)
   }, [])
 
   const onNodeDrag: OnNodeDrag<TuluoFlowNode> = useCallback(
@@ -641,6 +800,7 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeDragStop: OnNodeDrag<TuluoFlowNode> = useCallback(
     (_event, node) => {
+      setDragSourceNode(null)
       if (node.data.note) {
         updateNote(node.data.note.id, { x: node.position.x, y: node.position.y })
         return
@@ -670,10 +830,26 @@ function CanvasInner(): React.JSX.Element {
         (item) => item.path !== target.path && item.parentPath !== target.path
       )
       setDragEpoch((value) => value + 1)
-      for (const item of valid) addReference(item, target.path)
-      if (valid.length > 0) void expandDirectory(target.path)
+      const wantsMove = 'altKey' in _event && Boolean(_event.altKey)
+      if (wantsMove) {
+        if (valid.length === 1) void moveNodeTo(valid[0], target.path)
+        else if (valid.length > 1) void moveNodesTo(valid, target.path)
+      } else {
+        for (const item of valid) addReference(item, target.path)
+        if (valid.length > 0) void expandDirectory(target.path)
+      }
     },
-    [findDropTarget, layout, addReference, expandDirectory, rootNode, selectedPaths, updateNote]
+    [
+      findDropTarget,
+      layout,
+      addReference,
+      expandDirectory,
+      moveNodeTo,
+      moveNodesTo,
+      rootNode,
+      selectedPaths,
+      updateNote
+    ]
   )
 
   useEffect(() => {
@@ -737,6 +913,12 @@ function CanvasInner(): React.JSX.Element {
     if (note) setNoteEditing(note)
   }, [addNote, screenToFlowPosition])
 
+  const dragTargetName = dragTargetPath
+    ? (layout?.byPath.get(dragTargetPath)?.node.name ??
+      dragTargetPath.split(/[\/]/).filter(Boolean).pop() ??
+      '目标文件夹')
+    : null
+
   if (!rootNode || !layout) {
     return <div className="grid h-full place-items-center text-[12px] text-dim">正在读取项目…</div>
   }
@@ -755,12 +937,14 @@ function CanvasInner(): React.JSX.Element {
           onNodeDragStart={onNodeDragStart}
           onNodeDrag={onNodeDrag}
           onNodeDragStop={onNodeDragStop}
+          onMouseDown={onPaneMouseDown}
+          onPaneContextMenu={onPaneContextMenu}
           onPaneClick={() => {
             setMenu(null)
-            clearSelection()
           }}
+          panOnDrag={[1]}
+          panActivationKeyCode="Space"
           nodesConnectable={false}
-          elementsSelectable={false}
           nodesFocusable={false}
           zoomOnDoubleClick={false}
           minZoom={0.12}
@@ -823,16 +1007,84 @@ function CanvasInner(): React.JSX.Element {
             filterSlot
           )
         : null}
+      <div ref={marqueeRef} className="canvas-marquee" style={{ display: 'none' }} />
       <BatchBar />
       {menu ? (
         <CanvasContextMenu
           node={menu.node}
           x={menu.x}
           y={menu.y}
+          selectionCount={selectedPaths.length}
           onClose={() => setMenu(null)}
         />
       ) : null}
       <VersionStackDialog stack={stackView} onClose={() => setStackView(null)} />
+      {canvasMenu ? (
+        <div
+          ref={canvasMenuRef}
+          className="context-menu"
+          style={{
+            left: Math.min(canvasMenu.x, window.innerWidth - 230),
+            top: Math.min(canvasMenu.y, window.innerHeight - 190)
+          }}
+        >
+          <button
+            className="context-item"
+            onClick={() => {
+              setNewFolderOpen(true)
+              setCanvasMenu(null)
+            }}
+          >
+            新建文件夹
+          </button>
+          <button
+            className="context-item"
+            onClick={() => {
+              addNoteAtCenter()
+              setCanvasMenu(null)
+            }}
+          >
+            添加便签
+          </button>
+          <button
+            className="context-item"
+            onClick={() => {
+              selectAllVisible()
+              setCanvasMenu(null)
+            }}
+          >
+            全选可见节点
+          </button>
+          <div className="context-sep" />
+          <button
+            className="context-item"
+            onClick={() => {
+              void fitView({ padding: 0.22, duration: 220 })
+              setCanvasMenu(null)
+            }}
+          >
+            适应画布
+          </button>
+        </div>
+      ) : null}
+      {dragTargetPath ? (
+        <div className="canvas-drag-hint">
+          {dragSourceNode?.isDirectory
+            ? `Alt 松手移动到「${dragTargetName}」`
+            : `松手引用到「${dragTargetName}」· 原文件不移动 · Alt 移动`}
+        </div>
+      ) : null}
+      <PromptDialog
+        open={newFolderOpen}
+        title="新建文件夹"
+        label={`在「${(focusRoot ? focusRoot.name : rootNode.name)}」里创建`}
+        defaultValue="新建文件夹"
+        confirmText="创建"
+        onClose={() => setNewFolderOpen(false)}
+        onConfirm={(value) => {
+          void createFolderAt(focusRoot?.path ?? rootNode.path, value)
+        }}
+      />
       {referenceMenu ? (
         <div
           ref={referenceMenuRef}
@@ -897,7 +1149,7 @@ function CanvasInner(): React.JSX.Element {
         }}
       />
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 text-[10.5px] text-dim">
-        滚轮缩放 · 拖动节点到文件夹可引用 · 右键可移动 · 双击文件夹进入 · Esc 返回上一级
+        左键框选 · Ctrl/Shift 多选 · 中键或空格拖动平移 · 拖动节点到文件夹可引用
       </div>
       {overview.folders + overview.files === 0 ? (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
