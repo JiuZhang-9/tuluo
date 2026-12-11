@@ -188,14 +188,20 @@ export function ConfirmDialog({
   )
 }
 
+function isPathUnder(child: string, parent: string): boolean {
+  if (child === parent) return true
+  const separator = parent.includes(String.fromCharCode(92)) ? String.fromCharCode(92) : '/'
+  return child.startsWith(`${parent}${separator}`)
+}
+
 export function MoveDialog({
   open,
-  node,
+  nodes,
   onClose,
   onMove
 }: {
   open: boolean
-  node: FileNode | null
+  nodes: FileNode[]
   onClose: () => void
   onMove: (destDir: string) => void
 }): React.JSX.Element | null {
@@ -212,7 +218,7 @@ export function MoveDialog({
   }, [open])
 
   const folders = useMemo(() => {
-    if (!rootNode) return []
+    if (!rootNode || nodes.length === 0) return []
     const result: FileNode[] = [rootNode]
     for (const list of Object.values(childrenByDir)) {
       for (const item of list) {
@@ -220,24 +226,26 @@ export function MoveDialog({
       }
     }
     const queryText = query.trim().toLowerCase()
+    const parents = new Set(nodes.map((node) => node.parentPath))
     return result
       .filter((folder) => {
-        if (!node) return true
-        if (folder.path === node.path) return false
-        if (node.isDirectory && folder.path.startsWith(`${node.path}\\`)) return false
-        if (node.isDirectory && folder.path.startsWith(`${node.path}/`)) return false
-        if (folder.path === node.parentPath) return false
+        for (const node of nodes) {
+          if (folder.path === node.path) return false
+          if (node.isDirectory && isPathUnder(folder.path, node.path)) return false
+        }
+        if (parents.size === 1 && folder.path === nodes[0].parentPath) return false
         return !queryText || folder.name.toLowerCase().includes(queryText)
       })
       .sort((a, b) => a.path.localeCompare(b.path, 'zh-CN', { numeric: true }))
-  }, [rootNode, childrenByDir, node, query])
+  }, [rootNode, childrenByDir, nodes, query])
 
-  if (!node) return null
+  if (nodes.length === 0) return null
+  const label = nodes.length === 1 ? nodes[0].name : `${nodes.length} 项`
 
   return (
     <Modal
       open={open}
-      title={`移动「${node.name}」`}
+      title={`移动「${label}」`}
       onClose={onClose}
       footer={
         <>
@@ -268,12 +276,13 @@ export function MoveDialog({
       </div>
       <div className="mt-3 max-h-[300px] overflow-auto rounded-lg border border-white/[0.06]">
         {folders.map((folder) => {
-          const depth = folder.path === rootNode?.path
-            ? 0
-            : folder.path
-                .slice(rootNode?.path.length ?? 0)
-                .split(/[\\/]/)
-                .filter(Boolean).length
+          const depth =
+            folder.path === rootNode?.path
+              ? 0
+              : folder.path
+                  .slice(rootNode?.path.length ?? 0)
+                  .split(/[\/]/)
+                  .filter(Boolean).length
           return (
             <button
               key={folder.path}

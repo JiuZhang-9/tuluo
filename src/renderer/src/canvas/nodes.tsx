@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import { ChevronRight, Loader2, Network, StickyNote } from 'lucide-react'
+import { ChevronRight, Images, Loader2, Network, StickyNote } from 'lucide-react'
 import type { FileNode, NodeMeta } from '@shared/types'
 import { KindIcon } from '../lib/fileIcons'
 import { formatBytes, shortenPath } from '../lib/format'
@@ -17,10 +17,28 @@ export interface TuluoNodeData extends Record<string, unknown> {
   versionLabel?: string
   versionCount?: number
   isFinal?: boolean
+  album?: boolean
   overview?: { folders: number; files: number }
 }
 
+export interface TuluoGroupData extends Record<string, unknown> {
+  label: string
+  count: number
+}
+
 export type TuluoFlowNode = Node<TuluoNodeData, 'tuluoRoot' | 'tuluoNode'>
+
+export type TuluoGroupFlowNode = Node<TuluoGroupData, 'versionGroup'>
+
+export function VersionGroupNode({ data }: NodeProps<TuluoGroupFlowNode>): React.JSX.Element {
+  return (
+    <div className="version-group-box">
+      <span className="version-group-label">
+        {data.label} · {data.count}
+      </span>
+    </div>
+  )
+}
 
 function isUnderPath(child: string, parent: string): boolean {
   if (child === parent) return true
@@ -94,7 +112,7 @@ export function RootNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element 
 }
 
 export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
-  const { node, selected, expanded, loading, childCount, meta, versionLabel, versionCount, isFinal } =
+  const { node, selected, expanded, loading, childCount, meta, versionLabel, versionCount, isFinal, album } =
     data
   const toggleDir = useAppStore((s) => s.toggleDir)
   const moveNodeTo = useAppStore((s) => s.moveNodeTo)
@@ -186,6 +204,8 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
       )}
 
       <span className="node-name">{node.name}</span>
+
+      {album ? <Images size={10.5} className="flex-none text-blue/80" /> : null}
 
       {versionCount && versionCount > 1 ? (
         <span className={`version-badge ${isFinal ? 'final' : ''}`}>

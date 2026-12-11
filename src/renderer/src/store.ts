@@ -100,6 +100,7 @@ interface AppState {
   createFolderAt: (parentPath: string, name: string) => Promise<FileNode | null>
   renameNodeTo: (node: FileNode, newName: string) => Promise<FileNode | null>
   moveNodeTo: (node: FileNode, destDir: string) => Promise<FileNode | null>
+  moveNodesTo: (nodes: FileNode[], destDir: string) => Promise<boolean>
   trashNode: (node: FileNode) => Promise<void>
   trashNodes: (nodes: FileNode[]) => Promise<void>
   pushUndo: (action: UndoAction) => void
@@ -361,6 +362,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       if (get().currentProjectId !== id) return
       set((state) => ({ childrenByDir: { ...state.childrenByDir, [root.path]: result.children } }))
       get().migrateNodeMeta(result.children)
+      if (result.truncated) {
+        get().notify('info', '项目根目录文件太多，已加载前 5000 项')
+      }
     } catch (error) {
       get().notify('error', `读取项目文件夹失败：${errorText(error)}`)
       return
@@ -444,6 +448,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
         childrenByDir: { ...state.childrenByDir, [dirPath]: result.children }
       }))
       get().migrateNodeMeta(result.children)
+      if (result.truncated) {
+        get().notify('info', '这个文件夹文件太多，已加载前 5000 项')
+      }
     } catch (error) {
       get().notify('error', `读取文件夹失败：${errorText(error)}`)
     } finally {
@@ -720,6 +727,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
         childrenByDir: { ...state.childrenByDir, [dirPath]: result.children }
       }))
       get().migrateNodeMeta(result.children)
+      if (result.truncated) {
+        get().notify('info', '这个文件夹文件太多，已加载前 5000 项')
+      }
     } catch {
       // Directory may have disappeared; the parent reload will remove it.
     }
@@ -855,6 +865,49 @@ export const useAppStore = create<AppState>()((set, get) => ({
     } catch (error) {
       get().notify('error', `移动失败：${errorText(error)}`)
       return null
+    }
+  },
+
+  moveNodesTo: async (nodes, destDir) => {
+    const projectId = get().currentProjectId
+    if (!projectId || nodes.length === 0) return false
+    const moved: Array<{ from: string; to: string; parent: string }> = []
+    try {
+      for (const node of nodes) {
+        const updated = await api.moveNode(node.path, destDir)
+        moved.push({ from: node.path, to: updated.path, parent: node.parentPath })
+      }
+      await persistExpandedFor(projectId)
+      await get().openProject(projectId)
+      get().pushUndo({
+        label: `移动 ${nodes.length} 项`,
+        undo: async () => {
+          for (const item of [...moved].reverse()) {
+            await api.moveNode(item.to, item.parent)
+          }
+          await persistExpandedFor(projectId)
+          await get().openProject(projectId)
+        },
+        redo: async () => {
+          for (const item of moved) {
+            await api.moveNode(item.from, destDir)
+          }
+          await persistExpandedFor(projectId)
+          await get().openProject(projectId)
+        }
+      })
+      get().notify('success', `已移动 ${nodes.length} 项`)
+      return true
+    } catch (error) {
+      for (const item of [...moved].reverse()) {
+        await api.moveNode(item.to, item.parent).catch(() => undefined)
+      }
+      if (moved.length > 0) {
+        await persistExpandedFor(projectId)
+        await get().openProject(projectId)
+      }
+      get().notify('error', `批量移动失败：${errorText(error)}`)
+      return false
     }
   },
 

@@ -21,9 +21,16 @@ import { metaForNode } from '../lib/nodeMeta'
 import { BatchBar } from './BatchBar'
 import { CanvasContextMenu } from './ContextMenu'
 import { buildLayout } from './layout'
-import { EntryNode, RootNode, type TuluoFlowNode, type TuluoNodeData } from './nodes'
+import {
+  EntryNode,
+  RootNode,
+  VersionGroupNode,
+  type TuluoFlowNode,
+  type TuluoGroupFlowNode,
+  type TuluoNodeData
+} from './nodes'
 
-const nodeTypes = { tuluoRoot: RootNode, tuluoNode: EntryNode }
+const nodeTypes = { tuluoRoot: RootNode, tuluoNode: EntryNode, versionGroup: VersionGroupNode }
 
 function CanvasControls(): React.JSX.Element {
   const { zoomIn, zoomOut, fitView } = useReactFlow()
@@ -73,6 +80,16 @@ function CanvasInner(): React.JSX.Element {
     [childrenByDir, nodeMeta]
   )
 
+  const albumDirs = useMemo(() => {
+    const result = new Set<string>()
+    for (const [dir, list] of Object.entries(childrenByDir)) {
+      if (list.length < 4) continue
+      const images = list.filter((node) => node.kind === 'image').length
+      if (images / list.length >= 0.6) result.add(dir)
+    }
+    return result
+  }, [childrenByDir])
+
   const layout = useMemo(
     () => (rootNode ? buildLayout(rootNode, childrenByDir, expandedDirs, loadingDirs) : null),
     [rootNode, childrenByDir, expandedDirs, loadingDirs]
@@ -113,6 +130,7 @@ function CanvasInner(): React.JSX.Element {
         versionLabel: version?.label,
         versionCount: version?.count,
         isFinal: version?.isFinal,
+        album: item.node.isDirectory && albumDirs.has(item.node.path),
         overview: item.node.path === rootNode.path ? overview : undefined
       }
       return {
@@ -126,10 +144,53 @@ function CanvasInner(): React.JSX.Element {
         draggable: false,
         selectable: false,
         connectable: false,
-        deletable: false
+        deletable: false,
+        zIndex: 1
       }
     })
-  }, [layout, rootNode, selectedPath, selectedPaths, overview, nodeMeta, versionMap])
+  }, [layout, rootNode, selectedPath, selectedPaths, overview, nodeMeta, versionMap, albumDirs])
+
+  const groupNodes = useMemo<TuluoGroupFlowNode[]>(() => {
+    if (!layout) return []
+    const seen = new Set<string>()
+    const result: TuluoGroupFlowNode[] = []
+    for (const badge of versionMap.values()) {
+      const paths = badge.members.map((member) => member.node.path)
+      const key = [...paths].sort().join('|')
+      if (seen.has(key)) continue
+      seen.add(key)
+      const members = paths
+        .map((target) => layout.byPath.get(target))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      if (members.length < 2) continue
+      const minX = Math.min(...members.map((item) => item.x))
+      const minY = Math.min(...members.map((item) => item.y))
+      const maxX = Math.max(...members.map((item) => item.x + item.width))
+      const maxY = Math.max(...members.map((item) => item.y + item.height))
+      result.push({
+        id: `group:${key}`,
+        type: 'versionGroup',
+        position: { x: minX - 10, y: minY - 12 },
+        data: { label: '版本组', count: members.length },
+        style: {
+          width: maxX - minX + 20,
+          height: maxY - minY + 22,
+          pointerEvents: 'none'
+        },
+        zIndex: 0,
+        draggable: false,
+        selectable: false,
+        connectable: false,
+        deletable: false
+      })
+    }
+    return result
+  }, [layout, versionMap])
+
+  const allNodes = useMemo(
+    () => [...groupNodes, ...flowNodes] as unknown as TuluoFlowNode[],
+    [groupNodes, flowNodes]
+  )
 
   const flowEdges = useMemo<Edge[]>(() => {
     if (!layout) return []
@@ -210,7 +271,7 @@ function CanvasInner(): React.JSX.Element {
   return (
     <>
       <ReactFlow
-        nodes={flowNodes}
+        nodes={allNodes}
         edges={flowEdges}
         nodeTypes={nodeTypes}
         onInit={onInit}

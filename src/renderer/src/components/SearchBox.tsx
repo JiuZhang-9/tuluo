@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Search, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { KindIcon } from '../lib/fileIcons'
 import { shortenPath } from '../lib/format'
+import { metaForNode } from '../lib/nodeMeta'
 import { useAppStore } from '../store'
 
 export function SearchBox(): React.JSX.Element {
@@ -14,9 +15,11 @@ export function SearchBox(): React.JSX.Element {
   const runSearch = useAppStore((s) => s.runSearch)
   const clearSearch = useAppStore((s) => s.clearSearch)
   const jumpToNode = useAppStore((s) => s.jumpToNode)
+  const projectData = useAppStore((s) => s.projectData)
 
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
+  const [filter, setFilter] = useState<'all' | 'folder' | 'image' | 'doc' | 'cad' | 'note' | 'final'>('all')
   const wrapRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -62,6 +65,31 @@ export function SearchBox(): React.JSX.Element {
 
   const showResults = open && text.trim().length > 0
 
+  const filteredResults = useMemo(() => {
+    const metaMap = projectData?.nodeMeta ?? {}
+    return searchResults.filter((item) => {
+      const meta = metaForNode(metaMap, item)
+      if (filter === 'folder') return item.isDirectory
+      if (filter === 'image') return item.kind === 'image'
+      if (filter === 'doc') return ['word', 'excel', 'ppt', 'pdf', 'text', 'code'].includes(item.kind)
+      if (filter === 'cad') return item.kind === 'cad'
+      if (filter === 'note') return Boolean(meta?.note)
+      if (filter === 'final') return Boolean(meta?.finalVersion)
+      return true
+    })
+  }, [searchResults, projectData, filter])
+
+  const FILTERS = [
+    ['all', '全部'],
+    ['folder', '文件夹'],
+    ['image', '图片'],
+    ['doc', '文档'],
+    ['cad', 'CAD'],
+    ['note', '有备注'],
+    ['final', '定稿']
+  ] as const
+
+
   return (
     <div className="search-wrap no-drag" ref={wrapRef}>
       <div className="relative">
@@ -84,8 +112,8 @@ export function SearchBox(): React.JSX.Element {
               setOpen(false)
               inputRef.current?.blur()
             }
-            if (event.key === 'Enter' && searchResults.length > 0) {
-              pick(searchResults[0])
+            if (event.key === 'Enter' && filteredResults.length > 0) {
+              pick(filteredResults[0])
             }
           }}
         />
@@ -113,12 +141,25 @@ export function SearchBox(): React.JSX.Element {
         <div className="search-results">
           <div className="flex items-center justify-between border-b border-white/[0.06] px-3 py-2 text-[10.5px] text-dim">
             <span>
-              {searching ? '正在搜索…' : `找到 ${searchResults.length} 项${searchTruncated ? '（已截断）' : ''}`}
+              {searching ? '正在搜索…' : `找到 ${filteredResults.length} 项${searchTruncated ? '（已截断）' : ''}`}
             </span>
             <span>Enter 打开第一项</span>
           </div>
+          <div className="flex gap-1 overflow-x-auto border-b border-white/[0.05] px-2.5 py-1.5">
+            {FILTERS.map(([value, label]) => (
+              <button
+                key={value}
+                className={`badge h-[18px] flex-none px-1.5 text-[9px] ${
+                  filter === value ? 'border-accent/30 bg-accent/10 text-accent' : ''
+                }`}
+                onClick={() => setFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="max-h-[320px] overflow-auto">
-            {searchResults.slice(0, 30).map((item) => (
+            {filteredResults.slice(0, 30).map((item) => (
               <div
                 key={item.path}
                 className="search-result"
@@ -136,7 +177,7 @@ export function SearchBox(): React.JSX.Element {
                 {item.isDirectory ? <span className="badge flex-none">文件夹</span> : null}
               </div>
             ))}
-            {!searching && searchResults.length === 0 ? (
+            {!searching && filteredResults.length === 0 ? (
               <div className="px-3 py-8 text-center text-[11.5px] text-dim">没有找到匹配的文件</div>
             ) : null}
           </div>

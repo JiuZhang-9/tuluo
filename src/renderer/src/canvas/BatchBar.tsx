@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Archive, Palette, Trash2, X } from 'lucide-react'
+import { Archive, MoveRight, Palette, Trash2, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
-import { ConfirmDialog } from '../components/Dialog'
+import { ConfirmDialog, MoveDialog } from '../components/Dialog'
 import { errorText, shortenPath } from '../lib/format'
 import { useAppStore } from '../store'
 
@@ -32,11 +32,13 @@ export function BatchBar(): React.JSX.Element | null {
   const selectedPaths = useAppStore((s) => s.selectedPaths)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
   const setNodesColor = useAppStore((s) => s.setNodesColor)
+  const moveNodesTo = useAppStore((s) => s.moveNodesTo)
   const trashNodes = useAppStore((s) => s.trashNodes)
   const clearSelection = useAppStore((s) => s.clearSelection)
   const notify = useAppStore((s) => s.notify)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showColors, setShowColors] = useState(false)
+  const [moveOpen, setMoveOpen] = useState(false)
 
   const nodes = useMemo(() => {
     if (!rootNode || !currentProjectId) return []
@@ -104,6 +106,10 @@ export function BatchBar(): React.JSX.Element | null {
             </div>
           ) : null}
         </div>
+        <button className="btn h-7 gap-1.5 px-2.5 text-[11px]" onClick={() => setMoveOpen(true)}>
+          <MoveRight size={12.5} />
+          移动到…
+        </button>
         <button className="btn h-7 gap-1.5 px-2.5 text-[11px]" onClick={deliver}>
           <Archive size={12.5} />
           打包交付
@@ -119,6 +125,15 @@ export function BatchBar(): React.JSX.Element | null {
           <X size={13} />
         </button>
       </div>
+
+      <MoveDialog
+        open={moveOpen}
+        nodes={nodes}
+        onClose={() => setMoveOpen(false)}
+        onMove={(dest) => {
+          void moveNodesTo(nodes, dest)
+        }}
+      />
 
       <ConfirmDialog
         open={confirmDelete}

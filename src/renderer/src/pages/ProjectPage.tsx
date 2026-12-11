@@ -14,6 +14,7 @@ import { MindCanvas } from '../canvas/MindCanvas'
 import { PreviewPanel } from '../components/PreviewPanel'
 import { SearchBox } from '../components/SearchBox'
 import { errorText, shortenPath } from '../lib/format'
+import { CommandPalette } from '../components/CommandPalette'
 import { ProjectShortcuts } from '../components/ProjectShortcuts'
 import { useAppStore, type ProjectTab } from '../store'
 import { TasksPanel } from './project/TasksPanel'
@@ -156,6 +157,7 @@ export function ProjectPage(): React.JSX.Element {
             ) : null}
             <PreviewPanel width={previewWidth} />
             <ProjectShortcuts />
+            <CommandPalette />
           </>
         ) : null}
         {projectTab === 'tasks' ? <TasksPanel /> : null}

@@ -6,6 +6,8 @@ import {
   FileSearch,
   FolderOpen,
   FolderPlus,
+  Images,
+  Loader2,
   MoveRight,
   Pencil,
   StickyNote,
@@ -52,6 +54,9 @@ export function CanvasContextMenu({
   const [moving, setMoving] = useState(false)
   const [delivering, setDelivering] = useState(false)
   const [deliveryName, setDeliveryName] = useState('')
+  const [albumOpen, setAlbumOpen] = useState(false)
+  const [albumLoading, setAlbumLoading] = useState(false)
+  const [albumImages, setAlbumImages] = useState<FileNode[]>([])
   const [cleanNames, setCleanNames] = useState(true)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -83,6 +88,27 @@ export function CanvasContextMenu({
       .writeText(node.path)
       .then(() => notify('success', '路径已复制'))
       .catch(() => notify('error', '复制失败'))
+  }
+
+  const openAlbum = (): void => {
+    setAlbumOpen(true)
+    setAlbumLoading(true)
+    setAlbumImages([])
+    void (async () => {
+      try {
+        if (!currentProjectId) return
+        let list = childrenByDir[node.path]
+        if (!list) {
+          const result = await window.tuluo.scan(currentProjectId, node.path)
+          list = result.children
+        }
+        setAlbumImages(list.filter((item) => item.kind === 'image'))
+      } catch (error) {
+        notify('error', `读取相册失败：${errorText(error)}`)
+      } finally {
+        setAlbumLoading(false)
+      }
+    })()
   }
 
   const startDelivery = (): void => {
@@ -140,9 +166,14 @@ export function CanvasContextMenu({
         <div className="context-sep" />
 
         {node.isDirectory ? (
-          <button className="context-item" onClick={() => setPrompt('folder')}>
-            <FolderPlus size={13.5} /> 新建文件夹
-          </button>
+          <>
+            <button className="context-item" onClick={openAlbum}>
+              <Images size={13.5} /> 打开相册
+            </button>
+            <button className="context-item" onClick={() => setPrompt('folder')}>
+              <FolderPlus size={13.5} /> 新建文件夹
+            </button>
+          </>
         ) : null}
         <button className="context-item" onClick={() => setPrompt('rename')}>
           <Pencil size={13.5} /> 重命名
@@ -259,9 +290,51 @@ export function CanvasContextMenu({
         }}
       />
 
+      <Modal
+        open={albumOpen}
+        title={`相册 · ${node.name}`}
+        width={780}
+        onClose={() => setAlbumOpen(false)}
+      >
+        {albumLoading ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-[12px] text-muted">
+            <Loader2 size={15} className="animate-spin" />
+            正在读取照片…
+          </div>
+        ) : albumImages.length === 0 ? (
+          <div className="py-12 text-center text-[11.5px] text-dim">这个文件夹里没有图片</div>
+        ) : (
+          <div className="grid max-h-[62vh] grid-cols-3 gap-2 overflow-auto md:grid-cols-4">
+            {albumImages.slice(0, 300).map((image) => (
+              <button
+                key={image.path}
+                className="group relative aspect-square overflow-hidden rounded-lg border border-white/8 bg-black/20"
+                title={image.name}
+                onClick={() => {
+                  previewFile(image)
+                  setAlbumOpen(false)
+                  onClose()
+                }}
+              >
+                <img
+                  src={window.tuluo.fileUrl(image.path)}
+                  alt={image.name}
+                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                  loading="lazy"
+                  draggable={false}
+                />
+                <span className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-1.5 py-1 text-left text-[9px] text-white/80 backdrop-blur">
+                  {image.name}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Modal>
+
       <MoveDialog
         open={moving}
-        node={node}
+        nodes={[node]}
         onClose={() => setMoving(false)}
         onMove={(dest) => {
           void moveNodeTo(node, dest)
