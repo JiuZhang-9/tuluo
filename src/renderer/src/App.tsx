@@ -27,6 +27,8 @@ export default function App(): React.JSX.Element {
   const redo = useAppStore((s) => s.redo)
   const selectedPaths = useAppStore((s) => s.selectedPaths)
   const clearSelection = useAppStore((s) => s.clearSelection)
+  const focusDir = useAppStore((s) => s.focusDir)
+  const focusUp = useAppStore((s) => s.focusUp)
 
   useEffect(() => {
     void bootstrap()
@@ -73,11 +75,15 @@ export default function App(): React.JSX.Element {
         clearSearch()
         return
       }
+      if (focusDir) {
+        focusUp()
+        return
+      }
       if (selectedPaths.length > 0) clearSelection()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [previewNode, searchQuery, selectedPaths, closePreview, clearSearch, clearSelection, undo, redo])
+  }, [previewNode, searchQuery, selectedPaths, closePreview, clearSearch, clearSelection, focusDir, focusUp, undo, redo])
 
   const renderView = (): React.JSX.Element => {
     switch (view) {

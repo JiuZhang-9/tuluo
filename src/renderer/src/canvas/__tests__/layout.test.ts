@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FileNode } from '@shared/types'
-import { buildLayout, DIR_HEIGHT, FILE_HEIGHT, V_GAP } from '../layout'
+import { buildLayout, DIR_HEIGHT, FILE_HEIGHT, H_GAP, NODE_WIDTH, ROOT_WIDTH, V_GAP } from '../layout'
 
 function file(name: string, parentPath: string, isDirectory = false): FileNode {
   const path = parentPath ? `${parentPath}/${name}` : `/${name}`
@@ -101,5 +101,29 @@ describe('buildLayout', () => {
 
     expect(Math.abs(rootNode.y + rootNode.height / 2 - (folderNode.y + folderNode.height / 2))).toBeLessThan(0.01)
     expect(folderNode.y).toBeGreaterThanOrEqual(rootNode.y)
+  })
+
+  it('renders a focused folder as a compact node', () => {
+    const root = file('root', '', true)
+    const folder = file('folder', root.path, true)
+    const child = file('child.txt', folder.path)
+
+    const layout = buildLayout(
+      folder,
+      { [folder.path]: [child] },
+      { [folder.path]: true },
+      {},
+      true
+    )
+
+    const rootNode = layout.byPath.get(folder.path)
+    const childNode = layout.byPath.get(child.path)
+    expect(rootNode).toBeDefined()
+    expect(childNode).toBeDefined()
+    if (!rootNode || !childNode) return
+
+    expect(rootNode.height).toBe(DIR_HEIGHT)
+    expect(rootNode.width).toBe(NODE_WIDTH)
+    expect(childNode.x).toBe(ROOT_WIDTH + H_GAP)
   })
 })

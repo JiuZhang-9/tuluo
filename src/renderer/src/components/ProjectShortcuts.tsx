@@ -28,7 +28,6 @@ export function ProjectShortcuts(): React.JSX.Element {
   const selectedPaths = useAppStore((s) => s.selectedPaths)
   const projectData = useAppStore((s) => s.projectData)
   const selectAllVisible = useAppStore((s) => s.selectAllVisible)
-  const clearSelection = useAppStore((s) => s.clearSelection)
   const previewFile = useAppStore((s) => s.previewFile)
   const trashNodes = useAppStore((s) => s.trashNodes)
   const renameNodeTo = useAppStore((s) => s.renameNodeTo)
@@ -84,9 +83,6 @@ export function ProjectShortcuts(): React.JSX.Element {
         setNoteTarget(selectedNodes[0])
         return
       }
-      if (event.key === 'Escape') {
-        clearSelection()
-      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -94,7 +90,6 @@ export function ProjectShortcuts(): React.JSX.Element {
     projectTab,
     selectedNodes,
     selectAllVisible,
-    clearSelection,
     previewFile
   ])
 

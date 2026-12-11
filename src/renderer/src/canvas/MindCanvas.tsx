@@ -34,6 +34,28 @@ import {
 
 const nodeTypes = { tuluoRoot: RootNode, tuluoNode: EntryNode, versionGroup: VersionGroupNode }
 
+const BRANCH_COLORS = [
+  '#f0b86e',
+  '#6ea8fe',
+  '#3ddc97',
+  '#c084fc',
+  '#f87171',
+  '#2dd4bf',
+  '#facc15',
+  '#fb923c'
+]
+
+function branchColorForIndex(index: number): string {
+  return BRANCH_COLORS[index % BRANCH_COLORS.length]
+}
+
+function compactDateTime(timestamp: number): string {
+  if (!timestamp) return ''
+  const date = new Date(timestamp)
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 function isUnderPath(child: string, parent: string): boolean {
   if (child === parent) return true
   const separator = parent.includes('\\') ? '\\' : '/'
@@ -73,9 +95,12 @@ function CanvasInner(): React.JSX.Element {
   const selectedPath = useAppStore((s) => s.selectedPath)
   const selectedPaths = useAppStore((s) => s.selectedPaths)
   const focusPath = useAppStore((s) => s.focusPath)
+  const focusDir = useAppStore((s) => s.focusDir)
+  const setFocusDir = useAppStore((s) => s.setFocusDir)
+  const focusUp = useAppStore((s) => s.focusUp)
   const projectData = useAppStore((s) => s.projectData)
   const selectNode = useAppStore((s) => s.selectNode)
-  const toggleDir = useAppStore((s) => s.toggleDir)
+  const expandDirectory = useAppStore((s) => s.expandDirectory)
   const moveNodeTo = useAppStore((s) => s.moveNodeTo)
   const moveNodesTo = useAppStore((s) => s.moveNodesTo)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
@@ -115,9 +140,23 @@ function CanvasInner(): React.JSX.Element {
     return result
   }, [childrenByDir])
 
-  const layout = useMemo(
+  const fullLayout = useMemo(
     () => (rootNode ? buildLayout(rootNode, childrenByDir, expandedDirs, loadingDirs) : null),
     [rootNode, childrenByDir, expandedDirs, loadingDirs]
+  )
+
+  const focusRoot = useMemo(() => {
+    if (!rootNode) return null
+    if (!focusDir) return rootNode
+    return fullLayout?.byPath.get(focusDir)?.node ?? null
+  }, [rootNode, focusDir, fullLayout])
+
+  const layout = useMemo(
+    () =>
+      focusRoot
+        ? buildLayout(focusRoot, childrenByDir, expandedDirs, loadingDirs, Boolean(focusDir))
+        : null,
+    [focusRoot, focusDir, childrenByDir, expandedDirs, loadingDirs]
   )
 
   const overview = useMemo(() => {
@@ -128,6 +167,25 @@ function CanvasInner(): React.JSX.Element {
       files: children.filter((child) => !child.isDirectory).length
     }
   }, [rootNode, childrenByDir])
+
+  useEffect(() => {
+    if (focusDir && rootNode && fullLayout && !fullLayout.byPath.has(focusDir)) {
+      setFocusDir(null)
+    }
+  }, [focusDir, rootNode, fullLayout, setFocusDir])
+
+  const breadcrumbs = useMemo(() => {
+    if (!focusDir || !rootNode) return []
+    const separator = rootNode.path.includes('\\') ? '\\' : '/'
+    const relative = focusDir.slice(rootNode.path.length).split(/[\\/]/).filter(Boolean)
+    const result: Array<{ name: string; path: string }> = []
+    let current = rootNode.path
+    for (const part of relative) {
+      current = `${current}${separator}${part}`
+      result.push({ name: part, path: current })
+    }
+    return result
+  }, [focusDir, rootNode])
 
   const selectedChain = useMemo(() => {
     const chain = new Set<string>()
@@ -141,10 +199,33 @@ function CanvasInner(): React.JSX.Element {
     return chain
   }, [layout, selectedPath])
 
+  const branchColorMap = useMemo(() => {
+    const map = new Map<string, string>()
+    if (!layout || !rootNode || !focusRoot) return map
+    const basePath = focusRoot.path
+    const separator = basePath.includes('\\') ? '\\' : '/'
+    const topChildren = childrenByDir[basePath] ?? []
+    const indexByPath = new Map<string, number>()
+    topChildren.forEach((child, index) => indexByPath.set(child.path, index))
+    for (const item of layout.nodes) {
+      if (item.node.path === basePath) {
+        map.set(item.node.path, '#3ddc97')
+        continue
+      }
+      const first = item.node.path.slice(basePath.length + 1).split(/[\\/]/)[0]
+      const firstPath = `${basePath}${separator}${first}`
+      map.set(item.node.path, branchColorForIndex(indexByPath.get(firstPath) ?? 0))
+    }
+    return map
+  }, [layout, rootNode, focusRoot, childrenByDir])
+
   const flowNodes = useMemo<TuluoFlowNode[]>(() => {
     if (!layout || !rootNode) return []
+    const basePath = focusRoot?.path ?? rootNode.path
     return layout.nodes.map((item) => {
       const version = versionMap.get(item.node.path)
+      const isProjectRoot = item.node.path === rootNode.path && !focusDir
+      const branchColor = branchColorMap.get(item.node.path) ?? '#6ea8fe'
       const data: TuluoNodeData = {
         node: item.node,
         expanded: item.expanded,
@@ -160,24 +241,27 @@ function CanvasInner(): React.JSX.Element {
           !item.node.isDirectory &&
           (deliveredMtimes.get(item.node.path) ?? 0) > 0 &&
           item.node.mtimeMs > (deliveredMtimes.get(item.node.path) ?? 0) + 500,
-        overview: item.node.path === rootNode.path ? overview : undefined
+        overview: isProjectRoot ? overview : undefined,
+        branchColor,
+        dateLabel: compactDateTime(item.node.mtimeMs),
+        isFocusRoot: Boolean(focusDir) && item.node.path === basePath
       }
       return {
         id: item.node.path,
-        type: item.node.path === rootNode.path ? 'tuluoRoot' : 'tuluoNode',
+        type: isProjectRoot ? 'tuluoRoot' : 'tuluoNode',
         position: { x: item.x, y: item.y },
         data,
         width: item.width,
         height: item.height,
         style: { width: item.width, height: item.height },
-        draggable: item.node.path !== rootNode.path,
+        draggable: item.node.path !== basePath,
         selectable: false,
         connectable: false,
         deletable: false,
         zIndex: 1
       }
     })
-  }, [layout, rootNode, selectedPath, selectedPaths, overview, nodeMeta, versionMap, albumDirs, deliveredMtimes, dragEpoch])
+  }, [layout, rootNode, focusRoot, focusDir, selectedPath, selectedPaths, overview, nodeMeta, versionMap, albumDirs, deliveredMtimes, dragEpoch, branchColorMap])
 
   const groupNodes = useMemo<TuluoGroupFlowNode[]>(() => {
     if (!layout) return []
@@ -222,9 +306,10 @@ function CanvasInner(): React.JSX.Element {
   )
 
   const flowEdges = useMemo<Edge[]>(() => {
-    if (!layout) return []
+    if (!layout || !rootNode) return []
     return layout.edges.map((edge) => {
       const active = selectedChain.has(edge.source) && selectedChain.has(edge.target)
+      const color = branchColorMap.get(edge.target) ?? '#6ea8fe'
       return {
         id: edge.id,
         source: edge.source,
@@ -233,12 +318,12 @@ function CanvasInner(): React.JSX.Element {
         targetHandle: 'l',
         type: 'default',
         style: {
-          stroke: active ? 'rgba(61,220,151,0.62)' : 'rgba(110,168,254,0.22)',
+          stroke: active ? `${color}cc` : `${color}52`,
           strokeWidth: active ? 2 : 1.3
         }
       }
     })
-  }, [layout, selectedChain])
+  }, [layout, rootNode, selectedChain, branchColorMap])
 
   const onInit = useCallback((instance: ReactFlowInstance<TuluoFlowNode>) => {
     requestAnimationFrame(() => {
@@ -258,14 +343,17 @@ function CanvasInner(): React.JSX.Element {
     (_event, node) => {
       const target = node.data.node
       if (target.isDirectory) {
-        void toggleDir(target)
+        void (async () => {
+          await expandDirectory(target.path)
+          setFocusDir(target.path)
+        })()
         return
       }
       void window.tuluo.openFile(target.path).catch((error: unknown) => {
         notify('error', error instanceof Error ? error.message : '打开文件失败')
       })
     },
-    [toggleDir, notify]
+    [expandDirectory, setFocusDir, notify]
   )
 
   const onNodeContextMenu: NodeMouseHandler<TuluoFlowNode> = useCallback((event, node) => {
@@ -356,13 +444,14 @@ function CanvasInner(): React.JSX.Element {
 
   useEffect(() => {
     if (!layout || !currentProjectId) return
-    if (fitDoneFor.current === currentProjectId) return
+    const fitKey = `${currentProjectId}:${focusDir ?? 'root'}`
+    if (fitDoneFor.current === fitKey) return
     const timer = setTimeout(() => {
-      fitDoneFor.current = currentProjectId
+      fitDoneFor.current = fitKey
       void fitView({ padding: 0.22, duration: 0 })
     }, 500)
     return () => clearTimeout(timer)
-  }, [layout, currentProjectId, fitView])
+  }, [layout, currentProjectId, focusDir, fitView])
 
   const focusHandled = useRef<string | null>(null)
   useEffect(() => {
@@ -371,6 +460,10 @@ function CanvasInner(): React.JSX.Element {
       return
     }
     if (focusHandled.current === focusPath) return
+    if (focusDir && !isUnderPath(focusPath, focusDir)) {
+      setFocusDir(null)
+      return
+    }
     const item = layout?.byPath.get(focusPath)
     if (!item) return
     focusHandled.current = focusPath
@@ -382,7 +475,7 @@ function CanvasInner(): React.JSX.Element {
       clearFocus()
     }, 80)
     return () => clearTimeout(timer)
-  }, [focusPath, layout, setCenter, clearFocus])
+  }, [focusPath, focusDir, setFocusDir, layout, setCenter, clearFocus])
 
   if (!rootNode || !layout) {
     return <div className="grid h-full place-items-center text-[12px] text-dim">正在读取项目…</div>
@@ -432,6 +525,28 @@ function CanvasInner(): React.JSX.Element {
           <CanvasControls />
         </ReactFlow>
       </DragTargetContext.Provider>
+      {focusDir && breadcrumbs.length > 0 ? (
+        <div className="canvas-breadcrumb">
+          <button className="crumb" onClick={() => setFocusDir(null)}>
+            项目
+          </button>
+          {breadcrumbs.map((crumb, index) => (
+            <span key={crumb.path} className="crumb-group">
+              <span className="crumb-sep">›</span>
+              <button
+                className={`crumb ${index === breadcrumbs.length - 1 ? 'active' : ''}`}
+                title={crumb.path}
+                onClick={() => setFocusDir(crumb.path)}
+              >
+                {crumb.name}
+              </button>
+            </span>
+          ))}
+          <button className="crumb-esc" title="返回上一层" onClick={focusUp}>
+            Esc
+          </button>
+        </div>
+      ) : null}
       <BatchBar />
       {menu ? (
         <CanvasContextMenu
@@ -442,7 +557,7 @@ function CanvasInner(): React.JSX.Element {
         />
       ) : null}
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 text-[10.5px] text-dim">
-        滚轮缩放 · 拖动节点到文件夹可移动 · 单击预览 · 双击文件夹展开
+        滚轮缩放 · 拖动节点到文件夹可移动 · 双击文件夹进入 · Esc 返回上一级
       </div>
       {overview.folders + overview.files === 0 ? (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">

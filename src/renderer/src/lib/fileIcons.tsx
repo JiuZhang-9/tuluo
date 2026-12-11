@@ -44,13 +44,15 @@ export function kindMeta(kind: NodeKind): KindMeta {
 export function KindIcon({
   kind,
   size = 15,
-  className
+  className,
+  color
 }: {
   kind: NodeKind
   size?: number
   className?: string
+  color?: string
 }): JSX.Element {
   const meta = kindMeta(kind)
   const Icon = meta.Icon
-  return <Icon size={size} strokeWidth={1.8} className={className} style={{ color: meta.color }} />
+  return <Icon size={size} strokeWidth={1.8} className={className} style={{ color: color ?? meta.color }} />
 }

@@ -1,11 +1,11 @@
 import type { FileNode } from '@shared/types'
 
-export const NODE_WIDTH = 232
-export const ROOT_WIDTH = 264
+export const NODE_WIDTH = 300
+export const ROOT_WIDTH = 240
 export const FILE_HEIGHT = 34
-export const DIR_HEIGHT = 38
-export const ROOT_HEIGHT = 116
-export const H_GAP = 56
+export const DIR_HEIGHT = 40
+export const ROOT_HEIGHT = 68
+export const H_GAP = 64
 export const V_GAP = 10
 
 export interface LayoutNode {
@@ -33,20 +33,22 @@ export interface TreeLayout {
   byPath: Map<string, LayoutNode>
 }
 
-function heightOf(node: FileNode, rootPath: string): number {
-  if (node.path === rootPath) return ROOT_HEIGHT
+function heightOf(node: FileNode, rootPath: string, compactRoot: boolean): number {
+  if (node.path === rootPath) return compactRoot ? DIR_HEIGHT : ROOT_HEIGHT
   return node.isDirectory ? DIR_HEIGHT : FILE_HEIGHT
 }
 
-function widthOf(node: FileNode, rootPath: string): number {
-  return node.path === rootPath ? ROOT_WIDTH : NODE_WIDTH
+function widthOf(node: FileNode, rootPath: string, compactRoot: boolean): number {
+  if (node.path === rootPath) return compactRoot ? NODE_WIDTH : ROOT_WIDTH
+  return NODE_WIDTH
 }
 
 export function buildLayout(
   root: FileNode,
   childrenByDir: Record<string, FileNode[]>,
   expandedDirs: Record<string, true>,
-  loadingDirs: Record<string, true>
+  loadingDirs: Record<string, true>,
+  compactRoot = false
 ): TreeLayout {
   const nodes: LayoutNode[] = []
   const edges: LayoutEdge[] = []
@@ -67,7 +69,7 @@ export function buildLayout(
   const measure = (node: FileNode): number => {
     const cached = heights.get(node.path)
     if (cached !== undefined) return cached
-    const own = heightOf(node, root.path)
+    const own = heightOf(node, root.path, compactRoot)
     const children = childrenOf(node)
     const total = Math.max(own, childrenHeight(children))
     heights.set(node.path, total)
@@ -76,7 +78,7 @@ export function buildLayout(
 
   const place = (node: FileNode, depth: number, top: number): number => {
     const block = measure(node)
-    const ownHeight = heightOf(node, root.path)
+    const ownHeight = heightOf(node, root.path, compactRoot)
     const children = childrenOf(node)
     let centerY: number
 
@@ -102,7 +104,7 @@ export function buildLayout(
           ? 0
           : ROOT_WIDTH + H_GAP + (depth - 1) * (NODE_WIDTH + H_GAP),
       y: centerY - ownHeight / 2,
-      width: widthOf(node, root.path),
+      width: widthOf(node, root.path, compactRoot),
       height: ownHeight,
       depth,
       expanded: node.isDirectory && (node.path === root.path || Boolean(expandedDirs[node.path])),

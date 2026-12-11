@@ -56,6 +56,7 @@ interface AppState {
   selectedPaths: string[]
   previewNode: FileNode | null
   focusPath: string | null
+  focusDir: string | null
   searchQuery: string
   searchResults: FileNode[]
   searchTruncated: boolean
@@ -83,6 +84,8 @@ interface AppState {
   clearSelection: () => void
   previewFile: (node: FileNode) => void
   closePreview: () => void
+  setFocusDir: (path: string | null) => void
+  focusUp: () => void
   clearFocus: () => void
   runSearch: (query: string) => Promise<void>
   clearSearch: () => void
@@ -233,6 +236,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectedPaths: [],
   previewNode: null,
   focusPath: null,
+  focusDir: null,
   searchQuery: '',
   searchResults: [],
   searchTruncated: false,
@@ -342,6 +346,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: [],
       previewNode: null,
       focusPath: null,
+      focusDir: null,
       searchQuery: '',
       searchResults: [],
       searchTruncated: false,
@@ -421,6 +426,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: [],
       previewNode: null,
       focusPath: null,
+      focusDir: null,
       searchQuery: '',
       searchResults: [],
       searching: false,
@@ -547,6 +553,26 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   closePreview: () => set({ previewNode: null }),
+
+  setFocusDir: (path) =>
+    set({
+      focusDir: path,
+      selectedPath: null,
+      selectedPaths: [],
+      previewNode: null
+    }),
+
+  focusUp: () => {
+    const { focusDir, rootNode } = get()
+    if (!focusDir || !rootNode) return
+    const parent = dirName(focusDir)
+    set({
+      focusDir: parent === rootNode.path ? null : parent,
+      selectedPath: null,
+      selectedPaths: [],
+      previewNode: null
+    })
+  },
 
   clearFocus: () => set({ focusPath: null }),
 
