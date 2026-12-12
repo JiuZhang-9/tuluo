@@ -747,28 +747,44 @@ function CanvasInner(): React.JSX.Element {
         return { width, height }
       }
 
+      const clearPreview = (): void => {
+        if (marqueeRef.current) marqueeRef.current.style.display = 'none'
+        document.querySelectorAll<HTMLElement>('.marquee-preview').forEach((element) => {
+          element.classList.remove('marquee-preview')
+        })
+      }
+
       const onMove = (moveEvent: MouseEvent): void => {
         update(moveEvent.clientX, moveEvent.clientY)
       }
       const onUp = (upEvent: MouseEvent): void => {
         window.removeEventListener('mousemove', onMove)
         window.removeEventListener('mouseup', onUp)
+        window.removeEventListener('keydown', onKey, true)
         document.body.style.userSelect = previousUserSelect
         const size = update(upEvent.clientX, upEvent.clientY)
         const left = Math.min(startX, upEvent.clientX)
         const top = Math.min(startY, upEvent.clientY)
-        if (marqueeRef.current) marqueeRef.current.style.display = 'none'
-        document.querySelectorAll<HTMLElement>('.marquee-preview').forEach((element) => {
-          element.classList.remove('marquee-preview')
-        })
+        clearPreview()
         if (size.width < 4 && size.height < 4) {
           if (!additive) clearSelection()
           return
         }
         selectInRect(left, top, size.width, size.height)
       }
+      const onKey = (keyEvent: KeyboardEvent): void => {
+        if (keyEvent.key !== 'Escape') return
+        keyEvent.preventDefault()
+        keyEvent.stopPropagation()
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+        window.removeEventListener('keydown', onKey, true)
+        document.body.style.userSelect = previousUserSelect
+        clearPreview()
+      }
       window.addEventListener('mousemove', onMove)
       window.addEventListener('mouseup', onUp)
+      window.addEventListener('keydown', onKey, true)
     },
     [referenceEntries, selectedPaths, setSelection, clearSelection]
   )

@@ -69,9 +69,12 @@ export function BatchBar(): React.JSX.Element | null {
       <div className="batch-bar">
         <span className="flex items-center gap-1.5 pr-1 text-[11px] text-text">
           <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent/15 px-1 text-[10px] font-semibold text-accent">
-            {nodes.length}
+            {selectedPaths.length}
           </span>
           项已选择
+          {nodes.length !== selectedPaths.length ? (
+            <span className="text-[9.5px] text-dim">· 批量作用于 {nodes.length} 个顶层项</span>
+          ) : null}
         </span>
         <div className="h-4 w-px bg-white/10" />
         <div className="relative">
