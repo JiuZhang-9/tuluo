@@ -15,7 +15,7 @@ import {
   type ReactFlowInstance
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Maximize2, Minus, Plus, StickyNote } from 'lucide-react'
+import { CircleHelp, Maximize2, Minus, Plus, StickyNote } from 'lucide-react'
 import { useAppStore } from '../store'
 import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
@@ -34,7 +34,7 @@ import {
   type TuluoFlowNode,
   type TuluoNodeData
 } from './nodes'
-import { PromptDialog } from '../components/Dialog'
+import { Modal, PromptDialog } from '../components/Dialog'
 
 const nodeTypes = {
   tuluoRoot: RootNode,
@@ -104,7 +104,7 @@ function isUnderPath(child: string, parent: string): boolean {
   return child.startsWith(`${parent}${separator}`)
 }
 
-function CanvasControls(): React.JSX.Element {
+function CanvasControls({ onHelp }: { onHelp: () => void }): React.JSX.Element {
   const { zoomIn, zoomOut, fitView } = useReactFlow()
   const [zoom, setZoom] = useState(1)
 
@@ -122,6 +122,9 @@ function CanvasControls(): React.JSX.Element {
         <Plus size={14} />
       </button>
       <div className="mx-0.5 h-4 w-px bg-white/10" />
+      <button className="icon-btn" title="快捷键" onClick={onHelp}>
+        <CircleHelp size={13.5} />
+      </button>
       <button className="icon-btn" title="适应画布" onClick={() => void fitView({ padding: 0.2, duration: 250 })}>
         <Maximize2 size={13.5} />
       </button>
@@ -157,7 +160,7 @@ function CanvasInner(): React.JSX.Element {
   const clearFocus = useAppStore((s) => s.clearFocus)
   const clearSelection = useAppStore((s) => s.clearSelection)
   const notify = useAppStore((s) => s.notify)
-  const { setCenter, fitView, screenToFlowPosition } = useReactFlow()
+  const { setCenter, fitView, screenToFlowPosition, getViewport, setViewport } = useReactFlow()
   const [menu, setMenu] = useState<{ node: FileNode; x: number; y: number } | null>(null)
   const [referenceMenu, setReferenceMenu] = useState<{
     reference: ReferenceLink
@@ -168,6 +171,7 @@ function CanvasInner(): React.JSX.Element {
   const [canvasMenu, setCanvasMenu] = useState<{ x: number; y: number } | null>(null)
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [dragSourceNode, setDragSourceNode] = useState<FileNode | null>(null)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [stackView, setStackView] = useState<VersionStackView | null>(null)
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [referenceStatus, setReferenceStatus] = useState<
@@ -181,7 +185,6 @@ function CanvasInner(): React.JSX.Element {
   const marqueeRef = useRef<HTMLDivElement>(null)
   const marqueeBase = useRef<string[]>([])
   const spaceHeld = useRef(false)
-  const fitDoneFor = useRef<string | null>(null)
 
   useEffect(() => {
     setFilterSlot(document.getElementById('canvas-filter-slot'))
@@ -895,12 +898,9 @@ function CanvasInner(): React.JSX.Element {
 
   useEffect(() => {
     if (!layout || !currentProjectId) return
-    const fitKey = `${currentProjectId}:${focusDir ?? 'root'}`
-    if (fitDoneFor.current === fitKey) return
     const timer = setTimeout(() => {
-      fitDoneFor.current = fitKey
       void fitView({ padding: 0.22, duration: 0 })
-    }, 500)
+    }, 350)
     return () => clearTimeout(timer)
   }, [layout, currentProjectId, focusDir, fitView])
 
@@ -940,6 +940,78 @@ function CanvasInner(): React.JSX.Element {
     return () => clearTimeout(timer)
   }, [focusPath, focusDir, setFocusDir, layout, setCenter, clearFocus, versionStacks.stackByMember])
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null
+      const typing =
+        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable
+      if (typing || helpOpen) return
+      if (event.key === '?') {
+        event.preventDefault()
+        setHelpOpen(true)
+        return
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+
+      if (event.key === 'Enter' && selectedPath) {
+        event.preventDefault()
+        const stackId = versionStacks.stackByMember.get(selectedPath)
+        const reference = referenceEntries.get(selectedPath)
+        const stack = stackId ? versionStacks.stackById.get(stackId) : undefined
+        if (stack) {
+          void window.tuluo.openFile(stack.representative.path).catch((error: unknown) => {
+            notify('error', error instanceof Error ? error.message : '打开文件失败')
+          })
+          return
+        }
+        if (reference) {
+          void window.tuluo.openFile(reference.reference.targetPath).catch((error: unknown) => {
+            notify('error', error instanceof Error ? error.message : '打开文件失败')
+          })
+          return
+        }
+        const node = layout?.byPath.get(selectedPath)?.node
+        if (!node) return
+        if (node.isDirectory) {
+          void (async () => {
+            await expandDirectory(node.path)
+            setFocusDir(node.path)
+          })()
+        } else {
+          void window.tuluo.openFile(node.path).catch((error: unknown) => {
+            notify('error', error instanceof Error ? error.message : '打开文件失败')
+          })
+        }
+        return
+      }
+
+      const step = event.shiftKey ? 260 : 90
+      let dx = 0
+      let dy = 0
+      if (event.key === 'ArrowLeft') dx = step
+      else if (event.key === 'ArrowRight') dx = -step
+      else if (event.key === 'ArrowUp') dy = step
+      else if (event.key === 'ArrowDown') dy = -step
+      else return
+      event.preventDefault()
+      const viewport = getViewport()
+      void setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy }, { duration: 0 })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    helpOpen,
+    selectedPath,
+    versionStacks,
+    referenceEntries,
+    layout,
+    expandDirectory,
+    setFocusDir,
+    getViewport,
+    setViewport,
+    notify
+  ])
+
   const addNoteAtCenter = useCallback(() => {
     const position = screenToFlowPosition({
       x: window.innerWidth * 0.52,
@@ -954,6 +1026,10 @@ function CanvasInner(): React.JSX.Element {
     if (note) setNoteEditing(note)
   }, [addNote, screenToFlowPosition])
 
+  const dragCount =
+    dragSourceNode && selectedPaths.includes(dragSourceNode.path)
+      ? Math.max(1, selectedPaths.length)
+      : 1
   const dragTargetName = dragTargetPath
     ? (layout?.byPath.get(dragTargetPath)?.node.name ??
       dragTargetPath.split(/[\/]/).filter(Boolean).pop() ??
@@ -1007,7 +1083,7 @@ function CanvasInner(): React.JSX.Element {
               style={{ right: 14, bottom: 56, width: 150, height: 96 }}
             />
           ) : null}
-          <CanvasControls />
+          <CanvasControls onHelp={() => setHelpOpen(true)} />
         </ReactFlow>
       </DragTargetContext.Provider>
       {focusDir && breadcrumbs.length > 0 ? (
@@ -1060,6 +1136,45 @@ function CanvasInner(): React.JSX.Element {
         />
       ) : null}
       <VersionStackDialog stack={stackView} onClose={() => setStackView(null)} />
+      <Modal
+        open={helpOpen}
+        title="画布快捷键"
+        width={560}
+        onClose={() => setHelpOpen(false)}
+      >
+        <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
+          {[
+            ['单击节点', '预览文件 / 选中文件夹'],
+            ['双击文件', '用系统应用打开'],
+            ['双击文件夹', '进入这一层'],
+            ['Enter', '打开选中文件 / 进入选中文件夹'],
+            ['空格', '预览选中的文件'],
+            ['左键拖空白', '框选（拖动时实时高亮）'],
+            ['Ctrl / Cmd + 单击', '增加或取消选择'],
+            ['Shift + 单击', '从当前节点连选到点击处'],
+            ['Ctrl + A', '全选可见节点'],
+            ['Esc', '取消框选 / 清空选择 / 返回上一级'],
+            ['中键拖动', '平移画布'],
+            ['空格 + 左键拖动', '平移画布'],
+            ['滚轮', '缩放画布'],
+            ['方向键', '平移画布（Shift 加速）'],
+            ['拖动节点到文件夹', '引用，原文件不动'],
+            ['Alt + 松手', '真正移动所选节点'],
+            ['右键节点 / 空白', '节点菜单 / 画布菜单'],
+            ['Ctrl + Z / Ctrl + Y', '撤销 / 重做'],
+            ['Ctrl + K', '命令面板'],
+            ['Ctrl + Space', '全局搜索']
+          ].map(([keys, action]) => (
+            <div
+              key={keys}
+              className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2"
+            >
+              <span className="text-[10.5px] text-text">{keys}</span>
+              <span className="text-right text-[10px] text-dim">{action}</span>
+            </div>
+          ))}
+        </div>
+      </Modal>
       {canvasMenu ? (
         <div
           ref={canvasMenuRef}
@@ -1111,8 +1226,8 @@ function CanvasInner(): React.JSX.Element {
       {dragTargetPath ? (
         <div className="canvas-drag-hint">
           {dragSourceNode?.isDirectory
-            ? `Alt 松手移动到「${dragTargetName}」`
-            : `松手引用到「${dragTargetName}」· 原文件不移动 · Alt 移动`}
+            ? `Alt 松手移动${dragCount > 1 ? ` ${dragCount} 项` : '文件夹'}到「${dragTargetName}」`
+            : `松手引用${dragCount > 1 ? ` ${dragCount} 项` : ''}到「${dragTargetName}」· 原文件不移动 · Alt 移动`}
         </div>
       ) : null}
       <PromptDialog
@@ -1190,7 +1305,7 @@ function CanvasInner(): React.JSX.Element {
         }}
       />
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 text-[10.5px] text-dim">
-        左键框选 · Ctrl/Shift 多选 · 中键或空格拖动平移 · 拖动节点到文件夹可引用
+        左键框选 · Ctrl/Shift 多选 · 中键或空格拖动平移 · ? 查看全部快捷键
       </div>
       {overview.folders + overview.files === 0 ? (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
