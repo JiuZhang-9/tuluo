@@ -1,10 +1,29 @@
-import { createContext, useContext } from 'react'
+import {
+  createContext,
+  memo,
+  useContext,
+  type MouseEvent as ReactMouseEvent
+} from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import { ChevronRight, Images, Layers, Link2, Loader2, Network, StickyNote, X } from 'lucide-react'
+import {
+  ChevronRight,
+  Eye,
+  FolderPlus,
+  Images,
+  Layers,
+  Link2,
+  Loader2,
+  MoreHorizontal,
+  Network,
+  StickyNote,
+  X
+} from 'lucide-react'
 import type { CanvasNote, FileNode, NodeMeta, ReferenceLink } from '@shared/types'
 import type { VersionStackView } from '../lib/versionStacks'
 import { KindIcon } from '../lib/fileIcons'
 import { useAppStore } from '../store'
+
+export type NodeQuickAction = 'menu' | 'preview' | 'new-folder'
 
 export interface TuluoNodeData extends Record<string, unknown> {
   node: FileNode
@@ -27,6 +46,13 @@ export interface TuluoNodeData extends Record<string, unknown> {
   reference?: ReferenceLink
   missingReference?: boolean
   note?: CanvasNote
+  summary?: string
+  searchMatch?: boolean
+  quickAction?: (
+    action: NodeQuickAction,
+    node: FileNode,
+    event: ReactMouseEvent
+  ) => void
 }
 
 export interface TuluoGroupData extends Record<string, unknown> {
@@ -34,7 +60,10 @@ export interface TuluoGroupData extends Record<string, unknown> {
   count: number
 }
 
-export type TuluoFlowNode = Node<TuluoNodeData, 'tuluoRoot' | 'tuluoNode' | 'versionStack' | 'canvasNote'>
+export type TuluoFlowNode = Node<
+  TuluoNodeData,
+  'tuluoRoot' | 'tuluoNode' | 'versionStack' | 'canvasNote'
+>
 
 export type TuluoGroupFlowNode = Node<TuluoGroupData, 'versionGroup'>
 
@@ -50,7 +79,7 @@ export function VersionGroupNode({ data }: NodeProps<TuluoGroupFlowNode>): React
   )
 }
 
-export function VersionStackNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
+function VersionStackNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const { stack, selected, branchColor } = data
   const dragTarget = useContext(DragTargetContext)
   const accent = branchColor ?? '#6ea8fe'
@@ -59,7 +88,7 @@ export function VersionStackNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.
 
   return (
     <div
-      className={`node-card version-stack ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''}`}
+      className={`node-card version-stack ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''} ${data.searchMatch ? 'search-match' : ''}`}
       title={`${stack.label} · ${stack.count} 个版本\n${stack.members.map((member) => member.node.name).join('\n')}`}
       style={{ borderColor: `${accent}33` }}
     >
@@ -73,7 +102,16 @@ export function VersionStackNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.
   )
 }
 
-export function RootNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
+export const VersionStackNode = memo(
+  VersionStackNodeInner,
+  (previous, next) =>
+    previous.data.stack === next.data.stack &&
+    previous.data.selected === next.data.selected &&
+    previous.data.branchColor === next.data.branchColor &&
+    previous.data.searchMatch === next.data.searchMatch
+)
+
+function RootNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const { node, selected, overview } = data
   const dragTarget = useContext(DragTargetContext)
   const dropActive = dragTarget === node.path
@@ -104,7 +142,16 @@ export function RootNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element 
   )
 }
 
-export function CanvasNoteNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
+export const RootNode = memo(
+  RootNodeInner,
+  (previous, next) =>
+    previous.data.node === next.data.node &&
+    previous.data.selected === next.data.selected &&
+    previous.data.overview?.folders === next.data.overview?.folders &&
+    previous.data.overview?.files === next.data.overview?.files
+)
+
+function CanvasNoteNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const note = data.note
   const removeNote = useAppStore((s) => s.removeNote)
   if (!note) return <div />
@@ -134,7 +181,12 @@ export function CanvasNoteNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.El
   )
 }
 
-export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
+export const CanvasNoteNode = memo(
+  CanvasNoteNodeInner,
+  (previous, next) => previous.data.note === next.data.note
+)
+
+function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const {
     node,
     selected,
@@ -152,7 +204,10 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
     isFocusRoot,
     showTypeTab,
     reference,
-    missingReference
+    missingReference,
+    summary,
+    searchMatch,
+    quickAction
   } = data
   const toggleDir = useAppStore((s) => s.toggleDir)
   const dragTarget = useContext(DragTargetContext)
@@ -162,103 +217,175 @@ export function EntryNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
   const accent = meta?.color ?? (isFocusRoot ? '#3ddc97' : branchColor)
   const count = childCount ?? null
 
+  const runQuick = (action: NodeQuickAction, event: ReactMouseEvent): void => {
+    event.stopPropagation()
+    event.preventDefault()
+    quickAction?.(action, node, event)
+  }
+
   return (
     <div className="node-shell">
       {showTypeTab ? (
         <span className="node-type-tab">{isFolder ? '文件夹' : '文件'}</span>
       ) : null}
       <div
-        className={`node-card ${isFolder ? 'folder' : ''} ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''} ${isFocusRoot ? 'focus-root' : ''}`}
+        className={`node-card ${isFolder ? 'folder' : ''} ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''} ${isFocusRoot ? 'focus-root' : ''} ${searchMatch ? 'search-match' : ''}`}
         title={meta?.note ? `${node.name}\n备注：${meta.note}` : node.path}
         style={
-          accent
-            ? { borderColor: `${accent}${meta?.color ? '66' : '2e'}` }
-            : undefined
+          accent ? { borderColor: `${accent}${meta?.color ? '66' : '2e'}` } : undefined
         }
       >
-      {accent ? (
-        <span
-          className="node-accent"
-          style={{ background: accent }}
-        />
-      ) : null}
+        {accent ? <span className="node-accent" style={{ background: accent }} /> : null}
 
-      {isFolder ? (
-        <button
-          className={`node-chevron ${expanded ? 'open' : ''}`}
-          aria-label={expanded ? '收起文件夹' : '展开文件夹'}
-          onClick={(event) => {
-            event.stopPropagation()
-            void toggleDir(node)
-          }}
-        >
-          {loading ? (
-            <Loader2 size={12} className="animate-spin" />
+        {isFolder ? (
+          <button
+            className={`node-chevron ${expanded ? 'open' : ''}`}
+            aria-label={expanded ? '收起文件夹' : '展开文件夹'}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation()
+              void toggleDir(node)
+            }}
+          >
+            {loading ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : (
+              <ChevronRight size={13} strokeWidth={2.1} />
+            )}
+          </button>
+        ) : (
+          <span className="w-[16px] flex-none" />
+        )}
+
+        {node.kind === 'image' ? (
+          <img
+            className="node-thumb"
+            src={window.tuluo.fileUrl(node.path)}
+            alt=""
+            loading="lazy"
+            draggable={false}
+          />
+        ) : (
+          <KindIcon
+            kind={node.kind}
+            size={isFolder ? 14.5 : 14}
+            className="flex-none"
+            color={isFolder ? accent : undefined}
+          />
+        )}
+
+        <span className="node-main">
+          <span className="node-name">{node.name}</span>
+          {isFolder && summary ? <span className="node-sub">{summary}</span> : null}
+        </span>
+
+        {reference ? (
+          <span className="flex-none text-blue/75" title="引用文件">
+            <Link2 size={10.5} />
+          </span>
+        ) : null}
+        {missingReference ? (
+          <span
+            className="version-badge"
+            style={{ borderColor: 'rgba(255,123,138,.4)', color: '#ff9aa5' }}
+            title="原文件已不存在"
+          >
+            失效
+          </span>
+        ) : null}
+        {album ? <Images size={10.5} className="flex-none text-blue/80" /> : null}
+        {changedSinceDelivery ? (
+          <span
+            className="version-badge"
+            style={{ borderColor: 'rgba(240,184,110,.35)', color: '#f0b86e' }}
+            title="交付后又修改过"
+          >
+            改
+          </span>
+        ) : null}
+
+        {versionCount && versionCount > 1 ? (
+          <span className={`version-badge ${isFinal ? 'final' : ''}`}>
+            {isFinal ? '定稿' : versionLabel}
+          </span>
+        ) : null}
+
+        {meta?.note ? <StickyNote size={10.5} className="flex-none text-amber/80" /> : null}
+        {dateLabel ? <span className="node-date">{dateLabel}</span> : null}
+        {isFolder && count !== null ? (
+          <span className={`node-count ${count === 0 && expanded ? 'empty' : ''}`}>
+            {count === 0 && expanded ? '空' : count}
+          </span>
+        ) : null}
+
+        <span className="node-actions">
+          {isFolder ? (
+            <button
+              className="node-action"
+              title="新建子文件夹"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => runQuick('new-folder', event)}
+            >
+              <FolderPlus size={11.5} />
+            </button>
           ) : (
-            <ChevronRight size={13} strokeWidth={2.1} />
+            <button
+              className="node-action"
+              title="预览"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => runQuick('preview', event)}
+            >
+              <Eye size={11.5} />
+            </button>
           )}
-        </button>
-      ) : (
-        <span className="w-[16px] flex-none" />
-      )}
-
-      {node.kind === 'image' ? (
-        <img
-          className="node-thumb"
-          src={window.tuluo.fileUrl(node.path)}
-          alt=""
-          loading="lazy"
-          draggable={false}
-        />
-      ) : (
-        <KindIcon
-          kind={node.kind}
-          size={isFolder ? 14.5 : 14}
-          className="flex-none"
-          color={isFolder ? accent : undefined}
-        />
-      )}
-
-      <span className="node-name">{node.name}</span>
-
-      {reference ? (
-        <span className="flex-none text-blue/75" title="引用文件">
-          <Link2 size={10.5} />
+          <button
+            className="node-action"
+            title="更多操作"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => runQuick('menu', event)}
+          >
+            <MoreHorizontal size={12} />
+          </button>
         </span>
-      ) : null}
-      {missingReference ? (
-        <span
-          className="version-badge"
-          style={{ borderColor: 'rgba(255,123,138,.4)', color: '#ff9aa5' }}
-          title="原文件已不存在"
-        >
-          失效
-        </span>
-      ) : null}
-      {album ? <Images size={10.5} className="flex-none text-blue/80" /> : null}
-      {changedSinceDelivery ? (
-        <span className="version-badge" style={{ borderColor: 'rgba(240,184,110,.35)', color: '#f0b86e' }} title="交付后又修改过">
-          改
-        </span>
-      ) : null}
 
-      {versionCount && versionCount > 1 ? (
-        <span className={`version-badge ${isFinal ? 'final' : ''}`}>
-          {isFinal ? '定稿' : versionLabel}
-        </span>
-      ) : null}
-
-      {meta?.note ? <StickyNote size={10.5} className="flex-none text-amber/80" /> : null}
-      {dateLabel ? <span className="node-date">{dateLabel}</span> : null}
-      {isFolder && count !== null ? (
-        <span className={`node-count ${count === 0 && expanded ? 'empty' : ''}`}>
-          {count === 0 && expanded ? '空' : count}
-        </span>
-      ) : null}
-
-      <Handle type="target" position={Position.Left} id="l" />
-      {isFolder ? <Handle type="source" position={Position.Right} id="r" /> : null}
+        <Handle type="target" position={Position.Left} id="l" />
+        {isFolder ? <Handle type="source" position={Position.Right} id="r" /> : null}
       </div>
     </div>
   )
 }
+
+function sameEntryProps(
+  previous: NodeProps<TuluoFlowNode>,
+  next: NodeProps<TuluoFlowNode>
+): boolean {
+  const a = previous.data
+  const b = next.data
+  return (
+    a.node === b.node &&
+    a.selected === b.selected &&
+    a.expanded === b.expanded &&
+    a.loading === b.loading &&
+    a.childCount === b.childCount &&
+    a.meta?.color === b.meta?.color &&
+    a.meta?.note === b.meta?.note &&
+    a.meta?.finalVersion === b.meta?.finalVersion &&
+    a.versionLabel === b.versionLabel &&
+    a.versionCount === b.versionCount &&
+    a.isFinal === b.isFinal &&
+    a.album === b.album &&
+    a.changedSinceDelivery === b.changedSinceDelivery &&
+    a.branchColor === b.branchColor &&
+    a.dateLabel === b.dateLabel &&
+    a.isFocusRoot === b.isFocusRoot &&
+    a.showTypeTab === b.showTypeTab &&
+    a.stack === b.stack &&
+    a.reference === b.reference &&
+    a.missingReference === b.missingReference &&
+    a.summary === b.summary &&
+    a.searchMatch === b.searchMatch &&
+    a.quickAction === b.quickAction
+  )
+}
+
+export const EntryNode = memo(EntryNodeInner, sameEntryProps)

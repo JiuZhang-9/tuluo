@@ -198,12 +198,16 @@ export function MoveDialog({
   open,
   nodes,
   onClose,
-  onMove
+  onMove,
+  title,
+  confirmText = '移动到此处'
 }: {
   open: boolean
   nodes: FileNode[]
   onClose: () => void
   onMove: (destDir: string) => void
+  title?: string
+  confirmText?: string
 }): React.JSX.Element | null {
   const rootNode = useAppStore((s) => s.rootNode)
   const childrenByDir = useAppStore((s) => s.childrenByDir)
@@ -245,7 +249,7 @@ export function MoveDialog({
   return (
     <Modal
       open={open}
-      title={`移动「${label}」`}
+      title={title ?? `移动「${label}」`}
       onClose={onClose}
       footer={
         <>
@@ -260,7 +264,7 @@ export function MoveDialog({
               onClose()
             }}
           >
-            移动到此处
+            {confirmText}
           </button>
         </>
       }

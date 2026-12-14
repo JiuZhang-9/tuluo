@@ -81,6 +81,7 @@ interface AppState {
   loadChildren: (dirPath: string) => Promise<void>
   expandDirectory: (dirPath: string) => Promise<void>
   toggleDir: (node: FileNode) => Promise<void>
+  collapseAll: (keepPath: string) => void
   selectNode: (node: FileNode, mode?: 'single' | 'toggle' | 'add') => void
   setSelection: (paths: string[]) => void
   selectAllVisible: () => void
@@ -530,6 +531,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
       previewNode:
         unique.length === 1 && preview?.path === unique[0] ? preview : null
     })
+  },
+
+  collapseAll: (keepPath) => {
+    set({ expandedDirs: { [keepPath]: true } })
+    schedulePersist()
   },
 
   selectNode: (node, mode = 'single') => {

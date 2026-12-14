@@ -4,8 +4,10 @@ import {
   ArrowUpRight,
   Copy,
   FileSearch,
+  Focus,
   FolderOpen,
   FolderPlus,
+  Link2,
   Images,
   Loader2,
   MoveRight,
@@ -44,6 +46,9 @@ export function CanvasContextMenu({
   const renameNodeTo = useAppStore((s) => s.renameNodeTo)
   const createFolderAt = useAppStore((s) => s.createFolderAt)
   const moveNodeTo = useAppStore((s) => s.moveNodeTo)
+  const addReference = useAppStore((s) => s.addReference)
+  const setFocusDir = useAppStore((s) => s.setFocusDir)
+  const expandDirectory = useAppStore((s) => s.expandDirectory)
   const trashNode = useAppStore((s) => s.trashNode)
   const notify = useAppStore((s) => s.notify)
 
@@ -54,6 +59,7 @@ export function CanvasContextMenu({
   const [prompt, setPrompt] = useState<'rename' | 'folder' | 'note' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [referencing, setReferencing] = useState(false)
   const [delivering, setDelivering] = useState(false)
   const [deliveryName, setDeliveryName] = useState('')
   const [albumOpen, setAlbumOpen] = useState(false)
@@ -89,6 +95,13 @@ export function CanvasContextMenu({
     void navigator.clipboard
       .writeText(node.path)
       .then(() => notify('success', '路径已复制'))
+      .catch(() => notify('error', '复制失败'))
+  }
+
+  const copyName = (): void => {
+    void navigator.clipboard
+      .writeText(node.name)
+      .then(() => notify('success', '文件名已复制'))
       .catch(() => notify('error', '复制失败'))
   }
 
@@ -166,6 +179,9 @@ export function CanvasContextMenu({
         <button className="context-item" onClick={() => { reveal(); onClose() }}>
           <FolderOpen size={13.5} /> 在文件夹中显示
         </button>
+        <button className="context-item" onClick={() => { copyName(); onClose() }}>
+          <Copy size={13.5} /> 复制文件名
+        </button>
         <button className="context-item" onClick={() => { copyPath(); onClose() }}>
           <Copy size={13.5} /> 复制路径
         </button>
@@ -174,14 +190,30 @@ export function CanvasContextMenu({
 
         {node.isDirectory ? (
           <>
+            <button
+              className="context-item"
+              onClick={() => {
+                void (async () => {
+                  await expandDirectory(node.path)
+                  setFocusDir(node.path)
+                })()
+                onClose()
+              }}
+            >
+              <Focus size={13.5} /> 聚焦此文件夹
+            </button>
             <button className="context-item" onClick={openAlbum}>
               <Images size={13.5} /> 打开相册
             </button>
             <button className="context-item" onClick={() => setPrompt('folder')}>
-              <FolderPlus size={13.5} /> 新建文件夹
+              <FolderPlus size={13.5} /> 新建子文件夹
             </button>
           </>
-        ) : null}
+        ) : (
+          <button className="context-item" onClick={() => setReferencing(true)}>
+            <Link2 size={13.5} /> 引用到…
+          </button>
+        )}
         <button className="context-item" onClick={() => setPrompt('rename')}>
           <Pencil size={13.5} /> 重命名
         </button>
@@ -345,6 +377,17 @@ export function CanvasContextMenu({
         onClose={() => setMoving(false)}
         onMove={(dest) => {
           void moveNodeTo(node, dest)
+        }}
+      />
+
+      <MoveDialog
+        open={referencing}
+        nodes={[node]}
+        title={`引用「${node.name}」到文件夹`}
+        confirmText="引用到此处"
+        onClose={() => setReferencing(false)}
+        onMove={(dest) => {
+          addReference(node, dest)
         }}
       />
 

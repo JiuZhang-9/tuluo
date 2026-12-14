@@ -84,6 +84,40 @@ function compactDateTime(timestamp: number): string {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+function summarizeChildren(children: FileNode[] | undefined): string | undefined {
+  if (!children || children.length === 0) return undefined
+  const folders = children.filter((child) => child.isDirectory).length
+  const counts = new Map<string, number>()
+  for (const child of children) {
+    if (child.isDirectory) continue
+    const label =
+      child.kind === 'pdf'
+        ? 'PDF'
+        : child.kind === 'word'
+          ? '文档'
+          : child.kind === 'excel'
+            ? '表格'
+            : child.kind === 'ppt'
+              ? '演示'
+              : child.kind === 'image'
+                ? '图片'
+                : child.kind === 'cad'
+                  ? '图纸'
+                  : child.kind === 'video'
+                    ? '视频'
+                    : child.kind === 'archive'
+                      ? '压缩包'
+                      : '其他'
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+  const parts: string[] = []
+  if (folders > 0) parts.push(`文件夹 ${folders}`)
+  for (const [label, count] of [...counts.entries()].slice(0, 3)) {
+    parts.push(`${label} ${count}`)
+  }
+  return parts.length > 0 ? parts.join(' · ') : `${children.length} 项`
+}
+
 function referenceToNode(reference: ReferenceLink): FileNode {
   return {
     id: reference.targetPath,
@@ -140,6 +174,8 @@ function CanvasInner(): React.JSX.Element {
   const selectedPath = useAppStore((s) => s.selectedPath)
   const selectedPaths = useAppStore((s) => s.selectedPaths)
   const focusPath = useAppStore((s) => s.focusPath)
+  const searchQuery = useAppStore((s) => s.searchQuery)
+  const searchResults = useAppStore((s) => s.searchResults)
   const focusDir = useAppStore((s) => s.focusDir)
   const setFocusDir = useAppStore((s) => s.setFocusDir)
   const focusUp = useAppStore((s) => s.focusUp)
@@ -150,6 +186,7 @@ function CanvasInner(): React.JSX.Element {
   const expandDirectory = useAppStore((s) => s.expandDirectory)
   const selectAllVisible = useAppStore((s) => s.selectAllVisible)
   const createFolderAt = useAppStore((s) => s.createFolderAt)
+  const collapseAll = useAppStore((s) => s.collapseAll)
   const addReference = useAppStore((s) => s.addReference)
   const removeReference = useAppStore((s) => s.removeReference)
   const moveNodeTo = useAppStore((s) => s.moveNodeTo)
@@ -157,10 +194,20 @@ function CanvasInner(): React.JSX.Element {
   const addNote = useAppStore((s) => s.addNote)
   const updateNote = useAppStore((s) => s.updateNote)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
+  const openProject = useAppStore((s) => s.openProject)
   const clearFocus = useAppStore((s) => s.clearFocus)
   const clearSelection = useAppStore((s) => s.clearSelection)
   const notify = useAppStore((s) => s.notify)
-  const { setCenter, fitView, screenToFlowPosition, getViewport, setViewport } = useReactFlow()
+  const {
+    setCenter,
+    fitView,
+    screenToFlowPosition,
+    getViewport,
+    setViewport,
+    zoomIn,
+    zoomOut,
+    zoomTo
+  } = useReactFlow()
   const [menu, setMenu] = useState<{ node: FileNode; x: number; y: number } | null>(null)
   const [referenceMenu, setReferenceMenu] = useState<{
     reference: ReferenceLink
@@ -169,7 +216,9 @@ function CanvasInner(): React.JSX.Element {
   } | null>(null)
   const [noteEditing, setNoteEditing] = useState<CanvasNote | null>(null)
   const [canvasMenu, setCanvasMenu] = useState<{ x: number; y: number } | null>(null)
+  const [batchMenu, setBatchMenu] = useState<{ x: number; y: number } | null>(null)
   const [newFolderOpen, setNewFolderOpen] = useState(false)
+  const [newFolderParent, setNewFolderParent] = useState<string | null>(null)
   const [dragSourceNode, setDragSourceNode] = useState<FileNode | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   const [stackView, setStackView] = useState<VersionStackView | null>(null)
@@ -180,10 +229,21 @@ function CanvasInner(): React.JSX.Element {
   const [filterSlot, setFilterSlot] = useState<HTMLElement | null>(null)
   const referenceMenuRef = useRef<HTMLDivElement>(null)
   const canvasMenuRef = useRef<HTMLDivElement>(null)
+  const batchMenuRef = useRef<HTMLDivElement>(null)
   const [dragTargetPath, setDragTargetPath] = useState<string | null>(null)
   const [dragEpoch, setDragEpoch] = useState(0)
   const marqueeRef = useRef<HTMLDivElement>(null)
   const marqueeBase = useRef<string[]>([])
+  const marqueeRects = useRef<
+    Array<{
+      path: string
+      left: number
+      top: number
+      right: number
+      bottom: number
+      card: HTMLElement | null
+    }>
+  >([])
   const spaceHeld = useRef(false)
 
   useEffect(() => {
@@ -311,6 +371,49 @@ function CanvasInner(): React.JSX.Element {
     document.addEventListener('mousedown', onDown)
     return () => document.removeEventListener('mousedown', onDown)
   }, [canvasMenu])
+
+  useEffect(() => {
+    if (!batchMenu) return
+    const onDown = (event: MouseEvent): void => {
+      if (!batchMenuRef.current?.contains(event.target as globalThis.Node)) {
+        setBatchMenu(null)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [batchMenu])
+
+  const searchPaths = useMemo(
+    () => new Set(searchResults.map((result) => result.path)),
+    [searchResults]
+  )
+
+  const handleQuickAction = useCallback(
+    (action: 'menu' | 'preview' | 'new-folder', node: FileNode, event: React.MouseEvent) => {
+      if (action === 'preview') {
+        previewFile(node)
+        return
+      }
+      if (action === 'new-folder') {
+        setNewFolderParent(node.path)
+        setNewFolderOpen(true)
+        return
+      }
+      const reference = [...referenceEntries.values()].find(
+        (entry) => entry.reference.targetPath === node.path
+      )
+      if (reference) {
+        setReferenceMenu({
+          reference: reference.reference,
+          x: event.clientX,
+          y: event.clientY
+        })
+        return
+      }
+      setMenu({ node, x: event.clientX, y: event.clientY })
+    },
+    [previewFile, referenceEntries]
+  )
 
   const filteredChildren = useMemo(() => {
     if (kindFilter === 'all') return childrenWithRefs
@@ -459,16 +562,20 @@ function CanvasInner(): React.JSX.Element {
       const referenceMissing = reference
         ? referenceStatus[reference.reference.targetPath]?.exists === false
         : false
+      const rawChildCount = item.node.isDirectory
+        ? (childrenByDir[item.node.path]?.length ?? item.childCount)
+        : item.childCount
+      const referenceCount = referenceCountByDir.get(item.node.path) ?? 0
       const data: TuluoNodeData = {
         node: realNode,
         expanded: stack || reference ? false : item.expanded,
         loading: stack || reference ? false : item.loading,
-        childCount: stack || reference
-          ? null
-          : item.node.isDirectory
-            ? (childrenByDir[item.node.path]?.length ?? item.childCount ?? 0) +
-              (referenceCountByDir.get(item.node.path) ?? 0)
-            : item.childCount,
+        childCount:
+          stack || reference
+            ? null
+            : rawChildCount === null || rawChildCount === undefined
+              ? (referenceCount > 0 ? referenceCount : null)
+              : rawChildCount + referenceCount,
         selected,
         meta: metaForNode(nodeMeta, realNode),
         versionLabel: stack || reference ? undefined : version?.label,
@@ -490,7 +597,15 @@ function CanvasInner(): React.JSX.Element {
         isFocusRoot: Boolean(focusDir) && item.node.path === basePath,
         stack,
         reference: reference?.reference,
-        missingReference: referenceMissing
+        missingReference: referenceMissing,
+        summary: item.node.isDirectory
+          ? summarizeChildren(childrenByDir[item.node.path])
+          : undefined,
+        searchMatch:
+          searchPaths.has(item.node.path) ||
+          Boolean(reference && searchPaths.has(reference.reference.targetPath)) ||
+          Boolean(stack && stack.members.some((member) => searchPaths.has(member.node.path))),
+        quickAction: stack ? undefined : handleQuickAction
       }
       return {
         id: item.node.path,
@@ -507,7 +622,7 @@ function CanvasInner(): React.JSX.Element {
         zIndex: 1
       }
     })
-  }, [layout, rootNode, focusRoot, focusDir, selectedPath, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap])
+  }, [layout, rootNode, focusRoot, focusDir, selectedPath, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap, searchPaths, searchQuery, handleQuickAction])
 
   const noteFlowNodes = useMemo<TuluoFlowNode[]>(() => {
     return (projectData?.notes ?? []).map((note) => {
@@ -653,6 +768,11 @@ function CanvasInner(): React.JSX.Element {
         setNoteEditing(node.data.note)
         return
       }
+      const targetPath = node.data.reference?.targetPath ?? node.data.node.path
+      if (selectedPaths.length > 1 && selectedPaths.includes(targetPath)) {
+        setBatchMenu({ x: event.clientX, y: event.clientY })
+        return
+      }
       if (node.data.reference) {
         setReferenceMenu({ reference: node.data.reference, x: event.clientX, y: event.clientY })
         return
@@ -663,7 +783,7 @@ function CanvasInner(): React.JSX.Element {
       }
       setMenu({ node: node.data.node, x: event.clientX, y: event.clientY })
     },
-    []
+    [selectedPaths]
   )
 
   const onPaneContextMenu = useCallback((event: MouseEvent | React.MouseEvent) => {
@@ -685,23 +805,37 @@ function CanvasInner(): React.JSX.Element {
       const previousUserSelect = document.body.style.userSelect
       document.body.style.userSelect = 'none'
 
+      marqueeRects.current = [...document.querySelectorAll<HTMLElement>('.react-flow__node')]
+        .flatMap((element) => {
+          if (element.classList.contains('react-flow__node-tuluoRoot')) return []
+          const id = element.getAttribute('data-id') ?? ''
+          if (!id || id.startsWith('stack:') || id.startsWith('note:')) return []
+          const rect = element.getBoundingClientRect()
+          const reference = referenceEntries.get(id)
+          return [
+            {
+              path: reference?.reference.targetPath ?? id,
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+              card: element.querySelector<HTMLElement>('.node-card')
+            }
+          ]
+        })
+
       const selectInRect = (left: number, top: number, width: number, height: number): void => {
         const paths: string[] = []
-        document.querySelectorAll<HTMLElement>('.react-flow__node').forEach((element) => {
-          if (element.classList.contains('react-flow__node-tuluoRoot')) return
-          const id = element.getAttribute('data-id') ?? ''
-          if (!id || id.startsWith('stack:') || id.startsWith('note:')) return
-          const rect = element.getBoundingClientRect()
+        for (const entry of marqueeRects.current) {
           if (
-            rect.left < left + width &&
-            rect.right > left &&
-            rect.top < top + height &&
-            rect.bottom > top
+            entry.left < left + width &&
+            entry.right > left &&
+            entry.top < top + height &&
+            entry.bottom > top
           ) {
-            const reference = referenceEntries.get(id)
-            paths.push(reference?.reference.targetPath ?? id)
+            paths.push(entry.path)
           }
-        })
+        }
         const next = additive
           ? [...new Set([...marqueeBase.current, ...paths])]
           : paths
@@ -709,24 +843,17 @@ function CanvasInner(): React.JSX.Element {
       }
 
       const previewInRect = (left: number, top: number, width: number, height: number): void => {
-        document.querySelectorAll<HTMLElement>('.marquee-preview').forEach((element) => {
-          element.classList.remove('marquee-preview')
-        })
-        if (width < 3 && height < 3) return
-        document.querySelectorAll<HTMLElement>('.react-flow__node').forEach((element) => {
-          if (element.classList.contains('react-flow__node-tuluoRoot')) return
-          const id = element.getAttribute('data-id') ?? ''
-          if (!id || id.startsWith('stack:') || id.startsWith('note:')) return
-          const rect = element.getBoundingClientRect()
-          if (
-            rect.left < left + width &&
-            rect.right > left &&
-            rect.top < top + height &&
-            rect.bottom > top
-          ) {
-            element.querySelector('.node-card')?.classList.add('marquee-preview')
-          }
-        })
+        for (const entry of marqueeRects.current) {
+          if (!entry.card) continue
+          const hit =
+            width >= 3 &&
+            height >= 3 &&
+            entry.left < left + width &&
+            entry.right > left &&
+            entry.top < top + height &&
+            entry.bottom > top
+          entry.card.classList.toggle('marquee-preview', hit)
+        }
       }
 
       const update = (clientX: number, clientY: number): { width: number; height: number } => {
@@ -752,9 +879,10 @@ function CanvasInner(): React.JSX.Element {
 
       const clearPreview = (): void => {
         if (marqueeRef.current) marqueeRef.current.style.display = 'none'
-        document.querySelectorAll<HTMLElement>('.marquee-preview').forEach((element) => {
-          element.classList.remove('marquee-preview')
-        })
+        for (const entry of marqueeRects.current) {
+          entry.card?.classList.remove('marquee-preview')
+        }
+        marqueeRects.current = []
       }
 
       const onMove = (moveEvent: MouseEvent): void => {
@@ -945,13 +1073,56 @@ function CanvasInner(): React.JSX.Element {
       const target = event.target as HTMLElement | null
       const typing =
         target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        const input = document.getElementById('project-search-input') as HTMLInputElement | null
+        input?.focus()
+        input?.select()
+        return
+      }
       if (typing || helpOpen) return
       if (event.key === '?') {
         event.preventDefault()
         setHelpOpen(true)
         return
       }
-      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.ctrlKey || event.metaKey) {
+        const key = event.key.toLowerCase()
+        if (event.shiftKey && key === 'n') {
+          event.preventDefault()
+          setNewFolderParent(focusRoot?.path ?? rootNode?.path ?? null)
+          setNewFolderOpen(true)
+          return
+        }
+        if (key === '0') {
+          event.preventDefault()
+          void zoomTo(1, { duration: 150 })
+          return
+        }
+        if (key === '=' || key === '+') {
+          event.preventDefault()
+          void zoomIn({ duration: 120 })
+          return
+        }
+        if (key === '-') {
+          event.preventDefault()
+          void zoomOut({ duration: 120 })
+          return
+        }
+        return
+      }
+      if (event.altKey) {
+        if (event.key === 'ArrowLeft' && focusDir) {
+          event.preventDefault()
+          focusUp()
+        }
+        return
+      }
+      if (event.key === 'F5') {
+        event.preventDefault()
+        if (currentProjectId) void openProject(currentProjectId)
+        return
+      }
 
       if (event.key === 'Enter' && selectedPath) {
         event.preventDefault()
@@ -1009,8 +1180,31 @@ function CanvasInner(): React.JSX.Element {
     setFocusDir,
     getViewport,
     setViewport,
+    zoomIn,
+    zoomOut,
+    zoomTo,
+    focusRoot,
+    rootNode,
+    focusDir,
+    focusUp,
+    currentProjectId,
+    openProject,
     notify
   ])
+
+  const expandOneLevel = useCallback(() => {
+    if (!layout) return
+    const targets = layout.nodes
+      .filter(
+        (item) =>
+          item.node.isDirectory &&
+          !item.expanded &&
+          !item.node.path.startsWith('stack:') &&
+          item.childCount !== 0
+      )
+      .slice(0, 40)
+    for (const item of targets) void expandDirectory(item.node.path)
+  }, [layout, expandDirectory])
 
   const addNoteAtCenter = useCallback(() => {
     const position = screenToFlowPosition({
@@ -1058,6 +1252,7 @@ function CanvasInner(): React.JSX.Element {
           onPaneContextMenu={onPaneContextMenu}
           onPaneClick={() => {
             setMenu(null)
+            setBatchMenu(null)
           }}
           panOnDrag={[1]}
           panActivationKeyCode="Space"
@@ -1066,7 +1261,7 @@ function CanvasInner(): React.JSX.Element {
           zoomOnDoubleClick={false}
           minZoom={0.12}
           maxZoom={1.8}
-          onlyRenderVisibleElements={layout.nodes.length > 600}
+          onlyRenderVisibleElements={layout.nodes.length > 250}
           proOptions={{ hideAttribution: true }}
           className="fade-in"
         >
@@ -1160,8 +1355,14 @@ function CanvasInner(): React.JSX.Element {
             ['方向键', '平移画布（Shift 加速）'],
             ['拖动节点到文件夹', '引用，原文件不动'],
             ['Alt + 松手', '真正移动所选节点'],
-            ['右键节点 / 空白', '节点菜单 / 画布菜单'],
+            ['节点悬浮按钮', '文件夹新建子文件夹；文件预览；更多菜单'],
+            ['右键节点 / 空白', '节点菜单 / 画布菜单（含展开一层、收起全部）'],
             ['Ctrl + Z / Ctrl + Y', '撤销 / 重做'],
+            ['Ctrl + F', '聚焦项目搜索框'],
+            ['Ctrl + Shift + N', '在当前层新建文件夹'],
+            ['F5', '刷新项目目录'],
+            ['Ctrl + 0 / + / -', '重置 / 放大 / 缩小'],
+            ['Alt + ←', '返回上一级目录'],
             ['Ctrl + K', '命令面板'],
             ['Ctrl + Space', '全局搜索']
           ].map(([keys, action]) => (
@@ -1187,6 +1388,7 @@ function CanvasInner(): React.JSX.Element {
           <button
             className="context-item"
             onClick={() => {
+              setNewFolderParent(focusRoot?.path ?? rootNode.path)
               setNewFolderOpen(true)
               setCanvasMenu(null)
             }}
@@ -1215,11 +1417,88 @@ function CanvasInner(): React.JSX.Element {
           <button
             className="context-item"
             onClick={() => {
+              expandOneLevel()
+              setCanvasMenu(null)
+            }}
+          >
+            展开一层
+          </button>
+          <button
+            className="context-item"
+            onClick={() => {
+              collapseAll(focusRoot?.path ?? rootNode.path)
+              setCanvasMenu(null)
+            }}
+          >
+            收起全部
+          </button>
+          <button
+            className="context-item"
+            onClick={() => {
               void fitView({ padding: 0.22, duration: 220 })
               setCanvasMenu(null)
             }}
           >
             适应画布
+          </button>
+        </div>
+      ) : null}
+      {batchMenu ? (
+        <div
+          ref={batchMenuRef}
+          className="context-menu"
+          style={{
+            left: Math.min(batchMenu.x, window.innerWidth - 240),
+            top: Math.min(batchMenu.y, window.innerHeight - 220)
+          }}
+        >
+          <div className="context-title">{selectedPaths.length} 项已选择</div>
+          <div className="px-2.5 pb-1 text-[9.5px] text-dim">批量操作作用于所有选中项</div>
+          <button
+            className="context-item"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'move' }))
+              setBatchMenu(null)
+            }}
+          >
+            移动到…
+          </button>
+          <button
+            className="context-item"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'color' }))
+              setBatchMenu(null)
+            }}
+          >
+            批量颜色
+          </button>
+          <button
+            className="context-item"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'deliver' }))
+              setBatchMenu(null)
+            }}
+          >
+            打包交付
+          </button>
+          <div className="context-sep" />
+          <button
+            className="context-item danger"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'delete' }))
+              setBatchMenu(null)
+            }}
+          >
+            删除所选
+          </button>
+          <button
+            className="context-item"
+            onClick={() => {
+              clearSelection()
+              setBatchMenu(null)
+            }}
+          >
+            取消选择
           </button>
         </div>
       ) : null}
@@ -1233,12 +1512,20 @@ function CanvasInner(): React.JSX.Element {
       <PromptDialog
         open={newFolderOpen}
         title="新建文件夹"
-        label={`在「${(focusRoot ? focusRoot.name : rootNode.name)}」里创建`}
+        label={`在「${
+          newFolderParent
+            ? (layout?.byPath.get(newFolderParent)?.node.name ?? '文件夹')
+            : (focusRoot?.name ?? rootNode.name)
+        }」里创建`}
         defaultValue="新建文件夹"
         confirmText="创建"
-        onClose={() => setNewFolderOpen(false)}
+        onClose={() => {
+          setNewFolderOpen(false)
+          setNewFolderParent(null)
+        }}
         onConfirm={(value) => {
-          void createFolderAt(focusRoot?.path ?? rootNode.path, value)
+          void createFolderAt(newFolderParent ?? focusRoot?.path ?? rootNode.path, value)
+          setNewFolderParent(null)
         }}
       />
       {referenceMenu ? (

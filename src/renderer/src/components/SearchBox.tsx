@@ -99,6 +99,7 @@ export function SearchBox(): React.JSX.Element {
         />
         <input
           ref={inputRef}
+          id="project-search-input"
           className="input w-full pl-8.5 pr-8"
           value={text}
           placeholder="搜索项目里的文件…"

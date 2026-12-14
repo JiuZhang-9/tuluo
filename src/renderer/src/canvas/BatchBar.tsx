@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Archive, MoveRight, Palette, Trash2, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { ConfirmDialog, MoveDialog } from '../components/Dialog'
@@ -46,9 +46,7 @@ export function BatchBar(): React.JSX.Element | null {
     return topLevelNodes(flattenSelected(rootNode, childrenByDir, expandedDirs, selectedPaths))
   }, [rootNode, childrenByDir, expandedDirs, selectedPaths, currentProjectId])
 
-  if (nodes.length < 2) return null
-
-  const deliver = (): void => {
+  const deliver = useCallback((): void => {
     if (!currentProjectId) return
     void (async () => {
       try {
@@ -62,7 +60,21 @@ export function BatchBar(): React.JSX.Element | null {
         notify('error', `打包失败：${errorText(error)}`)
       }
     })()
-  }
+  }, [currentProjectId, nodes, notify])
+
+  useEffect(() => {
+    const handler = (event: Event): void => {
+      const detail = (event as CustomEvent<string>).detail
+      if (detail === 'move') setMoveOpen(true)
+      else if (detail === 'delete') setConfirmDelete(true)
+      else if (detail === 'deliver') deliver()
+      else if (detail === 'color') setShowColors(true)
+    }
+    window.addEventListener('tuluo:batch-action', handler)
+    return () => window.removeEventListener('tuluo:batch-action', handler)
+  }, [deliver])
+
+  if (nodes.length < 2) return null
 
   return (
     <>

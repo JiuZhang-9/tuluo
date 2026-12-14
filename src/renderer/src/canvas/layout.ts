@@ -2,9 +2,9 @@ import type { FileNode } from '@shared/types'
 
 export const NODE_WIDTH = 300
 export const ROOT_WIDTH = 240
-export const FILE_HEIGHT = 34
-export const DIR_HEIGHT = 40
-export const ROOT_HEIGHT = 68
+export const FILE_HEIGHT = 38
+export const DIR_HEIGHT = 50
+export const ROOT_HEIGHT = 76
 export const H_GAP = 64
 export const V_GAP = 10
 
