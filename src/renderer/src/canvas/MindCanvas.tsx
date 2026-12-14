@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Background,
@@ -309,7 +309,7 @@ function CanvasInner(): React.JSX.Element {
     }
   }, [])
 
-  const nodeMeta = projectData?.nodeMeta ?? {}
+  const nodeMeta = useMemo(() => projectData?.nodeMeta ?? {}, [projectData?.nodeMeta])
   const versionMap = useMemo(
     () => buildVersionMap(childrenByDir, nodeMeta),
     [childrenByDir, nodeMeta]
@@ -683,15 +683,14 @@ function CanvasInner(): React.JSX.Element {
   )
 
   const [renderedNodes, setRenderedNodes] = useState<TuluoFlowNode[]>(allFlowNodes)
-  const [lastDerivedNodes, setLastDerivedNodes] = useState<TuluoFlowNode[]>(allFlowNodes)
-  const renderedNodesRef = useRef(renderedNodes)
-  renderedNodesRef.current = renderedNodes
-  if (allFlowNodes !== lastDerivedNodes) {
-    setLastDerivedNodes(allFlowNodes)
+  const lastDerivedNodesRef = useRef(allFlowNodes)
+  useLayoutEffect(() => {
+    if (lastDerivedNodesRef.current === allFlowNodes) return
+    lastDerivedNodesRef.current = allFlowNodes
     setRenderedNodes((previous) =>
       mergeDerivedNodes(previous, allFlowNodes, draggingIdsRef.current, livePositionsRef.current)
     )
-  }
+  }, [allFlowNodes])
 
   const onNodesChange: OnNodesChange<TuluoFlowNode> = useCallback((changes) => {
     for (const change of changes) {

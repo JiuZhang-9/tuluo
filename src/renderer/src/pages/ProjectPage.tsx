@@ -177,7 +177,7 @@ export function ProjectPage(): React.JSX.Element {
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
-          className={`absolute inset-0 flex ${projectTab === 'canvas' ? '' : 'pointer-events-none invisible'}`}
+          className={`absolute inset-0 flex ${projectTab === 'canvas' ? '' : 'pointer-events-none opacity-0'}`}
           inert={projectTab !== 'canvas'}
         >
           <div className="canvas-wrap">
@@ -192,25 +192,25 @@ export function ProjectPage(): React.JSX.Element {
           <PreviewPanel width={previewWidth} />
         </div>
         <div
-          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'tasks' ? '' : 'pointer-events-none invisible'}`}
+          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'tasks' ? '' : 'pointer-events-none opacity-0'}`}
           inert={projectTab !== 'tasks'}
         >
           <TasksPanel />
         </div>
         <div
-          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'reviews' ? '' : 'pointer-events-none invisible'}`}
+          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'reviews' ? '' : 'pointer-events-none opacity-0'}`}
           inert={projectTab !== 'reviews'}
         >
           <ReviewsPanel />
         </div>
         <div
-          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'timeline' ? '' : 'pointer-events-none invisible'}`}
+          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'timeline' ? '' : 'pointer-events-none opacity-0'}`}
           inert={projectTab !== 'timeline'}
         >
           <TimelinePanel />
         </div>
         <div
-          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'info' ? '' : 'pointer-events-none invisible'}`}
+          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'info' ? '' : 'pointer-events-none opacity-0'}`}
           inert={projectTab !== 'info'}
         >
           <ProjectInfoPanel />
