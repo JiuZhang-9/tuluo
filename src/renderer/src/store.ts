@@ -61,6 +61,7 @@ interface AppState {
   focusPath: string | null
   focusDir: string | null
   projectLoading: boolean
+  canvasAutoFocus: boolean
   searchQuery: string
   searchResults: FileNode[]
   searchTruncated: boolean
@@ -81,6 +82,7 @@ interface AppState {
   removeProject: (id: string) => Promise<void>
   setView: (view: ViewName) => void
   setProjectTab: (tab: ProjectTab) => void
+  setCanvasAutoFocus: (enabled: boolean) => void
   loadChildren: (dirPath: string) => Promise<void>
   expandDirectory: (dirPath: string) => Promise<void>
   toggleDir: (node: FileNode) => Promise<void>
@@ -351,6 +353,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
   focusPath: null,
   focusDir: null,
   projectLoading: false,
+  canvasAutoFocus: (() => {
+    try {
+      return window.localStorage.getItem('tuluo.canvasAutoFocus') !== 'false'
+    } catch {
+      return true
+    }
+  })(),
   searchQuery: '',
   searchResults: [],
   searchTruncated: false,
@@ -1367,5 +1376,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   dismissToast: (id) => {
     set((state) => ({ toasts: state.toasts.filter((item) => item.id !== id) }))
+  },
+
+  setCanvasAutoFocus: (enabled) => {
+    try {
+      window.localStorage.setItem('tuluo.canvasAutoFocus', enabled ? 'true' : 'false')
+    } catch {
+      // ignore storage errors
+    }
+    set({ canvasAutoFocus: enabled })
   }
 }))

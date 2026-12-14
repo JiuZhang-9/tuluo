@@ -211,6 +211,7 @@ function CanvasInner(): React.JSX.Element {
   const selectedPaths = useAppStore((s) => s.selectedPaths)
   const selectionAnchor = useAppStore((s) => s.selectionAnchor)
   const projectLoading = useAppStore((s) => s.projectLoading)
+  const canvasAutoFocus = useAppStore((s) => s.canvasAutoFocus)
   const focusPath = useAppStore((s) => s.focusPath)
   const searchQuery = useAppStore((s) => s.searchQuery)
   const searchResults = useAppStore((s) => s.searchResults)
@@ -762,8 +763,13 @@ function CanvasInner(): React.JSX.Element {
     prevExpandedDirsRef.current = expandedDirs
     if (previous === expandedDirs) return
     if (!initialFitDoneRef.current) return
+    if (!canvasAutoFocus) return
     scheduleAutoFit(140)
-  }, [expandedDirs, scheduleAutoFit])
+  }, [expandedDirs, scheduleAutoFit, canvasAutoFocus])
+
+  useEffect(() => {
+    if (!canvasAutoFocus) cancelAutoFit()
+  }, [canvasAutoFocus, cancelAutoFit])
 
   useEffect(() => {
     const previous = prevFocusDirRef.current
@@ -775,6 +781,29 @@ function CanvasInner(): React.JSX.Element {
   }, [focusDir, focusPath, scheduleAutoFit])
 
   useEffect(() => cancelAutoFit, [cancelAutoFit])
+
+  const focusSelectionOrAll = useCallback(() => {
+    if (!layout) return
+    cancelAutoFit()
+    initialFitDoneRef.current = true
+    const selectedItems = layout.nodes.filter((item) => {
+      const stack = versionStacks.stackById.get(item.node.path)
+      if (stack) return stack.members.some((member) => selectedPaths.includes(member.node.path))
+      const reference = referenceEntries.get(item.node.path)
+      if (reference) return selectedPaths.includes(reference.reference.targetPath)
+      return selectedPaths.includes(item.node.path)
+    })
+    if (selectedPaths.length > 0 && selectedItems.length > 0) {
+      void fitView({
+        nodes: selectedItems.map((item) => ({ id: item.node.path })),
+        padding: 0.35,
+        maxZoom: 1,
+        ...smoothViewportOptions(SMOOTH_FOCUS_DURATION)
+      })
+    } else {
+      void fitView({ padding: 0.22, ...smoothViewportOptions(SMOOTH_FIT_DURATION) })
+    }
+  }, [layout, selectedPaths, versionStacks, referenceEntries, fitView, cancelAutoFit])
 
   const flowEdges = useMemo<Edge[]>(() => {
     if (!layout || !rootNode) return []
@@ -1256,6 +1285,11 @@ function CanvasInner(): React.JSX.Element {
         setHelpOpen(true)
         return
       }
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        focusSelectionOrAll()
+        return
+      }
       if (event.ctrlKey || event.metaKey) {
         const key = event.key.toLowerCase()
         if (event.shiftKey && key === 'n') {
@@ -1369,7 +1403,8 @@ function CanvasInner(): React.JSX.Element {
     currentProjectId,
     refreshProject,
     notify,
-    cancelAutoFit
+    cancelAutoFit,
+    focusSelectionOrAll
   ])
 
   const expandOneLevel = useCallback(() => {
@@ -1384,8 +1419,8 @@ function CanvasInner(): React.JSX.Element {
       )
       .slice(0, 40)
     for (const item of targets) void expandDirectory(item.node.path)
-    scheduleAutoFit(160)
-  }, [layout, expandDirectory, scheduleAutoFit])
+    if (canvasAutoFocus) scheduleAutoFit(160)
+  }, [layout, expandDirectory, scheduleAutoFit, canvasAutoFocus])
 
   const addNoteAtCenter = useCallback(() => {
     const rect = flowHostRef.current?.getBoundingClientRect()
@@ -1545,6 +1580,7 @@ function CanvasInner(): React.JSX.Element {
             ['双击文件', '用系统应用打开'],
             ['双击文件夹', '进入这一层'],
             ['Enter', '打开选中文件 / 进入选中文件夹'],
+            ['F', '聚焦选中节点；未选中时聚焦全部节点'],
             ['空格', '预览选中的文件'],
             ['左键拖空白', '框选（拖动时实时高亮）'],
             ['Ctrl / Cmd + 单击', '增加或取消选择'],
@@ -1782,7 +1818,7 @@ function CanvasInner(): React.JSX.Element {
         }}
       />
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 text-[10.5px] text-dim">
-        左键框选 · Ctrl/Shift 多选 · 中键或空格拖动平移 · ? 查看全部快捷键
+        左键框选 · Ctrl/Shift 多选 · F 聚焦选中/全部 · 中键或空格拖动平移 · ? 查看全部快捷键
       </div>
       {overview.folders + overview.files === 0 ? (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">

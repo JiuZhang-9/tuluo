@@ -61,6 +61,8 @@ export function SettingsPage(): React.JSX.Element {
   const updateStatus = useAppStore((s) => s.updateStatus)
   const checkUpdates = useAppStore((s) => s.checkUpdates)
   const installUpdate = useAppStore((s) => s.installUpdate)
+  const canvasAutoFocus = useAppStore((s) => s.canvasAutoFocus)
+  const setCanvasAutoFocus = useAppStore((s) => s.setCanvasAutoFocus)
   const notify = useAppStore((s) => s.notify)
   const [opening, setOpening] = useState(false)
   const [sync, setSync] = useState<SyncStatus | null>(null)
@@ -264,6 +266,33 @@ export function SettingsPage(): React.JSX.Element {
                   </button>
                 ) : null}
               </div>
+            </div>
+          </Section>
+
+          <Section title="画布与交互" description="控制画布视野和节点交互行为。">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="text-[12px] text-text">展开/收起文件夹时自动聚焦画布</div>
+                <div className="mt-1 text-[10.5px] leading-relaxed text-dim">
+                  打开或收起节点后，画布会平滑缩放到合适视野；关闭后保持当前视野不动，需要时可按 F 聚焦选中节点或整体画布。
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={canvasAutoFocus}
+                aria-label="展开/收起文件夹时自动聚焦画布"
+                className={`relative h-[18px] w-[34px] flex-none rounded-full border transition-colors ${
+                  canvasAutoFocus ? 'border-accent/50 bg-accent/35' : 'border-white/10 bg-white/[0.06]'
+                }`}
+                onClick={() => setCanvasAutoFocus(!canvasAutoFocus)}
+              >
+                <span
+                  className={`absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full transition-all ${
+                    canvasAutoFocus ? 'left-[17px] bg-accent' : 'left-[3px] bg-muted'
+                  }`}
+                />
+              </button>
             </div>
           </Section>
 
