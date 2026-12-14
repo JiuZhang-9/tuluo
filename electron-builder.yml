@@ -1,6 +1,7 @@
 appId: com.tuluo.app
 productName: TuLuo
 copyright: Copyright © 2026 JiuZhang-9
+electronDist: node_modules/electron/dist
 directories:
   buildResources: build
   output: release
