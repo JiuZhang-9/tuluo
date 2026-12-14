@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Copy, ExternalLink, FolderOpen, Loader2, StickyNote, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { KindIcon, kindMeta } from '../lib/fileIcons'
+import { usePresence } from '../lib/presence'
 import { errorText, formatBytes, formatDate, shortenPath } from '../lib/format'
 import { versionGroupMembers } from '../lib/versions'
 import { metaForNode } from '../lib/nodeMeta'
@@ -138,7 +139,7 @@ function UnsupportedPreview({
 }
 
 export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Element | null {
-  const node = useAppStore((s) => s.previewNode)
+  const previewNode = useAppStore((s) => s.previewNode)
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const projectData = useAppStore((s) => s.projectData)
   const closePreview = useAppStore((s) => s.closePreview)
@@ -147,8 +148,12 @@ export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Ele
   const markFinalVersion = useAppStore((s) => s.markFinalVersion)
   const notify = useAppStore((s) => s.notify)
   const [noteOpen, setNoteOpen] = useState(false)
+  const lastNodeRef = useRef<FileNode | null>(null)
+  if (previewNode) lastNodeRef.current = previewNode
+  const node = previewNode ?? lastNodeRef.current
+  const { mounted, closing } = usePresence(Boolean(previewNode), 180)
 
-  if (!node) return null
+  if (!mounted || !node) return null
 
   const meta = kindMeta(node.kind)
   const url = window.tuluo.fileUrl(node.path)
@@ -175,8 +180,7 @@ export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Ele
 
   return (
     <aside
-      className="preview-panel slide-in-right"
-      key={node.path}
+      className={`preview-panel ${closing ? 'is-closing' : ''}`}
       style={{ width, flexBasis: width }}
     >
       <div className="flex items-start gap-3 border-b border-white/[0.06] px-4 py-3">
@@ -218,6 +222,7 @@ export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Ele
             className={`btn h-7 gap-1.5 px-2.5 text-[11px] ${
               nodeMeta?.finalVersion ? 'border-accent/25 bg-accent/10 text-accent' : ''
             }`}
+            disabled={Boolean(nodeMeta?.finalVersion)}
             onClick={() => markFinalVersion(node, versions.map((item) => item.node))}
           >
             <CheckCircle2 size={12.5} />

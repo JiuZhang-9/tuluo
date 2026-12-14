@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ClipboardCheck, Plus, Trash2 } from 'lucide-react'
 import type { Review, ReviewStatus } from '@shared/types'
 import { ConfirmDialog, Modal } from '../../components/Dialog'
+import { SkeletonRows } from '../../components/Skeleton'
 import { errorText, todayISO } from '../../lib/format'
 import { useAppStore } from '../../store'
 import { useContactsStore } from '../../stores/contacts'
@@ -250,6 +251,22 @@ export function ReviewsPanel(): React.JSX.Element {
         notify('error', `导出失败：${errorText(error)}`)
       }
     })()
+  }
+
+  if (!projectData) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="panel-header">
+          <div>
+            <div className="text-[13px] font-semibold text-text">审查</div>
+            <div className="mt-0.5 text-[10.5px] text-dim">正在读取项目…</div>
+          </div>
+        </div>
+        <div className="panel-scroll">
+          <SkeletonRows count={4} />
+        </div>
+      </div>
+    )
   }
 
   return (

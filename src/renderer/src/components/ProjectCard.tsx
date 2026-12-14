@@ -29,7 +29,11 @@ export function ProjectCard({
       role="button"
       tabIndex={0}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') onOpen()
+        if (event.target !== event.currentTarget) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onOpen()
+        }
       }}
     >
       <div className="flex items-start justify-between gap-2">
@@ -46,6 +50,7 @@ export function ProjectCard({
         <button
           className={`icon-btn -mr-1 -mt-1 ${confirming ? 'bg-rose/15 text-rose' : ''}`}
           title={confirming ? '再点一次确认移除' : '从图络移除'}
+          aria-label={confirming ? '再点一次确认移除' : '从图络移除'}
           onClick={(event) => {
             event.stopPropagation()
             if (confirming) onRemove()

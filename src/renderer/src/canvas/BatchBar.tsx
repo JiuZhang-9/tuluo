@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, MoveRight, Palette, Trash2, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { ConfirmDialog, MoveDialog } from '../components/Dialog'
 import { errorText, shortenPath } from '../lib/format'
+import { useOverlayEscape } from '../lib/overlay'
 import { topLevelNodes } from '../lib/selection'
 import { useAppStore } from '../store'
 
@@ -40,6 +41,17 @@ export function BatchBar(): React.JSX.Element | null {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showColors, setShowColors] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
+  const colorPopoverRef = useRef<HTMLDivElement>(null)
+  useOverlayEscape(showColors, () => setShowColors(false), 'popup')
+
+  useEffect(() => {
+    if (!showColors) return
+    const onDown = (event: MouseEvent): void => {
+      if (!colorPopoverRef.current?.contains(event.target as Node)) setShowColors(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [showColors])
 
   const nodes = useMemo(() => {
     if (!rootNode || !currentProjectId) return []
@@ -74,10 +86,9 @@ export function BatchBar(): React.JSX.Element | null {
     return () => window.removeEventListener('tuluo:batch-action', handler)
   }, [deliver])
 
-  if (nodes.length < 2) return null
-
   return (
     <>
+      {nodes.length >= 2 ? (
       <div className="batch-bar">
         <span className="flex items-center gap-1.5 pr-1 text-[11px] text-text">
           <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent/15 px-1 text-[10px] font-semibold text-accent">
@@ -98,7 +109,10 @@ export function BatchBar(): React.JSX.Element | null {
             颜色
           </button>
           {showColors ? (
-            <div className="absolute bottom-9 left-0 flex items-center gap-1.5 rounded-lg border border-white/10 bg-raised p-2 shadow-xl">
+            <div
+              ref={colorPopoverRef}
+              className="absolute bottom-9 left-0 flex items-center gap-1.5 rounded-lg border border-white/10 bg-raised p-2 shadow-xl"
+            >
               {COLORS.map((color) => (
                 <button
                   key={color}
@@ -131,16 +145,22 @@ export function BatchBar(): React.JSX.Element | null {
           打包交付
         </button>
         <button
-          className="btn h-7 gap-1.5 border-rose/25 bg-rose/8 px-2.5 text-[11px] text-rose"
+          className="btn btn-danger h-7 gap-1.5 px-2.5 text-[11px]"
           onClick={() => setConfirmDelete(true)}
         >
           <Trash2 size={12.5} />
           删除
         </button>
-        <button className="icon-btn h-7 w-7" title="取消选择" onClick={clearSelection}>
+        <button
+          className="icon-btn h-7 w-7"
+          title="取消选择"
+          aria-label="取消选择"
+          onClick={clearSelection}
+        >
           <X size={13} />
         </button>
       </div>
+      ) : null}
 
       <MoveDialog
         open={moveOpen}

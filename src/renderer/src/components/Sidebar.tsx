@@ -27,11 +27,11 @@ const NAV_ITEMS: NavItem[] = [
   { view: 'projects', label: '项目', Icon: FolderKanban },
   { view: 'search', label: '全局搜索', Icon: Search },
   { view: 'trash', label: '回收站', Icon: Trash2 },
-  { view: 'library', label: '资料库', Icon: Library, planned: true },
-  { view: 'knowledge', label: '知识库', Icon: BookOpen, planned: true },
-  { view: 'map', label: '项目地图', Icon: Map, planned: true },
+  { view: 'library', label: '资料库', Icon: Library },
+  { view: 'knowledge', label: '知识库', Icon: BookOpen },
+  { view: 'map', label: '项目地图', Icon: Map },
   { view: 'contacts', label: '通讯录', Icon: Users },
-  { view: 'agent', label: '智能体', Icon: Sparkles, planned: true }
+  { view: 'agent', label: '智能体', Icon: Sparkles }
 ]
 
 export function Sidebar(): React.JSX.Element {
@@ -58,12 +58,12 @@ export function Sidebar(): React.JSX.Element {
             <button
               key={item.view}
               className={`nav-item ${isActive(item) ? 'active' : ''}`}
+              aria-current={isActive(item) ? 'page' : undefined}
               onClick={() => setView(item.view)}
-              title={item.planned ? `${item.label} · 规划中` : item.label}
+              title={item.label}
             >
               <Icon size={15.5} strokeWidth={1.85} />
               <span className="sidebar-label">{item.label}</span>
-              {item.planned ? <span className="nav-dot" /> : null}
             </button>
           )
         })}

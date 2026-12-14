@@ -170,6 +170,7 @@ function CanvasNoteNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Elem
       <button
         className="canvas-note-close"
         title="删除便签"
+        onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation()
           removeNote(note.id)

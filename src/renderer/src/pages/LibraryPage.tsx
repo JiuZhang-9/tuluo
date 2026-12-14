@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink, FolderPlus, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ExternalLink, FolderPlus, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import type { LibraryItem, LibraryType, NodeKind } from '@shared/types'
 import { ConfirmDialog, Modal } from '../components/Dialog'
+import { SkeletonRows } from '../components/Skeleton'
 import { KindIcon } from '../lib/fileIcons'
 import { errorText, formatDate, shortenPath } from '../lib/format'
 import { useLibraryStore } from '../stores/library'
@@ -50,7 +51,7 @@ function ItemEditor({
   open: boolean
   item: LibraryItem | null
   onClose: () => void
-  onSave: (patch: Partial<LibraryItem>) => void
+  onSave: (patch: Partial<LibraryItem>) => Promise<boolean>
 }): React.JSX.Element {
   const [name, setName] = useState('')
   const [type, setType] = useState<LibraryType>('other')
@@ -58,6 +59,7 @@ function ItemEditor({
   const [tags, setTags] = useState('')
   const [description, setDescription] = useState('')
   const [status, setStatus] = useState<NonNullable<LibraryItem['status']>>('active')
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -82,9 +84,11 @@ function ItemEditor({
           </button>
           <button
             className="btn btn-primary"
-            disabled={!name.trim()}
+            disabled={!name.trim() || saving}
             onClick={() => {
-              onSave({
+              if (saving) return
+              setSaving(true)
+              void onSave({
                 id: item?.id,
                 name: name.trim(),
                 type,
@@ -95,11 +99,13 @@ function ItemEditor({
                   .filter(Boolean),
                 description: description.trim() || undefined,
                 status
+              }).then((ok) => {
+                setSaving(false)
+                if (ok) onClose()
               })
-              onClose()
             }}
           >
-            保存
+            {saving ? '保存中…' : '保存'}
           </button>
         </>
       }
@@ -205,6 +211,7 @@ export function LibraryPage(): React.JSX.Element {
   const [editorOpen, setEditorOpen] = useState(false)
   const [deleting, setDeleting] = useState<LibraryItem | null>(null)
   const [addOpen, setAddOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
 
   useEffect(() => {
     if (!loaded) void load()
@@ -225,12 +232,16 @@ export function LibraryPage(): React.JSX.Element {
   }, [items, query, type])
 
   const add = (copy = false): void => {
+    if (adding) return
+    setAdding(true)
     void (async () => {
       try {
         const count = await addFiles(copy)
         if (count > 0) notify('success', `已添加 ${count} 份资料`)
       } catch (error) {
         notify('error', `添加资料失败：${errorText(error)}`)
+      } finally {
+        setAdding(false)
       }
     })()
   }
@@ -252,7 +263,7 @@ export function LibraryPage(): React.JSX.Element {
       <aside className="flex w-[206px] flex-none flex-col border-r border-white/[0.06] bg-white/[0.012]">
         <div className="px-3 py-4">
           <div className="text-[12px] font-semibold text-text">资料库</div>
-          <div className="mt-1 text-[10px] text-dim">共 {items.length} 份资料</div>
+          <div className="mt-1 text-[10px] text-dim">共 {loaded ? items.length : '…'} 份资料</div>
         </div>
         <div className="flex flex-col gap-0.5 px-2">
           <button
@@ -280,9 +291,9 @@ export function LibraryPage(): React.JSX.Element {
           ))}
         </div>
         <div className="mt-auto p-3">
-          <button className="btn w-full" onClick={() => setAddOpen(true)}>
-            <Plus size={13.5} />
-            导入资料
+          <button className="btn w-full" disabled={adding} onClick={() => setAddOpen(true)}>
+            {adding ? <Loader2 size={13.5} className="animate-spin" /> : <Plus size={13.5} />}
+            {adding ? '导入中…' : '导入资料'}
           </button>
         </div>
       </aside>
@@ -294,7 +305,7 @@ export function LibraryPage(): React.JSX.Element {
               {type === 'all' ? '全部资料' : TYPE_LABEL[type]}
             </div>
             <div className="mt-0.5 text-[10.5px] text-dim">
-              {filtered.length} 份 · 文件仍保留在原位置或图络资料目录
+              {loaded ? filtered.length : '…'} 份 · 文件仍保留在原位置或图络资料目录
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
@@ -307,15 +318,21 @@ export function LibraryPage(): React.JSX.Element {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
-            <button className="btn btn-primary" onClick={() => setAddOpen(true)}>
-              <Plus size={14} />
+            <button className="btn btn-primary" disabled={adding} onClick={() => setAddOpen(true)}>
+              {adding ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Plus size={14} />
+              )}
               导入资料
             </button>
           </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto">
-          {filtered.length === 0 ? (
+          {!loaded || (loading && items.length === 0) ? (
+            <SkeletonRows count={5} />
+          ) : filtered.length === 0 ? (
             <div className="empty-state h-full">
               <FolderPlus size={28} className="text-dim" />
               <div className="mt-3 text-[13px] text-text">
@@ -349,16 +366,17 @@ export function LibraryPage(): React.JSX.Element {
                   return (
                     <tr
                       key={item.id}
-                      className="group cursor-pointer border-b border-white/[0.045] hover:bg-white/[0.025]"
+                      tabIndex={0}
+                      className="group cursor-pointer border-b border-white/[0.045] outline-none transition-colors hover:bg-white/[0.025] focus-visible:bg-white/[0.04]"
                       onClick={() => {
                         setEditing(item)
                         setEditorOpen(true)
                       }}
-                      onDoubleClick={() => {
-                        if (item.filePath && !item.missing) {
-                          void window.tuluo.openFile(item.filePath).catch((error: unknown) => {
-                            notify('error', errorText(error))
-                          })
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          setEditing(item)
+                          setEditorOpen(true)
                         }
                       }}
                     >
@@ -404,7 +422,7 @@ export function LibraryPage(): React.JSX.Element {
                       </td>
                       <td className="px-4 py-2.5 text-[10px] text-dim">{formatDate(item.updatedAt)}</td>
                       <td className="w-[100px] px-2 py-2.5">
-                        <div className="flex items-center justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                        <div className="flex items-center justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                           <button
                             className="icon-btn h-7 w-7"
                             title="编辑"
@@ -493,12 +511,14 @@ export function LibraryPage(): React.JSX.Element {
         open={editorOpen}
         item={editing}
         onClose={() => setEditorOpen(false)}
-        onSave={(patch) => {
-          void (async () => {
-            const saved = await saveItem(patch)
-            if (saved) notify('success', '资料已保存')
-            else notify('error', '保存失败')
-          })()
+        onSave={async (patch) => {
+          const saved = await saveItem(patch)
+          if (saved) {
+            notify('success', '资料已保存')
+            return true
+          }
+          notify('error', '保存失败')
+          return false
         }}
       />
 

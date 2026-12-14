@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, Plus, Trash2, UserRound } from 'lucide-react'
 import type { Task, TaskPriority, TaskStatus } from '@shared/types'
 import { ConfirmDialog, Modal } from '../../components/Dialog'
+import { SkeletonRows } from '../../components/Skeleton'
 import { errorText, todayISO } from '../../lib/format'
 import { useAppStore } from '../../store'
 
@@ -202,6 +203,7 @@ export function TasksPanel(): React.JSX.Element {
   const [editing, setEditing] = useState<Task | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
   const [deleting, setDeleting] = useState<Task | null>(null)
+  const [dropStatus, setDropStatus] = useState<TaskStatus | null>(null)
 
   const tasks = projectData?.tasks ?? []
 
@@ -246,6 +248,22 @@ export function TasksPanel(): React.JSX.Element {
     })()
   }
 
+  if (!projectData) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="panel-header">
+          <div>
+            <div className="text-[13px] font-semibold text-text">任务</div>
+            <div className="mt-0.5 text-[10.5px] text-dim">正在读取项目…</div>
+          </div>
+        </div>
+        <div className="panel-scroll">
+          <SkeletonRows count={4} />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="panel-header">
@@ -278,17 +296,21 @@ export function TasksPanel(): React.JSX.Element {
           {COLUMNS.map((column) => (
             <div
               key={column.status}
-              className="task-column"
+              className={`task-column ${dropStatus === column.status ? 'task-column-drop' : ''}`}
               onDragOver={(event) => {
                 if (event.dataTransfer.types.includes('text/tuluo-task')) {
                   event.preventDefault()
-                  event.currentTarget.classList.add('task-column-drop')
+                  if (dropStatus !== column.status) setDropStatus(column.status)
                 }
               }}
-              onDragLeave={(event) => event.currentTarget.classList.remove('task-column-drop')}
+              onDragLeave={(event) => {
+                const related = event.relatedTarget as Node | null
+                if (related && event.currentTarget.contains(related)) return
+                if (dropStatus === column.status) setDropStatus(null)
+              }}
               onDrop={(event) => {
                 event.preventDefault()
-                event.currentTarget.classList.remove('task-column-drop')
+                setDropStatus(null)
                 const taskId = event.dataTransfer.getData('text/tuluo-task')
                 if (!taskId) return
                 updateProjectData((data) => ({

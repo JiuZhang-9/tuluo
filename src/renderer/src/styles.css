@@ -203,6 +203,7 @@ button {
   position: relative;
 }
 
+@layer components {
 .nav-item {
   display: flex;
   align-items: center;
@@ -293,6 +294,17 @@ button {
   color: #e8eaf0;
 }
 
+.btn-danger {
+  border-color: rgba(255, 123, 138, 0.32);
+  background: rgba(255, 123, 138, 0.1);
+  color: #ff8d99;
+}
+
+.btn-danger:hover {
+  border-color: rgba(255, 123, 138, 0.55);
+  background: rgba(255, 123, 138, 0.16);
+}
+
 .icon-btn {
   width: 30px;
   height: 30px;
@@ -308,6 +320,15 @@ button {
 .icon-btn:hover {
   background: rgba(255, 255, 255, 0.07);
   color: #e8eaf0;
+}
+
+.icon-btn:active {
+  transform: translateY(1px);
+}
+
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .input {
@@ -386,6 +407,7 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: #9aa2b3;
   background: rgba(255, 255, 255, 0.035);
+}
 }
 
 .empty-state {
@@ -1609,4 +1631,298 @@ button {
 .node-action:hover {
   background: rgba(255, 255, 255, 0.08);
   color: #e6ebf4;
+}
+
+.canvas-flow-host {
+  position: absolute;
+  inset: 0;
+}
+
+/* Smoothly glide nodes when the tree layout reflows (expansion, collapse, etc.).
+   Dragging disables this so nodes stay locked to the pointer. */
+.canvas-flow-host .react-flow__node {
+  transition: transform 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.canvas-flow-host.is-dragging .react-flow__node {
+  transition: none;
+}
+
+/* ---------- Interaction polish ---------- */
+
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:where(button, [role="button"], a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid rgba(61, 220, 151, 0.55);
+  outline-offset: 2px;
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.context-menu {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+
+.context-item {
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.context-item:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.search-result.active {
+  background: rgba(61, 220, 151, 0.08);
+  box-shadow: inset 2px 0 0 rgba(61, 220, 151, 0.55);
+}
+
+.search-result {
+  transition: background 0.1s ease;
+}
+
+.tab-btn {
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.sidebar {
+  overflow: hidden;
+  transition: width 0.18s ease, flex-basis 0.18s ease, padding 0.18s ease;
+}
+
+.preview-panel {
+  animation: preview-panel-in 0.18s ease-out;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.preview-panel.is-closing {
+  opacity: 0;
+  transform: translateX(14px);
+  pointer-events: none;
+}
+
+@keyframes preview-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.preview-resize-handle {
+  transition: background 0.12s ease, width 0.12s ease;
+}
+
+.preview-resize-handle:hover,
+.preview-resize-handle.active {
+  background: rgba(61, 220, 151, 0.35);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+  animation: modal-backdrop-in 0.15s ease-out;
+}
+
+.modal-backdrop.is-closing {
+  animation: modal-backdrop-out 0.15s ease-in forwards;
+}
+
+.modal-card {
+  max-height: 86vh;
+  overflow: hidden;
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.04);
+  animation: modal-card-in 0.16s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.modal-card.is-closing {
+  animation: modal-card-out 0.14s ease-in forwards;
+}
+
+@keyframes modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modal-card-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+}
+
+.page-enter {
+  animation: page-in 0.18s ease-out;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.batch-bar {
+  animation: batch-bar-in 0.16s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+@keyframes batch-bar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.toast {
+  bottom: 72px;
+  animation: toast-in 0.18s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .canvas-flow-host .react-flow__node {
+    transition: none !important;
+  }
+}
+
+.toast-stack {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast-stack .toast {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  pointer-events: auto;
+  animation: toast-pop 0.18s ease-out;
+}
+
+.toast-stack .toast.is-closing {
+  animation: toast-out 0.16s ease-in forwards;
+}
+
+@keyframes toast-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.035) 25%,
+    rgba(255, 255, 255, 0.075) 37%,
+    rgba(255, 255, 255, 0.035) 63%
+  );
+  background-size: 400% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+.page-enter {
+  min-height: 0;
+}
+
+.page-enter > * {
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
+.canvas-flow-host.is-dragging .react-flow__node.dragging,
+.canvas-flow-host .react-flow__node.dragging {
+  transition: none !important;
 }

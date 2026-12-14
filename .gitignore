@@ -11,3 +11,5 @@ desktop.ini
 .env.local
 
 .devdata/
+
+.zcode/

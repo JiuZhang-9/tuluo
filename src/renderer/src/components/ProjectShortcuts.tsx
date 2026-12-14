@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FileNode } from '@shared/types'
 import { metaForNode } from '../lib/nodeMeta'
 import { topLevelNodes } from '../lib/selection'
+import { hasOpenOverlay } from '../lib/overlay'
 import { useAppStore } from '../store'
 import { ConfirmDialog, PromptDialog } from './Dialog'
 
@@ -50,14 +51,16 @@ export function ProjectShortcuts(): React.JSX.Element {
   useEffect(() => {
     if (projectTab !== 'canvas') return
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.isComposing) return
       const target = event.target as HTMLElement | null
+      const tag = target?.tagName
       const typing =
-        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable
-      if (typing) return
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable)
+      if (typing || hasOpenOverlay()) return
       if (event.ctrlKey || event.metaKey) {
         if (event.key.toLowerCase() === 'a') {
           event.preventDefault()
-          selectAllVisible()
+          window.dispatchEvent(new CustomEvent('tuluo:select-all-visible'))
         }
         return
       }
@@ -77,7 +80,7 @@ export function ProjectShortcuts(): React.JSX.Element {
         const file = selectedNodes.find((node) => !node.isDirectory)
         if (!file) return
         event.preventDefault()
-        previewFile(file)
+        previewFile(file, { keepSelection: true })
         return
       }
       if (event.key.toLowerCase() === 'n') {
@@ -92,7 +95,6 @@ export function ProjectShortcuts(): React.JSX.Element {
   }, [
     projectTab,
     selectedNodes,
-    selectAllVisible,
     previewFile
   ])
 

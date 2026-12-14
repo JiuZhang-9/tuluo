@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Folder, FileText, RotateCcw, Trash2 } from 'lucide-react'
+import { Folder, FileText, Loader2, RotateCcw, Trash2 } from 'lucide-react'
 import type { TrashEntry } from '@shared/types'
 import { ConfirmDialog } from '../components/Dialog'
+import { SkeletonRows } from '../components/Skeleton'
 import { errorText, formatDate, shortenPath } from '../lib/format'
 import { useAppStore } from '../store'
 
@@ -10,6 +11,9 @@ export function TrashPage(): React.JSX.Element {
   const notify = useAppStore((s) => s.notify)
   const [entries, setEntries] = useState<TrashEntry[]>([])
   const [loading, setLoading] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [emptying, setEmptying] = useState(false)
   const [emptyConfirm, setEmptyConfirm] = useState(false)
 
   const load = async (): Promise<void> => {
@@ -20,6 +24,7 @@ export function TrashPage(): React.JSX.Element {
       notify('error', `读取回收站失败：${errorText(error)}`)
     } finally {
       setLoading(false)
+      setLoaded(true)
     }
   }
 
@@ -28,6 +33,8 @@ export function TrashPage(): React.JSX.Element {
   }, [])
 
   const restore = (entry: TrashEntry): void => {
+    if (busyId) return
+    setBusyId(entry.id)
     void (async () => {
       try {
         const result = await window.tuluo.restoreTrash(entry.id)
@@ -44,11 +51,15 @@ export function TrashPage(): React.JSX.Element {
         }
       } catch (error) {
         notify('error', `恢复失败：${errorText(error)}`)
+      } finally {
+        setBusyId(null)
       }
     })()
   }
 
   const empty = (): void => {
+    if (emptying) return
+    setEmptying(true)
     void (async () => {
       try {
         const count = await window.tuluo.emptyTrash()
@@ -56,6 +67,8 @@ export function TrashPage(): React.JSX.Element {
         notify('success', `已永久删除 ${count} 项`)
       } catch (error) {
         notify('error', `清空失败：${errorText(error)}`)
+      } finally {
+        setEmptying(false)
       }
     })()
   }
@@ -66,27 +79,29 @@ export function TrashPage(): React.JSX.Element {
         <div>
           <div className="text-[13px] font-semibold text-text">回收站</div>
           <div className="mt-0.5 text-[10.5px] text-dim">
-            共 {entries.length} 项 · 删除的文件会先放到这里，恢复后回到原位置
+            共 {loaded ? entries.length : '…'} 项 · 删除的文件会先放到这里，恢复后回到原位置
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <button className="btn" onClick={() => void load()} disabled={loading}>
-            <RotateCcw size={13.5} />
+          <button className="btn" onClick={() => void load()} disabled={loading || !loaded}>
+            <RotateCcw size={13.5} className={loading ? 'animate-spin' : undefined} />
             刷新
           </button>
           <button
-            className="btn border-rose/25 bg-rose/8 text-rose"
-            disabled={entries.length === 0}
+            className="btn btn-danger"
+            disabled={entries.length === 0 || emptying}
             onClick={() => setEmptyConfirm(true)}
           >
-            <Trash2 size={13.5} />
+            {emptying ? <Loader2 size={13.5} className="animate-spin" /> : <Trash2 size={13.5} />}
             清空回收站
           </button>
         </div>
       </div>
 
       <div className="panel-scroll">
-        {entries.length === 0 ? (
+        {!loaded ? (
+          <SkeletonRows count={4} />
+        ) : entries.length === 0 ? (
           <div className="empty-state">
             <Trash2 size={30} className="text-dim" />
             <div className="mt-3 text-[13px] text-text">回收站是空的</div>
@@ -124,9 +139,14 @@ export function TrashPage(): React.JSX.Element {
                 </div>
                 <button
                   className="btn h-7 flex-none gap-1.5 px-2.5 text-[11px]"
+                  disabled={busyId !== null}
                   onClick={() => restore(entry)}
                 >
-                  <RotateCcw size={12} />
+                  {busyId === entry.id ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <RotateCcw size={12} />
+                  )}
                   恢复
                 </button>
               </div>
@@ -143,8 +163,8 @@ export function TrashPage(): React.JSX.Element {
         danger
         onClose={() => setEmptyConfirm(false)}
         onConfirm={() => {
-          empty()
           setEmptyConfirm(false)
+          empty()
         }}
       />
     </div>

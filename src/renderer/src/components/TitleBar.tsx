@@ -27,7 +27,7 @@ export function TitleBar(): React.JSX.Element {
 
   useEffect(() => window.tuluo.onWindowMaximized(setMaximized), [])
 
-  const showProject = Boolean(project && (view === 'project' || view === 'settings'))
+  const showProject = Boolean(project && view === 'project')
 
   return (
     <header

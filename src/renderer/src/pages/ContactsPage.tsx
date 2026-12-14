@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Trash2, UserRound, Users } from 'lucide-react'
 import type { Contact } from '@shared/types'
 import { ConfirmDialog, Modal } from '../components/Dialog'
+import { SkeletonRows } from '../components/Skeleton'
 import { useContactsStore } from '../stores/contacts'
 import { useAppStore } from '../store'
 import { errorText } from '../lib/format'
@@ -164,6 +165,7 @@ function ContactEditor({
 export function ContactsPage(): React.JSX.Element {
   const items = useContactsStore((s) => s.items)
   const loaded = useContactsStore((s) => s.loaded)
+  const loading = useContactsStore((s) => s.loading)
   const load = useContactsStore((s) => s.load)
   const remove = useContactsStore((s) => s.remove)
   const notify = useAppStore((s) => s.notify)
@@ -196,7 +198,7 @@ export function ContactsPage(): React.JSX.Element {
         <div>
           <div className="text-[13px] font-semibold text-text">通讯录</div>
           <div className="mt-0.5 text-[10.5px] text-dim">
-            共 {items.length} 人 · {units} 个单位 · 可在项目里设置角色
+            共 {loaded ? items.length : '…'} 人 · {loaded ? units : '…'} 个单位 · 可在项目里设置角色
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
@@ -223,7 +225,9 @@ export function ContactsPage(): React.JSX.Element {
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
-        {filtered.length === 0 ? (
+        {!loaded || (loading && items.length === 0) ? (
+          <SkeletonRows count={5} />
+        ) : filtered.length === 0 ? (
           <div className="empty-state h-full">
             <Users size={28} className="text-dim" />
             <div className="mt-3 text-[13px] text-text">
@@ -248,10 +252,18 @@ export function ContactsPage(): React.JSX.Element {
               {filtered.map((contact) => (
                 <tr
                   key={contact.id}
-                  className="group cursor-pointer border-b border-white/[0.045] hover:bg-white/[0.025]"
+                  tabIndex={0}
+                  className="group cursor-pointer border-b border-white/[0.045] outline-none transition-colors hover:bg-white/[0.025] focus-visible:bg-white/[0.04]"
                   onClick={() => {
                     setEditing(contact)
                     setEditorOpen(true)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      setEditing(contact)
+                      setEditorOpen(true)
+                    }
                   }}
                 >
                   <td className="px-4 py-2.5">
@@ -288,7 +300,7 @@ export function ContactsPage(): React.JSX.Element {
                   </td>
                   <td className="w-10 px-2 py-2.5">
                     <button
-                      className="icon-btn h-7 w-7 opacity-0 transition-opacity group-hover:opacity-100"
+                      className="icon-btn h-7 w-7 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                       title="删除"
                       onClick={(event) => {
                         event.stopPropagation()

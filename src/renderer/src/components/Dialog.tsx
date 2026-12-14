@@ -1,8 +1,26 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode
+} from 'react'
 import { ChevronRight, Folder, Search, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { useAppStore } from '../store'
 import { shortenPath } from '../lib/format'
+import { useOverlayEscape } from '../lib/overlay'
+import { usePresence } from '../lib/presence'
+
+function focusableIn(root: HTMLElement): HTMLElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((element) => element.offsetParent !== null || element === document.activeElement)
+}
 
 export function Modal({
   open,
@@ -19,31 +37,75 @@ export function Modal({
   footer?: ReactNode
   width?: number
 }): React.JSX.Element | null {
+  const { mounted, closing } = usePresence(open, 150)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  useOverlayEscape(open, onClose, 'modal')
+
   useEffect(() => {
     if (!open) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
+    previousFocusRef.current = document.activeElement as HTMLElement | null
+    const timer = setTimeout(() => {
+      const root = dialogRef.current
+      if (!root || root.contains(document.activeElement)) return
+      const target =
+        root.querySelector<HTMLElement>('[data-autofocus]') ??
+        root.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select') ??
+        root.querySelector<HTMLElement>('button:not(:disabled)')
+      ;(target ?? root).focus()
+    }, 0)
+    return () => {
+      clearTimeout(timer)
+      const previous = previousFocusRef.current
+      if (previous && document.contains(previous)) {
+        previous.focus({ preventScroll: true })
+      }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, onClose])
+  }, [open])
 
-  if (!open) return null
+  if (!mounted) return null
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'Tab') return
+    const root = dialogRef.current
+    if (!root) return
+    const items = focusableIn(root)
+    if (items.length === 0) {
+      event.preventDefault()
+      root.focus()
+      return
+    }
+    const first = items[0]
+    const last = items[items.length - 1]
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
 
   return (
     <div
-      className="fixed inset-0 z-[80] grid place-items-center bg-black/55 p-6 backdrop-blur-[2px]"
+      className={`modal-backdrop ${closing ? 'is-closing' : ''}`}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target === event.currentTarget && !closing) onClose()
       }}
     >
       <div
-        className="card max-h-[86vh] overflow-hidden shadow-2xl"
+        ref={dialogRef}
+        className={`card modal-card ${closing ? 'is-closing' : ''}`}
         style={{ width, maxWidth: '92vw' }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
       >
         <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-3.5">
           <div className="text-[13px] font-medium text-text">{title}</div>
-          <button className="icon-btn -mr-1" onClick={onClose}>
+          <button className="icon-btn -mr-1" title="关闭" aria-label="关闭" onClick={onClose}>
             <X size={15} />
           </button>
         </div>
@@ -82,14 +144,13 @@ export function PromptDialog({
   const [value, setValue] = useState(defaultValue)
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
     setValue(defaultValue)
-    const timer = setTimeout(() => {
-      inputRef.current?.focus()
-      inputRef.current?.select()
-    }, 40)
-    return () => clearTimeout(timer)
+    const element = inputRef.current
+    if (!element) return
+    element.focus()
+    element.select()
   }, [open, defaultValue])
 
   const submit = (): void => {
@@ -121,22 +182,33 @@ export function PromptDialog({
           ref={(element) => {
             inputRef.current = element
           }}
+          data-autofocus
           className="input mt-2 h-28 w-full resize-none py-2"
           value={value}
           placeholder={placeholder}
           onChange={(event) => setValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+              event.preventDefault()
+              submit()
+            }
+          }}
         />
       ) : (
         <input
           ref={(element) => {
             inputRef.current = element
           }}
+          data-autofocus
           className="input mt-2 w-full"
           value={value}
           placeholder={placeholder}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') submit()
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              submit()
+            }
           }}
         />
       )}
@@ -172,7 +244,7 @@ export function ConfirmDialog({
             取消
           </button>
           <button
-            className={`btn ${danger ? 'border-rose/30 bg-rose/10 text-rose' : 'btn-primary'}`}
+            className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
             onClick={() => {
               onConfirm()
               onClose()
@@ -246,6 +318,12 @@ export function MoveDialog({
   if (nodes.length === 0) return null
   const label = nodes.length === 1 ? nodes[0].name : `${nodes.length} 项`
 
+  const confirm = (): void => {
+    if (!selected) return
+    onMove(selected)
+    onClose()
+  }
+
   return (
     <Modal
       open={open}
@@ -256,14 +334,7 @@ export function MoveDialog({
           <button className="btn" onClick={onClose}>
             取消
           </button>
-          <button
-            className="btn btn-primary"
-            disabled={!selected}
-            onClick={() => {
-              if (selected) onMove(selected)
-              onClose()
-            }}
-          >
+          <button className="btn btn-primary" disabled={!selected} onClick={confirm}>
             {confirmText}
           </button>
         </>
@@ -272,28 +343,40 @@ export function MoveDialog({
       <div className="relative">
         <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-dim" />
         <input
+          data-autofocus
           className="input w-full pl-8"
           value={query}
           placeholder="搜索文件夹…"
           onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && selected) {
+              event.preventDefault()
+              confirm()
+            }
+          }}
         />
       </div>
       <div className="mt-3 max-h-[300px] overflow-auto rounded-lg border border-white/[0.06]">
         {folders.map((folder) => {
-          const depth =
+          const relative =
             folder.path === rootNode?.path
-              ? 0
-              : folder.path
-                  .slice(rootNode?.path.length ?? 0)
-                  .split(/[\/]/)
-                  .filter(Boolean).length
+              ? ''
+              : folder.path.slice(rootNode?.path.length ?? 0)
+          const depth = relative
+            .split(/[\\/]/)
+            .filter(Boolean).length
           return (
             <button
               key={folder.path}
-              className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[11.5px] ${
+              className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[11.5px] transition-colors ${
                 selected === folder.path ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-white/5'
               }`}
               onClick={() => setSelected(folder.path)}
+              onDoubleClick={() => {
+                setSelected(folder.path)
+                onMove(folder.path)
+                onClose()
+              }}
               title={folder.path}
             >
               <span style={{ width: depth * 12 }} />

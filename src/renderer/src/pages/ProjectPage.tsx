@@ -38,8 +38,13 @@ export function ProjectPage(): React.JSX.Element {
   const setProjectTab = useAppStore((s) => s.setProjectTab)
   const setView = useAppStore((s) => s.setView)
   const previewNode = useAppStore((s) => s.previewNode)
-  const [previewWidth, setPreviewWidth] = useState(440)
-  const openProject = useAppStore((s) => s.openProject)
+  const refreshProject = useAppStore((s) => s.refreshProject)
+  const [previewWidth, setPreviewWidth] = useState(() => {
+    const saved = Number(window.localStorage.getItem('tuluo.previewWidth'))
+    return Number.isFinite(saved) && saved >= 320 && saved <= 760 ? saved : 440
+  })
+  const [refreshing, setRefreshing] = useState(false)
+  const [resizing, setResizing] = useState(false)
   const notify = useAppStore((s) => s.notify)
 
   const project = projects.find((item) => item.id === currentProjectId)
@@ -66,15 +71,19 @@ export function ProjectPage(): React.JSX.Element {
   }
 
   const refresh = (): void => {
+    if (refreshing) return
+    setRefreshing(true)
     void (async () => {
       try {
         await window.tuluo.updateProject(project.id, {
           expandedPaths: Object.keys(expandedDirs)
         })
-        await openProject(project.id)
-        notify('success', '项目已刷新')
+        const ok = await refreshProject()
+        if (ok) notify('success', '项目已刷新')
       } catch (error) {
         notify('error', `刷新失败：${errorText(error)}`)
+      } finally {
+        setRefreshing(false)
       }
     })()
   }
@@ -83,15 +92,29 @@ export function ProjectPage(): React.JSX.Element {
     event.preventDefault()
     const startX = event.clientX
     const startWidth = previewWidth
+    const previousUserSelect = document.body.style.userSelect
+    const previousCursor = document.body.style.cursor
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = 'col-resize'
+    setResizing(true)
+    let latest = startWidth
     const onMove = (moveEvent: MouseEvent): void => {
-      setPreviewWidth(Math.min(760, Math.max(320, startWidth + (startX - moveEvent.clientX))))
+      latest = Math.min(760, Math.max(320, startWidth + (startX - moveEvent.clientX)))
+      setPreviewWidth(latest)
     }
-    const onUp = (): void => {
+    const cleanup = (): void => {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
+      window.removeEventListener('blur', onUp)
+      document.body.style.userSelect = previousUserSelect
+      document.body.style.cursor = previousCursor
+      setResizing(false)
+      window.localStorage.setItem('tuluo.previewWidth', String(latest))
     }
+    const onUp = (): void => cleanup()
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
+    window.addEventListener('blur', onUp)
   }
 
   return (
@@ -121,8 +144,14 @@ export function ProjectPage(): React.JSX.Element {
             <FolderOpen size={14} />
             打开文件夹
           </button>
-          <button className="icon-btn" title="刷新项目" onClick={refresh}>
-            <RefreshCw size={14.5} />
+          <button
+            className="icon-btn"
+            title="刷新项目"
+            aria-label="刷新项目"
+            disabled={refreshing}
+            onClick={refresh}
+          >
+            <RefreshCw size={14.5} className={refreshing ? 'animate-spin' : undefined} />
           </button>
         </div>
       </header>
@@ -146,24 +175,48 @@ export function ProjectPage(): React.JSX.Element {
         </span>
       </div>
 
-      <div className="flex min-h-0 flex-1">
-        {projectTab === 'canvas' ? (
-          <>
-            <div className="canvas-wrap">
-              <MindCanvas key={project.id} />
-            </div>
-            {previewNode ? (
-              <div className="preview-resize-handle" onMouseDown={startResize} />
-            ) : null}
-            <PreviewPanel width={previewWidth} />
-            <ProjectShortcuts />
-            <CommandPalette />
-          </>
-        ) : null}
-        {projectTab === 'tasks' ? <TasksPanel /> : null}
-        {projectTab === 'reviews' ? <ReviewsPanel /> : null}
-        {projectTab === 'timeline' ? <TimelinePanel /> : null}
-        {projectTab === 'info' ? <ProjectInfoPanel /> : null}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div
+          className={`absolute inset-0 flex ${projectTab === 'canvas' ? '' : 'pointer-events-none invisible'}`}
+          inert={projectTab !== 'canvas'}
+        >
+          <div className="canvas-wrap">
+            <MindCanvas key={project.id} />
+          </div>
+          {previewNode ? (
+            <div
+              className={`preview-resize-handle ${resizing ? 'active' : ''}`}
+              onMouseDown={startResize}
+            />
+          ) : null}
+          <PreviewPanel width={previewWidth} />
+        </div>
+        <div
+          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'tasks' ? '' : 'pointer-events-none invisible'}`}
+          inert={projectTab !== 'tasks'}
+        >
+          <TasksPanel />
+        </div>
+        <div
+          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'reviews' ? '' : 'pointer-events-none invisible'}`}
+          inert={projectTab !== 'reviews'}
+        >
+          <ReviewsPanel />
+        </div>
+        <div
+          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'timeline' ? '' : 'pointer-events-none invisible'}`}
+          inert={projectTab !== 'timeline'}
+        >
+          <TimelinePanel />
+        </div>
+        <div
+          className={`absolute inset-0 flex flex-col overflow-hidden ${projectTab === 'info' ? '' : 'pointer-events-none invisible'}`}
+          inert={projectTab !== 'info'}
+        >
+          <ProjectInfoPanel />
+        </div>
+        <ProjectShortcuts />
+        <CommandPalette />
       </div>
     </div>
   )

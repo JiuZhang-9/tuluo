@@ -56,15 +56,17 @@ interface AppState {
   loadingDirs: Record<string, true>
   selectedPath: string | null
   selectedPaths: string[]
+  selectionAnchor: string | null
   previewNode: FileNode | null
   focusPath: string | null
   focusDir: string | null
+  projectLoading: boolean
   searchQuery: string
   searchResults: FileNode[]
   searchTruncated: boolean
   searching: boolean
   updateStatus: UpdateStatus
-  toast: ToastMessage | null
+  toasts: ToastMessage[]
   projectData: ProjectData | null
   projectTab: ProjectTab
   undoStack: UndoAction[]
@@ -73,7 +75,8 @@ interface AppState {
   bootstrap: () => Promise<void>
   refreshProjects: () => Promise<void>
   createProject: () => Promise<void>
-  openProject: (id: string) => Promise<void>
+  openProject: (id: string, options?: { tab?: ProjectTab }) => Promise<void>
+  refreshProject: () => Promise<boolean>
   closeProject: () => void
   removeProject: (id: string) => Promise<void>
   setView: (view: ViewName) => void
@@ -83,10 +86,13 @@ interface AppState {
   toggleDir: (node: FileNode) => Promise<void>
   collapseAll: (keepPath: string) => void
   selectNode: (node: FileNode, mode?: 'single' | 'toggle' | 'add') => void
-  setSelection: (paths: string[]) => void
-  selectAllVisible: () => void
+  setSelection: (
+    paths: string[],
+    options?: { anchor?: string | null; active?: string | null }
+  ) => void
+  selectAllVisible: (paths?: string[]) => void
   clearSelection: () => void
-  previewFile: (node: FileNode) => void
+  previewFile: (node: FileNode, options?: { keepSelection?: boolean }) => void
   closePreview: () => void
   setFocusDir: (path: string | null) => void
   focusUp: () => void
@@ -97,6 +103,7 @@ interface AppState {
   checkUpdates: () => Promise<void>
   installUpdate: () => Promise<void>
   notify: (kind: ToastKind, text: string) => void
+  dismissToast: (id: number) => void
 
   loadProjectData: (id: string) => Promise<void>
   updateProjectData: (updater: (data: ProjectData) => ProjectData) => void
@@ -211,6 +218,102 @@ function makeRootNode(project: Project): FileNode {
   }
 }
 
+type PathBoundFields = Pick<
+  AppState,
+  | 'childrenByDir'
+  | 'expandedDirs'
+  | 'loadingDirs'
+  | 'projectData'
+  | 'selectedPath'
+  | 'selectedPaths'
+  | 'selectionAnchor'
+  | 'previewNode'
+  | 'focusPath'
+  | 'focusDir'
+>
+
+function remapPathBoundFields(
+  state: PathBoundFields,
+  oldPath: string,
+  newPath: string
+): PathBoundFields {
+  const childrenByDir: Record<string, FileNode[]> = {}
+  for (const [key, list] of Object.entries(state.childrenByDir)) {
+    childrenByDir[remapValue(key, oldPath, newPath)] = list.map((item) =>
+      remapNode(item, oldPath, newPath)
+    )
+  }
+  const expandedDirs: Record<string, true> = {}
+  for (const key of Object.keys(state.expandedDirs)) {
+    expandedDirs[remapValue(key, oldPath, newPath)] = true
+  }
+  const loadingDirs: Record<string, true> = {}
+  for (const key of Object.keys(state.loadingDirs)) {
+    loadingDirs[remapValue(key, oldPath, newPath)] = true
+  }
+  const projectData = state.projectData
+    ? {
+        ...state.projectData,
+        nodeMeta: Object.fromEntries(
+          Object.entries(state.projectData.nodeMeta).map(([key, meta]) => [
+            remapValue(key, oldPath, newPath),
+            meta
+          ])
+        )
+      }
+    : null
+  return {
+    childrenByDir,
+    expandedDirs,
+    loadingDirs,
+    projectData,
+    selectedPath: state.selectedPath ? remapValue(state.selectedPath, oldPath, newPath) : null,
+    selectedPaths: state.selectedPaths.map((path) => remapValue(path, oldPath, newPath)),
+    selectionAnchor: state.selectionAnchor
+      ? remapValue(state.selectionAnchor, oldPath, newPath)
+      : null,
+    previewNode: state.previewNode ? remapNode(state.previewNode, oldPath, newPath) : null,
+    focusPath: state.focusPath ? remapValue(state.focusPath, oldPath, newPath) : null,
+    focusDir: state.focusDir ? remapValue(state.focusDir, oldPath, newPath) : null
+  }
+}
+
+async function performRenamePath(oldPath: string, newName: string): Promise<FileNode> {
+  const projectId = useAppStore.getState().currentProjectId
+  if (!projectId) throw new Error('项目未打开')
+  const updated = await api.renameNode(oldPath, newName)
+  const newPath = updated.path
+  useAppStore.setState((state) => {
+    if (state.currentProjectId !== projectId) return {}
+    const next = remapPathBoundFields(state, oldPath, newPath)
+    if (next.projectData) scheduleDataSave(projectId, next.projectData)
+    return next
+  })
+  await useAppStore.getState().reloadDir(dirName(oldPath))
+  schedulePersist()
+  return updated
+}
+
+async function performMovePath(oldPath: string, destDir: string): Promise<FileNode> {
+  const projectId = useAppStore.getState().currentProjectId
+  if (!projectId) throw new Error('项目未打开')
+  const updated = await api.moveNode(oldPath, destDir)
+  const newPath = updated.path
+  useAppStore.setState((state) => {
+    if (state.currentProjectId !== projectId) return {}
+    const next = remapPathBoundFields(state, oldPath, newPath)
+    if (next.projectData) scheduleDataSave(projectId, next.projectData)
+    return next
+  })
+  const oldParent = dirName(oldPath)
+  await Promise.all([
+    useAppStore.getState().reloadDir(oldParent),
+    destDir !== oldParent ? useAppStore.getState().reloadDir(destDir) : Promise.resolve()
+  ])
+  schedulePersist()
+  return updated
+}
+
 function schedulePersist(): void {
   if (persistTimer) clearTimeout(persistTimer)
   persistTimer = setTimeout(() => {
@@ -243,15 +346,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
   loadingDirs: {},
   selectedPath: null,
   selectedPaths: [],
+  selectionAnchor: null,
   previewNode: null,
   focusPath: null,
   focusDir: null,
+  projectLoading: false,
   searchQuery: '',
   searchResults: [],
   searchTruncated: false,
   searching: false,
   updateStatus: { state: 'idle' },
-  toast: null,
+  toasts: [],
   projectData: null,
   projectTab: 'canvas',
   undoStack: [],
@@ -329,7 +434,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
-  openProject: async (id) => {
+  openProject: async (id, options) => {
     const project = get().projects.find((p) => p.id === id)
     if (!project) {
       get().notify('error', '项目不存在')
@@ -353,15 +458,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
       loadingDirs: {},
       selectedPath: null,
       selectedPaths: [],
+      selectionAnchor: null,
       previewNode: null,
       focusPath: null,
       focusDir: null,
+      projectLoading: true,
       searchQuery: '',
       searchResults: [],
       searchTruncated: false,
       searching: false,
       projectData: null,
-      projectTab: 'canvas',
+      projectTab: options?.tab ?? 'canvas',
       undoStack: sameProject ? get().undoStack : [],
       redoStack: sameProject ? get().redoStack : []
     })
@@ -379,43 +486,93 @@ export const useAppStore = create<AppState>()((set, get) => ({
       .catch(() => undefined)
 
     const root = get().rootNode
-    if (!root) return
-
-    try {
-      const result = await api.scan(id, root.path)
-      if (get().currentProjectId !== id) return
-      set((state) => ({ childrenByDir: { ...state.childrenByDir, [root.path]: result.children } }))
-      get().migrateNodeMeta(result.children)
-      if (result.truncated) {
-        get().notify('info', '项目根目录文件太多，已加载前 5000 项')
-      }
-    } catch (error) {
-      get().notify('error', `读取项目文件夹失败：${errorText(error)}`)
+    if (!root) {
+      if (get().currentProjectId === id) set({ projectLoading: false })
       return
     }
 
-    const saved = project.expandedPaths
-      .filter((p) => p && p !== project.rootPath)
-      .sort((a, b) => a.split(/[\\/]/).length - b.split(/[\\/]/).length)
-      .slice(0, 120)
-
-    for (const dirPath of saved) {
-      if (get().currentProjectId !== id) return
-      if (get().childrenByDir[dirPath]) {
-        set((state) => ({ expandedDirs: { ...state.expandedDirs, [dirPath]: true } }))
-        continue
-      }
+    try {
       try {
-        const result = await api.scan(id, dirPath)
+        const result = await api.scan(id, root.path)
         if (get().currentProjectId !== id) return
-        set((state) => ({
-          childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
-          expandedDirs: { ...state.expandedDirs, [dirPath]: true }
-        }))
+        set((state) => ({ childrenByDir: { ...state.childrenByDir, [root.path]: result.children } }))
         get().migrateNodeMeta(result.children)
-      } catch {
-        // Folder may have been moved or deleted; skip it.
+        if (result.truncated) {
+          get().notify('info', '项目根目录文件太多，已加载前 5000 项')
+        }
+      } catch (error) {
+        get().notify('error', `读取项目文件夹失败：${errorText(error)}`)
+        return
       }
+
+      const saved = project.expandedPaths
+        .filter((p) => p && p !== project.rootPath)
+        .sort((a, b) => a.split(/[\\/]/).length - b.split(/[\\/]/).length)
+        .slice(0, 120)
+
+      for (const dirPath of saved) {
+        if (get().currentProjectId !== id) return
+        if (get().childrenByDir[dirPath]) {
+          set((state) => ({ expandedDirs: { ...state.expandedDirs, [dirPath]: true } }))
+          continue
+        }
+        try {
+          const result = await api.scan(id, dirPath)
+          if (get().currentProjectId !== id) return
+          set((state) => ({
+            childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
+            expandedDirs: { ...state.expandedDirs, [dirPath]: true }
+          }))
+          get().migrateNodeMeta(result.children)
+        } catch {
+          // Folder may have been moved or deleted; skip it.
+        }
+      }
+    } finally {
+      if (get().currentProjectId === id) set({ projectLoading: false })
+    }
+  },
+
+  refreshProject: async () => {
+    const state = get()
+    const projectId = state.currentProjectId
+    const rootNode = state.rootNode
+    if (!projectId || !rootNode) return false
+    try {
+      const dirs = new Set<string>([
+        rootNode.path,
+        ...Object.keys(state.expandedDirs),
+        ...Object.keys(state.childrenByDir)
+      ])
+      const scans = await Promise.all(
+        [...dirs].map(async (dir) => {
+          try {
+            const result = await api.scan(projectId, dir)
+            return { dir, children: result.children }
+          } catch {
+            return null
+          }
+        })
+      )
+      if (get().currentProjectId !== projectId) return false
+      const childrenByDir: Record<string, FileNode[]> = {}
+      for (const item of scans) {
+        if (item) childrenByDir[item.dir] = item.children
+      }
+      if (!childrenByDir[rootNode.path]) {
+        get().notify('error', '刷新项目失败：无法读取项目根目录')
+        return false
+      }
+      const expandedDirs: Record<string, true> = {}
+      for (const dir of Object.keys(get().expandedDirs)) {
+        if (dir === rootNode.path || childrenByDir[dir]) expandedDirs[dir] = true
+      }
+      set({ childrenByDir, expandedDirs })
+      get().migrateNodeMeta(childrenByDir[rootNode.path])
+      return true
+    } catch (error) {
+      get().notify('error', `刷新项目失败：${errorText(error)}`)
+      return false
     }
   },
 
@@ -433,9 +590,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
       loadingDirs: {},
       selectedPath: null,
       selectedPaths: [],
+      selectionAnchor: null,
       previewNode: null,
       focusPath: null,
       focusDir: null,
+      projectLoading: false,
       searchQuery: '',
       searchResults: [],
       searching: false,
@@ -515,21 +674,38 @@ export const useAppStore = create<AppState>()((set, get) => ({
     schedulePersist()
   },
 
-  setSelection: (paths) => {
+  setSelection: (paths, options) => {
     const unique = [...new Set(paths.filter(Boolean))]
     const current = get().selectedPaths
-    if (
+    const currentAnchor = get().selectionAnchor
+    const anchor =
+      options && 'anchor' in options
+        ? (options.anchor && unique.includes(options.anchor) ? options.anchor : (unique[0] ?? null))
+        : currentAnchor && unique.includes(currentAnchor)
+          ? currentAnchor
+          : (unique[0] ?? null)
+    const active =
+      options?.active && unique.includes(options.active)
+        ? options.active
+        : (unique[unique.length - 1] ?? null)
+    const samePaths =
       unique.length === current.length &&
       unique.every((path, index) => current[index] === path)
+    const preview = get().previewNode
+    const nextPreview = unique.length === 1 && preview?.path === unique[0] ? preview : null
+    if (
+      samePaths &&
+      active === get().selectedPath &&
+      anchor === currentAnchor &&
+      nextPreview === preview
     ) {
       return
     }
-    const preview = get().previewNode
     set({
       selectedPaths: unique,
-      selectedPath: unique[unique.length - 1] ?? null,
-      previewNode:
-        unique.length === 1 && preview?.path === unique[0] ? preview : null
+      selectedPath: active,
+      selectionAnchor: anchor,
+      previewNode: nextPreview
     })
   },
 
@@ -540,6 +716,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   selectNode: (node, mode = 'single') => {
     const current = get().selectedPaths
+    const currentAnchor = get().selectionAnchor
     let next: string[]
     if (mode === 'toggle') {
       next = current.includes(node.path)
@@ -552,36 +729,58 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
 
     const stillSelected = next.includes(node.path)
-    let previewNode = get().previewNode
-    if (stillSelected && !node.isDirectory) previewNode = node
-    if (!stillSelected && previewNode?.path === node.path) previewNode = null
-    if (mode === 'single' && node.isDirectory) previewNode = null
+    const previewNode = get().previewNode
+    const nextPreview =
+      next.length === 1 && previewNode?.path === next[0] ? previewNode : null
+
+    let anchor: string | null
+    if (mode === 'single') anchor = node.path
+    else if (stillSelected) anchor = node.path
+    else if (currentAnchor === node.path) anchor = next[next.length - 1] ?? null
+    else anchor = currentAnchor && next.includes(currentAnchor) ? currentAnchor : (next[0] ?? null)
 
     set({
       selectedPaths: next,
       selectedPath: stillSelected ? node.path : (next[next.length - 1] ?? null),
-      previewNode
+      selectionAnchor: anchor,
+      previewNode: nextPreview
     })
   },
 
-  selectAllVisible: () => {
-    const { rootNode, childrenByDir, expandedDirs } = get()
-    if (!rootNode) return
-    const nodes = flattenVisible(rootNode, childrenByDir, expandedDirs).filter(
-      (node) => node.path !== rootNode.path
-    )
+  selectAllVisible: (paths) => {
+    let selected: string[]
+    if (paths) {
+      selected = [...new Set(paths.filter(Boolean))]
+    } else {
+      const { rootNode, childrenByDir, expandedDirs } = get()
+      if (!rootNode) return
+      selected = flattenVisible(rootNode, childrenByDir, expandedDirs)
+        .filter((node) => node.path !== rootNode.path)
+        .map((node) => node.path)
+    }
     set({
-      selectedPaths: nodes.map((node) => node.path),
-      selectedPath: nodes[nodes.length - 1]?.path ?? null,
+      selectedPaths: selected,
+      selectedPath: selected[selected.length - 1] ?? null,
+      selectionAnchor: selected[0] ?? null,
       previewNode: null
     })
   },
 
-  clearSelection: () => set({ selectedPath: null, selectedPaths: [], previewNode: null }),
+  clearSelection: () =>
+    set({ selectedPath: null, selectedPaths: [], selectionAnchor: null, previewNode: null }),
 
-  previewFile: (node) => {
+  previewFile: (node, options) => {
     if (node.isDirectory) return
-    set({ selectedPath: node.path, selectedPaths: [node.path], previewNode: node })
+    if (options?.keepSelection) {
+      set({ previewNode: node })
+      return
+    }
+    set({
+      selectedPath: node.path,
+      selectedPaths: [node.path],
+      selectionAnchor: node.path,
+      previewNode: node
+    })
   },
 
   closePreview: () => set({ previewNode: null }),
@@ -591,6 +790,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       focusDir: path,
       selectedPath: null,
       selectedPaths: [],
+      selectionAnchor: null,
       previewNode: null
     }),
 
@@ -602,6 +802,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       focusDir: parent === rootNode.path ? null : parent,
       selectedPath: null,
       selectedPaths: [],
+      selectionAnchor: null,
       previewNode: null
     })
   },
@@ -650,6 +851,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({
       selectedPath: node.path,
       selectedPaths: [node.path],
+      selectionAnchor: node.path,
       previewNode: node.isDirectory ? null : node,
       focusPath: node.path,
       searchQuery: '',
@@ -880,7 +1082,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       set((state) => ({
         expandedDirs: { ...state.expandedDirs, [parentPath]: true },
         selectedPath: node.path,
-        selectedPaths: [node.path]
+        selectedPaths: [node.path],
+        selectionAnchor: node.path,
+        previewNode: null
       }))
       await get().reloadDir(parentPath)
       schedulePersist()
@@ -910,65 +1114,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (!projectId) return null
     const oldPath = node.path
     try {
-      const updated = await api.renameNode(oldPath, newName)
-      const newPath = updated.path
-
-      set((state) => {
-        const childrenByDir: Record<string, FileNode[]> = {}
-        for (const [key, list] of Object.entries(state.childrenByDir)) {
-          childrenByDir[remapValue(key, oldPath, newPath)] = list.map((item) =>
-            remapNode(item, oldPath, newPath)
-          )
-        }
-        const expandedDirs: Record<string, true> = {}
-        for (const key of Object.keys(state.expandedDirs)) {
-          expandedDirs[remapValue(key, oldPath, newPath)] = true
-        }
-        const loadingDirs: Record<string, true> = {}
-        for (const key of Object.keys(state.loadingDirs)) {
-          loadingDirs[remapValue(key, oldPath, newPath)] = true
-        }
-        const projectData = state.projectData
-          ? {
-              ...state.projectData,
-              nodeMeta: Object.fromEntries(
-                Object.entries(state.projectData.nodeMeta).map(([key, meta]) => [
-                  remapValue(key, oldPath, newPath),
-                  meta
-                ])
-              )
-            }
-          : null
-        if (projectData) scheduleDataSave(projectId, projectData)
-        return {
-          childrenByDir,
-          expandedDirs,
-          loadingDirs,
-          projectData,
-          selectedPath: state.selectedPath
-            ? remapValue(state.selectedPath, oldPath, newPath)
-            : null,
-          selectedPaths: state.selectedPaths.map((path) => remapValue(path, oldPath, newPath)),
-          previewNode: state.previewNode
-            ? remapNode(state.previewNode, oldPath, newPath)
-            : null,
-          focusPath: state.focusPath ? remapValue(state.focusPath, oldPath, newPath) : null
-        }
-      })
-
-      await get().reloadDir(dirName(oldPath))
-      schedulePersist()
+      const updated = await performRenamePath(oldPath, newName)
       get().pushUndo({
         label: `重命名 ${node.name} → ${updated.name}`,
         undo: async () => {
-          await api.renameNode(newPath, node.name)
-          await persistExpandedFor(projectId)
-          await get().openProject(projectId)
+          await performRenamePath(updated.path, node.name)
         },
         redo: async () => {
-          await api.renameNode(oldPath, updated.name)
-          await persistExpandedFor(projectId)
-          await get().openProject(projectId)
+          await performRenamePath(oldPath, updated.name)
         }
       })
       return updated
@@ -982,20 +1135,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const projectId = get().currentProjectId
     if (!projectId) return null
     try {
-      const updated = await api.moveNode(node.path, destDir)
-      await persistExpandedFor(projectId)
-      await get().openProject(projectId)
+      const updated = await performMovePath(node.path, destDir)
       get().pushUndo({
         label: `移动 ${node.name}`,
         undo: async () => {
-          await api.moveNode(updated.path, node.parentPath)
-          await persistExpandedFor(projectId)
-          await get().openProject(projectId)
+          await performMovePath(updated.path, node.parentPath)
         },
         redo: async () => {
-          await api.moveNode(node.path, destDir)
-          await persistExpandedFor(projectId)
-          await get().openProject(projectId)
+          await performMovePath(node.path, destDir)
         }
       })
       return updated
@@ -1011,37 +1158,27 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const moved: Array<{ from: string; to: string; parent: string }> = []
     try {
       for (const node of nodes) {
-        const updated = await api.moveNode(node.path, destDir)
+        const updated = await performMovePath(node.path, destDir)
         moved.push({ from: node.path, to: updated.path, parent: node.parentPath })
       }
-      await persistExpandedFor(projectId)
-      await get().openProject(projectId)
       get().pushUndo({
         label: `移动 ${nodes.length} 项`,
         undo: async () => {
           for (const item of [...moved].reverse()) {
-            await api.moveNode(item.to, item.parent)
+            await performMovePath(item.to, item.parent)
           }
-          await persistExpandedFor(projectId)
-          await get().openProject(projectId)
         },
         redo: async () => {
           for (const item of moved) {
-            await api.moveNode(item.from, destDir)
+            await performMovePath(item.from, destDir)
           }
-          await persistExpandedFor(projectId)
-          await get().openProject(projectId)
         }
       })
       get().notify('success', `已移动 ${nodes.length} 项`)
       return true
     } catch (error) {
       for (const item of [...moved].reverse()) {
-        await api.moveNode(item.to, item.parent).catch(() => undefined)
-      }
-      if (moved.length > 0) {
-        await persistExpandedFor(projectId)
-        await get().openProject(projectId)
+        await performMovePath(item.to, item.parent).catch(() => undefined)
       }
       get().notify('error', `批量移动失败：${errorText(error)}`)
       return false
@@ -1081,19 +1218,34 @@ export const useAppStore = create<AppState>()((set, get) => ({
       let currentEntries = entries
       let currentPaths = paths
 
-      set((state) => ({
-        selectedPath:
-          state.selectedPath && paths.some((target) => isUnder(state.selectedPath!, target))
-            ? null
-            : state.selectedPath,
-        selectedPaths: state.selectedPaths.filter(
+      set((state) => {
+        const nextSelectedPaths = state.selectedPaths.filter(
           (path) => !paths.some((target) => isUnder(path, target))
-        ),
-        previewNode:
-          state.previewNode && paths.some((target) => isUnder(state.previewNode!.path, target))
-            ? null
-            : state.previewNode
-      }))
+        )
+        const selectedPathRemoved = Boolean(
+          state.selectedPath && paths.some((target) => isUnder(state.selectedPath!, target))
+        )
+        const nextSelectedPath = selectedPathRemoved
+          ? (nextSelectedPaths[nextSelectedPaths.length - 1] ?? null)
+          : state.selectedPath
+        const anchorRemoved = Boolean(
+          state.selectionAnchor && paths.some((target) => isUnder(state.selectionAnchor!, target))
+        )
+        const nextAnchor = anchorRemoved
+          ? (nextSelectedPaths[0] ?? null)
+          : state.selectionAnchor && nextSelectedPaths.includes(state.selectionAnchor)
+            ? state.selectionAnchor
+            : (nextSelectedPaths[0] ?? null)
+        return {
+          selectedPath: nextSelectedPath,
+          selectedPaths: nextSelectedPaths,
+          selectionAnchor: nextAnchor,
+          previewNode:
+            state.previewNode && paths.some((target) => isUnder(state.previewNode!.path, target))
+              ? null
+              : state.previewNode
+        }
+      })
       get().updateProjectData((current) => ({ ...current, nodeMeta: nextMeta }))
 
       const parents = Array.from(new Set(nodes.map((node) => dirName(node.path))))
@@ -1109,14 +1261,38 @@ export const useAppStore = create<AppState>()((set, get) => ({
           }
           currentPaths = restored
           get().updateProjectData((current) => ({ ...current, nodeMeta: previousMeta }))
-          await persistExpandedFor(projectId)
-          await get().openProject(projectId)
+          await get().refreshProject()
+          if (restored.length > 0) {
+            get().setSelection(restored, {
+              anchor: restored[0],
+              active: restored[restored.length - 1]
+            })
+          }
         },
         redo: async () => {
           currentEntries = await api.moveToTrash(projectId, currentPaths)
           get().updateProjectData((current) => ({ ...current, nodeMeta: nextMeta }))
-          await persistExpandedFor(projectId)
-          await get().openProject(projectId)
+          set((state) => {
+            const nextSelectedPaths = state.selectedPaths.filter(
+              (path) => !currentPaths.some((target) => isUnder(path, target))
+            )
+            return {
+              selectedPaths: nextSelectedPaths,
+              selectedPath:
+                state.selectedPath && nextSelectedPaths.includes(state.selectedPath)
+                  ? state.selectedPath
+                  : (nextSelectedPaths[nextSelectedPaths.length - 1] ?? null),
+              selectionAnchor:
+                state.selectionAnchor && nextSelectedPaths.includes(state.selectionAnchor)
+                  ? state.selectionAnchor
+                  : (nextSelectedPaths[0] ?? null),
+              previewNode:
+                state.previewNode && currentPaths.some((target) => isUnder(state.previewNode!.path, target))
+                  ? null
+                  : state.previewNode
+            }
+          })
+          await get().refreshProject()
         }
       })
       get().notify('success', `已把 ${nodes.length} 项移到图络回收站`)
@@ -1182,9 +1358,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   notify: (kind, text) => {
     const id = Date.now() + Math.random()
-    set({ toast: { id, kind, text } })
+    const next: ToastMessage = { id, kind, text }
+    set((state) => ({ toasts: [...state.toasts.slice(-2), next] }))
     setTimeout(() => {
-      if (useAppStore.getState().toast?.id === id) set({ toast: null })
+      get().dismissToast(id)
     }, 3600)
+  },
+
+  dismissToast: (id) => {
+    set((state) => ({ toasts: state.toasts.filter((item) => item.id !== id) }))
   }
 }))

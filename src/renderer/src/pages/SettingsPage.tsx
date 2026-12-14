@@ -142,13 +142,13 @@ export function SettingsPage(): React.JSX.Element {
     try {
       const result = await window.tuluo.syncRun()
       await refreshSync()
+      const summary = `同步完成：上传 ${result.uploaded} · 下载 ${result.downloaded} · 跳过 ${result.skipped}${
+        result.conflicts ? ` · 冲突/错误 ${result.conflicts}` : ''
+      }`
       notify(
-        'success',
-        `同步完成：上传 ${result.uploaded} · 下载 ${result.downloaded} · 跳过 ${result.skipped}${
-          result.conflicts ? ` · 冲突/错误 ${result.conflicts}` : ''
-        }`
+        result.conflicts ? 'info' : 'success',
+        result.message ? `${summary} · ${result.message}` : summary
       )
-      if (result.message) notify('info', result.message)
     } catch (error) {
       notify('error', `同步失败：${error instanceof Error ? error.message : String(error)}`)
     } finally {

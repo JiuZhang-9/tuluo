@@ -19,7 +19,7 @@ import path from 'node:path'
 const OWNER = 'JiuZhang-9'
 const REPO = 'tuluo'
 const ROOT = process.cwd()
-const IGNORE_DIRS = new Set(['node_modules', 'out', 'release', 'dist', '.git', '.devdata'])
+const IGNORE_DIRS = new Set(['node_modules', 'out', 'release', 'dist', '.git', '.devdata', '.zcode'])
 const IGNORE_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
 
 function run(command, options = {}) {

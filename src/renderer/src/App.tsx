@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { Toast } from './components/Toast'
@@ -16,6 +16,7 @@ import { TrashPage } from './pages/TrashPage'
 import { useKnowledgeStore } from './stores/knowledge'
 import { useLibraryStore } from './stores/library'
 import { useAppStore } from './store'
+import { hasOpenOverlay } from './lib/overlay'
 
 export default function App(): React.JSX.Element {
   const bootstrap = useAppStore((s) => s.bootstrap)
@@ -32,9 +33,19 @@ export default function App(): React.JSX.Element {
   const focusDir = useAppStore((s) => s.focusDir)
   const focusUp = useAppStore((s) => s.focusUp)
 
+  const mainRef = useRef<HTMLElement>(null)
+  const scrollMemory = useRef<Record<string, number>>({})
+  const viewRef = useRef(view)
+  viewRef.current = view
+
   useEffect(() => {
     void bootstrap()
   }, [bootstrap])
+
+  useLayoutEffect(() => {
+    const container = mainRef.current?.querySelector<HTMLElement>('.scroll-area')
+    if (container) container.scrollTop = scrollMemory.current[view] ?? 0
+  }, [view])
 
   useEffect(() => {
     return window.tuluo.onSyncApplied(() => {
@@ -45,19 +56,21 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.isComposing) return
       const target = event.target as HTMLElement | null
+      const tag = target?.tagName
       const typing =
-        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable)
 
       if (event.ctrlKey || event.metaKey) {
         const key = event.key.toLowerCase()
-        if (event.code === 'Space' || key === ' ') {
+        if ((event.code === 'Space' || key === ' ') && !typing && !hasOpenOverlay()) {
           event.preventDefault()
           setView('search')
           return
         }
         if (key === 'z') {
-          if (!typing) {
+          if (!typing && !hasOpenOverlay()) {
             event.preventDefault()
             if (event.shiftKey) void redo()
             else void undo()
@@ -65,7 +78,7 @@ export default function App(): React.JSX.Element {
           return
         }
         if (key === 'y') {
-          if (!typing) {
+          if (!typing && !hasOpenOverlay()) {
             event.preventDefault()
             void redo()
           }
@@ -73,8 +86,9 @@ export default function App(): React.JSX.Element {
         }
       }
 
+      if (hasOpenOverlay()) return
       if (event.key !== 'Escape') return
-      if (previewNode) {
+      if (view === 'project' && previewNode) {
         closePreview()
         return
       }
@@ -90,7 +104,7 @@ export default function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [previewNode, searchQuery, selectedPaths, closePreview, clearSearch, clearSelection, setView, focusDir, focusUp, undo, redo])
+  }, [view, previewNode, searchQuery, selectedPaths, closePreview, clearSearch, clearSelection, setView, focusDir, focusUp, undo, redo])
 
   const renderView = (): React.JSX.Element => {
     switch (view) {
@@ -126,7 +140,20 @@ export default function App(): React.JSX.Element {
       <TitleBar />
       <div className="workspace">
         <Sidebar />
-        <main className="main-area">{renderView()}</main>
+        <main
+          ref={mainRef}
+          className="main-area"
+          onScrollCapture={(event) => {
+            const target = event.target as HTMLElement
+            if (target.classList?.contains('scroll-area')) {
+              scrollMemory.current[viewRef.current] = target.scrollTop
+            }
+          }}
+        >
+          <div key={view} className="page-enter flex min-h-0 flex-1 flex-col">
+            {renderView()}
+          </div>
+        </main>
       </div>
       <Toast />
     </div>

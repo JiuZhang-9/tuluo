@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { CalendarRange } from 'lucide-react'
 import type { Task } from '@shared/types'
+import { SkeletonRows } from '../../components/Skeleton'
 import { useAppStore } from '../../store'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -82,10 +83,25 @@ export function TimelinePanel(): React.JSX.Element {
         }
       })
       .filter((row): row is { task: Task; left: number; width: number } => row !== null)
-      .sort((a, b) => a.left - b.left)
 
     return { months, rows, days: Math.max(Math.round(total / DAY), 1) }
   }, [tasks])
+
+  if (!projectData) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="panel-header">
+          <div>
+            <div className="text-[13px] font-semibold text-text">项目时间轴</div>
+            <div className="mt-0.5 text-[10.5px] text-dim">正在读取项目…</div>
+          </div>
+        </div>
+        <div className="panel-scroll">
+          <SkeletonRows count={4} />
+        </div>
+      </div>
+    )
+  }
 
   if (!model) {
     return (
@@ -159,14 +175,23 @@ export function TimelinePanel(): React.JSX.Element {
                       const trackWidth = track.clientWidth
                       const pxPerDay = trackWidth / model.days
                       let deltaDays = 0
+                      const previousCursor = document.body.style.cursor
+                      const previousUserSelect = document.body.style.userSelect
+                      document.body.style.cursor = 'grabbing'
+                      document.body.style.userSelect = 'none'
+                      const cleanup = (): void => {
+                        window.removeEventListener('mousemove', onMove)
+                        window.removeEventListener('mouseup', onUp)
+                        document.body.style.cursor = previousCursor
+                        document.body.style.userSelect = previousUserSelect
+                        setDragging(null)
+                      }
                       const onMove = (moveEvent: MouseEvent): void => {
                         deltaDays = Math.round((moveEvent.clientX - startX) / pxPerDay)
                         setDragging({ taskId: task.id, deltaDays, pxPerDay })
                       }
                       const onUp = (): void => {
-                        window.removeEventListener('mousemove', onMove)
-                        window.removeEventListener('mouseup', onUp)
-                        setDragging(null)
+                        cleanup()
                         if (deltaDays === 0) return
                         updateProjectData((data) => ({
                           ...data,

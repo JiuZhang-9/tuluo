@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   CalendarRange,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { errorText } from '../lib/format'
+import { hasOpenOverlay } from '../lib/overlay'
 import { useAppStore } from '../store'
 import { ConfirmDialog, Modal, PromptDialog } from './Dialog'
 
@@ -44,7 +45,7 @@ export function CommandPalette(): React.JSX.Element {
   const setView = useAppStore((s) => s.setView)
   const selectAllVisible = useAppStore((s) => s.selectAllVisible)
   const clearSelection = useAppStore((s) => s.clearSelection)
-  const openProject = useAppStore((s) => s.openProject)
+  const refreshProject = useAppStore((s) => s.refreshProject)
   const createFolderAt = useAppStore((s) => s.createFolderAt)
   const renameNodeTo = useAppStore((s) => s.renameNodeTo)
   const setNodeMeta = useAppStore((s) => s.setNodeMeta)
@@ -52,7 +53,10 @@ export function CommandPalette(): React.JSX.Element {
   const notify = useAppStore((s) => s.notify)
 
   const [open, setOpen] = useState(false)
+  const openRef = useRef(open)
+  openRef.current = open
   const [query, setQuery] = useState('')
+  const [activeIndex, setActiveIndex] = useState(0)
   const [renameTarget, setRenameTarget] = useState<FileNode | null>(null)
   const [noteTarget, setNoteTarget] = useState<FileNode | null>(null)
   const [folderOpen, setFolderOpen] = useState(false)
@@ -68,10 +72,13 @@ export function CommandPalette(): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.isComposing) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        if (hasOpenOverlay() && !openRef.current) return
         event.preventDefault()
         setOpen((value) => !value)
         setQuery('')
+        setActiveIndex(0)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -126,24 +133,35 @@ export function CommandPalette(): React.JSX.Element {
         enabled: selectedNodes.length > 0,
         run: () => setDeleteOpen(true)
       },
-      { label: '全选可见节点', Icon: CheckSquare, enabled: true, run: selectAllVisible },
+      { label: '全选可见节点', Icon: CheckSquare, enabled: true, run: () => window.dispatchEvent(new CustomEvent('tuluo:select-all-visible')) },
       { label: '取消选择', Icon: XSquare, enabled: true, run: clearSelection },
       { label: '刷新项目', Icon: RefreshCw, enabled: Boolean(currentProjectId), run: () => {
-        if (currentProjectId) void openProject(currentProjectId)
+        void (async () => {
+          const ok = await refreshProject()
+          if (ok) notify('success', '项目已刷新')
+        })()
       } },
       { label: '打开回收站', Icon: Trash2, enabled: true, run: () => setView('trash') },
-      { label: '切换到画布', Icon: LayoutGrid, enabled: true, run: () => setProjectTab('canvas') },
-      { label: '切换到任务', Icon: ListTodo, enabled: true, run: () => setProjectTab('tasks') },
-      { label: '切换到审查', Icon: ClipboardCheck, enabled: true, run: () => setProjectTab('reviews') },
-      { label: '切换到时间轴', Icon: CalendarRange, enabled: true, run: () => setProjectTab('timeline') },
-      { label: '切换到项目信息', Icon: Info, enabled: true, run: () => setProjectTab('info') }
+      { label: '切换到画布', Icon: LayoutGrid, enabled: Boolean(currentProjectId), run: () => setProjectTab('canvas') },
+      { label: '切换到任务', Icon: ListTodo, enabled: Boolean(currentProjectId), run: () => setProjectTab('tasks') },
+      { label: '切换到审查', Icon: ClipboardCheck, enabled: Boolean(currentProjectId), run: () => setProjectTab('reviews') },
+      { label: '切换到时间轴', Icon: CalendarRange, enabled: Boolean(currentProjectId), run: () => setProjectTab('timeline') },
+      { label: '切换到项目信息', Icon: Info, enabled: Boolean(currentProjectId), run: () => setProjectTab('info') }
     ],
-    [rootNode, selectedNodes, currentProjectId, selectAllVisible, clearSelection, openProject, setView, setProjectTab]
+    [rootNode, selectedNodes, currentProjectId, selectAllVisible, clearSelection, refreshProject, setView, setProjectTab, notify]
   )
 
   const filtered = actions.filter(
     (action) => action.enabled && action.label.toLowerCase().includes(query.trim().toLowerCase())
   )
+
+  useEffect(() => {
+    setActiveIndex(0)
+  }, [query, open])
+
+  useEffect(() => {
+    setActiveIndex((index) => (filtered.length === 0 ? 0 : Math.min(index, filtered.length - 1)))
+  }, [filtered.length])
 
   const run = (action: (typeof actions)[number]): void => {
     if (!action.enabled) return
@@ -161,16 +179,36 @@ export function CommandPalette(): React.JSX.Element {
           placeholder="输入命令，例如：删除、画布、交付…"
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && filtered[0]) run(filtered[0])
+            if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              if (filtered.length > 0) setActiveIndex((index) => (index + 1) % filtered.length)
+              return
+            }
+            if (event.key === 'ArrowUp') {
+              event.preventDefault()
+              if (filtered.length > 0) {
+                setActiveIndex((index) => (index <= 0 ? filtered.length - 1 : index - 1))
+              }
+              return
+            }
+            if (event.key === 'Enter' && filtered[activeIndex]) {
+              event.preventDefault()
+              run(filtered[activeIndex])
+            }
           }}
         />
         <div className="mt-2 flex max-h-[320px] flex-col overflow-auto">
-          {filtered.map((action) => {
+          {filtered.map((action, index) => {
             const Icon = action.Icon
             return (
               <button
                 key={action.label}
-                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[11.5px] text-muted hover:bg-white/6 hover:text-text"
+                className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[11.5px] transition-colors ${
+                  index === activeIndex
+                    ? 'bg-accent/10 text-text'
+                    : 'text-muted hover:bg-white/6 hover:text-text'
+                }`}
+                onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => run(action)}
               >
                 <Icon size={13.5} />
@@ -185,7 +223,7 @@ export function CommandPalette(): React.JSX.Element {
             <div className="py-8 text-center text-[11px] text-dim">没有匹配的命令</div>
           ) : null}
         </div>
-        <div className="mt-2 text-[9.5px] text-dim">Ctrl+K 打开 / 关闭 · Enter 执行第一项</div>
+        <div className="mt-2 text-[9.5px] text-dim">Ctrl+K 打开 / 关闭 · ↑↓ 选择 · Enter 执行</div>
       </Modal>
 
       <PromptDialog

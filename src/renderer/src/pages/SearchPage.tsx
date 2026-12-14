@@ -7,7 +7,8 @@ import {
   ListTodo,
   Loader2,
   Search,
-  UserRound
+  UserRound,
+  X
 } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { KindIcon } from '../lib/fileIcons'
@@ -57,6 +58,7 @@ export function SearchPage(): React.JSX.Element {
     }
     let cancelled = false
     setSearching(true)
+    setFileResults([])
     const timer = setTimeout(() => {
       void window.tuluo
         .search(currentProjectId, query.trim())
@@ -124,6 +126,18 @@ export function SearchPage(): React.JSX.Element {
     knowledgeResults.length +
     taskResults.length +
     contactResults.length
+  const scopedTotal =
+    scope === 'files'
+      ? fileResults.length
+      : scope === 'library'
+        ? libraryResults.length
+        : scope === 'knowledge'
+          ? knowledgeResults.length
+          : scope === 'tasks'
+            ? taskResults.length
+            : scope === 'contacts'
+              ? contactResults.length
+              : total
 
   const openFileResult = (node: FileNode): void => {
     setView('project')
@@ -170,8 +184,18 @@ export function SearchPage(): React.JSX.Element {
           {searching ? (
             <Loader2
               size={15}
-              className="absolute right-4 top-1/2 -translate-y-1/2 animate-spin text-dim"
+              className={`absolute ${query ? 'right-10' : 'right-4'} top-1/2 -translate-y-1/2 animate-spin text-dim`}
             />
+          ) : null}
+          {query ? (
+            <button
+              className="absolute right-3 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-dim transition-colors hover:bg-white/8 hover:text-text"
+              title="清除搜索"
+              aria-label="清除搜索"
+              onClick={() => setQuery('')}
+            >
+              <X size={14} />
+            </button>
           ) : null}
         </div>
 
@@ -179,14 +203,18 @@ export function SearchPage(): React.JSX.Element {
           {scopes.map(([value, label]) => (
             <button
               key={value}
-              className={`badge ${scope === value ? 'border-accent/30 bg-accent/10 text-accent' : ''}`}
+              className={`badge cursor-pointer transition-colors ${
+                scope === value
+                  ? 'border-accent/30 bg-accent/10 text-accent'
+                  : 'hover:text-text'
+              }`}
               onClick={() => setScope(value)}
             >
               {label}
             </button>
           ))}
           <span className="ml-auto text-[10px] text-dim">
-            {q ? `共 ${total} 条结果` : '输入关键词开始搜索'}
+            {q ? `共 ${scopedTotal} 条结果${scope !== 'all' ? '（当前范围）' : ''}` : '输入关键词开始搜索'}
           </span>
         </div>
 
@@ -205,7 +233,11 @@ export function SearchPage(): React.JSX.Element {
                   项目文件 · {fileResults.length}
                   {project ? <span className="text-[10px]">（{project.name}）</span> : null}
                 </div>
-                {fileResults.length === 0 ? (
+                {searching ? (
+                  <div className="rounded-lg border border-white/6 px-3 py-3 text-[11px] text-dim">
+                    正在搜索项目文件…
+                  </div>
+                ) : fileResults.length === 0 ? (
                   <div className="rounded-lg border border-white/6 px-3 py-3 text-[11px] text-dim">
                     没有匹配的项目文件
                   </div>

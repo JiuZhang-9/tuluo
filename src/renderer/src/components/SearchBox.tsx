@@ -4,6 +4,7 @@ import type { FileNode } from '@shared/types'
 import { KindIcon } from '../lib/fileIcons'
 import { shortenPath } from '../lib/format'
 import { metaForNode } from '../lib/nodeMeta'
+import { useOverlayEscape } from '../lib/overlay'
 import { useAppStore } from '../store'
 
 export function SearchBox(): React.JSX.Element {
@@ -19,9 +20,11 @@ export function SearchBox(): React.JSX.Element {
 
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(0)
   const [filter, setFilter] = useState<'all' | 'folder' | 'image' | 'doc' | 'cad' | 'note' | 'final'>('all')
   const wrapRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -64,6 +67,7 @@ export function SearchBox(): React.JSX.Element {
   }
 
   const showResults = open && text.trim().length > 0
+  useOverlayEscape(showResults, () => setOpen(false), 'popup')
 
   const filteredResults = useMemo(() => {
     const metaMap = projectData?.nodeMeta ?? {}
@@ -78,6 +82,23 @@ export function SearchBox(): React.JSX.Element {
       return true
     })
   }, [searchResults, projectData, filter])
+  const visibleResults = filteredResults.slice(0, 30)
+
+  useEffect(() => {
+    setActiveIndex(0)
+  }, [text, filter, showResults])
+
+  useEffect(() => {
+    setActiveIndex((index) =>
+      visibleResults.length === 0 ? 0 : Math.min(index, visibleResults.length - 1)
+    )
+  }, [visibleResults.length])
+
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-result-index="${activeIndex}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex])
 
   const FILTERS = [
     ['all', '全部'],
@@ -109,25 +130,40 @@ export function SearchBox(): React.JSX.Element {
             if (text.trim()) setOpen(true)
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setOpen(false)
-              inputRef.current?.blur()
+            if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              if (visibleResults.length > 0) {
+                setActiveIndex((index) => (index + 1) % visibleResults.length)
+              }
+              return
             }
-            if (event.key === 'Enter' && filteredResults.length > 0) {
-              pick(filteredResults[0])
+            if (event.key === 'ArrowUp') {
+              event.preventDefault()
+              if (visibleResults.length > 0) {
+                setActiveIndex((index) => (index <= 0 ? visibleResults.length - 1 : index - 1))
+              }
+              return
+            }
+            if (event.key === 'Enter' && visibleResults.length > 0) {
+              event.preventDefault()
+              pick(visibleResults[activeIndex] ?? visibleResults[0])
             }
           }}
         />
         {searching ? (
           <Loader2
             size={13.5}
-            className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-dim"
+            className={`absolute ${text ? 'right-8' : 'right-3'} top-1/2 -translate-y-1/2 animate-spin text-dim`}
           />
-        ) : text ? (
+        ) : null}
+        {text ? (
           <button
             className="absolute right-2 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-dim hover:bg-white/8 hover:text-text"
+            title="清除搜索"
+            aria-label="清除搜索"
             onClick={() => {
               setText('')
+              setActiveIndex(0)
               clearSearch()
               setOpen(false)
               inputRef.current?.focus()
@@ -142,16 +178,18 @@ export function SearchBox(): React.JSX.Element {
         <div className="search-results">
           <div className="flex items-center justify-between border-b border-white/[0.06] px-3 py-2 text-[10.5px] text-dim">
             <span>
-              {searching ? '正在搜索…' : `找到 ${filteredResults.length} 项${searchTruncated ? '（已截断）' : ''}`}
+              {searching
+                ? '正在搜索…'
+                : `找到 ${filteredResults.length} 项${filteredResults.length > 30 ? '（显示前 30 项）' : ''}${searchTruncated ? '（已截断）' : ''}`}
             </span>
-            <span>Enter 打开第一项</span>
+            <span>↑↓ 选择 · Enter 打开</span>
           </div>
           <div className="flex gap-1 overflow-x-auto border-b border-white/[0.05] px-2.5 py-1.5">
             {FILTERS.map(([value, label]) => (
               <button
                 key={value}
-                className={`badge h-[18px] flex-none px-1.5 text-[9px] ${
-                  filter === value ? 'border-accent/30 bg-accent/10 text-accent' : ''
+                className={`badge h-[18px] flex-none cursor-pointer px-1.5 text-[9px] transition-colors ${
+                  filter === value ? 'border-accent/30 bg-accent/10 text-accent' : 'hover:text-text'
                 }`}
                 onClick={() => setFilter(value)}
               >
@@ -159,12 +197,16 @@ export function SearchBox(): React.JSX.Element {
               </button>
             ))}
           </div>
-          <div className="max-h-[320px] overflow-auto">
-            {filteredResults.slice(0, 30).map((item) => (
+          <div ref={listRef} className="max-h-[320px] overflow-auto" role="listbox">
+            {visibleResults.map((item, index) => (
               <div
                 key={item.path}
-                className="search-result"
+                data-result-index={index}
+                role="option"
+                aria-selected={index === activeIndex}
+                className={`search-result ${index === activeIndex ? 'active' : ''}`}
                 onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => pick(item)}
                 title={item.path}
               >

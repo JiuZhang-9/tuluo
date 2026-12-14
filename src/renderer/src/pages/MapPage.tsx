@@ -26,6 +26,7 @@ interface MapLayer {
   color: string
   data: FeatureCollection
   visible: boolean
+  loadedAt: number
 }
 
 function arrayBufferOf(data: Uint8Array): ArrayBuffer {
@@ -79,18 +80,22 @@ export async function parseVector(file: VectorFile): Promise<FeatureCollection> 
   throw new Error('不支持的地图文件类型')
 }
 
-function FitBounds({ data }: { data: FeatureCollection | null }): null {
+function FitBounds({
+  request
+}: {
+  request: { data: FeatureCollection; token: number } | null
+}): null {
   const map = useMap()
   useEffect(() => {
-    if (!data) return
+    if (!request) return
     try {
-      const layer = L.geoJSON(data as unknown as GeoJsonObject)
+      const layer = L.geoJSON(request.data as unknown as GeoJsonObject)
       const bounds = layer.getBounds()
       if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 })
     } catch {
       // ignore invalid geometries
     }
-  }, [data, map])
+  }, [request, map])
   return null
 }
 
@@ -113,6 +118,7 @@ export function MapPage(): React.JSX.Element {
   const notify = useAppStore((s) => s.notify)
   const [baseLayer, setBaseLayer] = useState<'vector' | 'satellite'>('vector')
   const [layers, setLayers] = useState<MapLayer[]>([])
+  const [fitRequest, setFitRequest] = useState<{ data: FeatureCollection; token: number } | null>(null)
   const [loading, setLoading] = useState(false)
   const [center, setCenter] = useState<[number, number]>([34.5, 108.9])
 
@@ -141,9 +147,11 @@ export function MapPage(): React.JSX.Element {
             name: file.name,
             color: LAYER_COLORS[current.length % LAYER_COLORS.length],
             data,
-            visible: true
+            visible: true,
+            loadedAt: Date.now()
           }
         ])
+        setFitRequest({ data, token: Date.now() })
         notify('success', `已加载 ${file.name}（${data.features.length} 个要素）`)
       } catch (error) {
         notify('error', `地图文件解析失败：${errorText(error)}`)
@@ -191,8 +199,8 @@ export function MapPage(): React.JSX.Element {
             ).map(([key, label]) => (
               <button
                 key={key}
-                className={`badge text-[9.5px] ${
-                  baseLayer === key ? 'border-white/20 bg-white/8 text-text' : ''
+                className={`badge cursor-pointer text-[9.5px] transition-colors ${
+                  baseLayer === key ? 'border-white/20 bg-white/8 text-text' : 'hover:text-text'
                 }`}
                 onClick={() => setBaseLayer(key)}
               >
@@ -349,7 +357,7 @@ export function MapPage(): React.JSX.Element {
               }
             />
             <CenterTracker onChange={setCenter} />
-            <FitBounds data={visibleLayers[visibleLayers.length - 1]?.data ?? null} />
+            <FitBounds request={fitRequest} />
             {visibleLayers.map((layer) => (
               <GeoJSON
                 key={layer.id}
@@ -384,7 +392,11 @@ export function MapPage(): React.JSX.Element {
           <span className="ml-auto">
             中心 {center[0].toFixed(4)}, {center[1].toFixed(4)}
           </span>
-          {layers[0] ? <span>图层加载于 {formatDate(Date.now())}</span> : null}
+          {layers.length > 0 ? (
+            <span>
+              图层加载于 {formatDate(Math.max(...layers.map((layer) => layer.loadedAt)))}
+            </span>
+          ) : null}
         </div>
       </div>
     </div>

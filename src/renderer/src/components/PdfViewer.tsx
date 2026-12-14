@@ -13,6 +13,28 @@ export function PdfViewer({ filePath }: { filePath: string }): React.JSX.Element
   const [loading, setLoading] = useState(true)
   const [rendered, setRendered] = useState(0)
   const [pageLimit, setPageLimit] = useState(20)
+  const [renderWidth, setRenderWidth] = useState(0)
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    let lastWidth = container.clientWidth
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const observer = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? 0)
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (Math.abs(width - lastWidth) < 6) return
+        lastWidth = width
+        setRenderWidth(width)
+      }, 180)
+    })
+    observer.observe(container)
+    return () => {
+      observer.disconnect()
+      if (timer) clearTimeout(timer)
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -98,7 +120,7 @@ export function PdfViewer({ filePath }: { filePath: string }): React.JSX.Element
     return () => {
       cancelled = true
     }
-  }, [doc, pageLimit])
+  }, [doc, pageLimit, renderWidth])
 
   if (error) {
     return (

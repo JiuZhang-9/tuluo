@@ -6,13 +6,15 @@ import {
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
+  useNodesInitialized,
   useOnViewportChange,
   useReactFlow,
   type Edge,
   type Node,
   type NodeMouseHandler,
   type OnNodeDrag,
-  type ReactFlowInstance
+  type OnNodesChange,
+  type XYPosition
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { CircleHelp, Maximize2, Minus, Plus, StickyNote } from 'lucide-react'
@@ -21,9 +23,13 @@ import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
 import { buildVersionStacks, type VersionStackView } from '../lib/versionStacks'
 import { metaForNode } from '../lib/nodeMeta'
+import { topLevelNodes } from '../lib/selection'
+import { hasOpenOverlay } from '../lib/overlay'
 import { BatchBar } from './BatchBar'
 import { CanvasContextMenu } from './ContextMenu'
+import { NodeDialogs, type NodeDialogState, type NodeDialogType } from './NodeDialogs'
 import { VersionStackDialog } from './VersionStackDialog'
+import { MenuSurface } from '../components/MenuSurface'
 import { buildLayout, type LayoutNode } from './layout'
 import {
   CanvasNoteNode,
@@ -35,6 +41,24 @@ import {
   type TuluoNodeData
 } from './nodes'
 import { Modal, PromptDialog } from '../components/Dialog'
+import {
+  SMOOTH_FIT_DURATION,
+  SMOOTH_FOCUS_DURATION,
+  SMOOTH_ZOOM_DURATION,
+  motionMs,
+  smoothViewportOptions
+} from './viewport'
+import {
+  collectSelectableEntries,
+  marqueeHitLayoutIds,
+  mergeSelection,
+  pathsForLayoutIds,
+  rangeSelectionPaths,
+  visibleSelectablePaths,
+  type MarqueeRect,
+  type ScreenTransform
+} from './selection'
+import { mergeDerivedNodes, offsetSiblingPositions, roundPosition } from './nodeState'
 
 const nodeTypes = {
   tuluoRoot: RootNode,
@@ -148,18 +172,30 @@ function CanvasControls({ onHelp }: { onHelp: () => void }): React.JSX.Element {
 
   return (
     <div className="canvas-controls">
-      <button className="icon-btn" title="缩小" onClick={() => void zoomOut({ duration: 150 })}>
+      <button
+        className="icon-btn"
+        title="缩小"
+        onClick={() => void zoomOut(smoothViewportOptions(SMOOTH_ZOOM_DURATION))}
+      >
         <Minus size={14} />
       </button>
       <span className="canvas-zoom-label">{Math.round(zoom * 100)}%</span>
-      <button className="icon-btn" title="放大" onClick={() => void zoomIn({ duration: 150 })}>
+      <button
+        className="icon-btn"
+        title="放大"
+        onClick={() => void zoomIn(smoothViewportOptions(SMOOTH_ZOOM_DURATION))}
+      >
         <Plus size={14} />
       </button>
       <div className="mx-0.5 h-4 w-px bg-white/10" />
       <button className="icon-btn" title="快捷键" onClick={onHelp}>
         <CircleHelp size={13.5} />
       </button>
-      <button className="icon-btn" title="适应画布" onClick={() => void fitView({ padding: 0.2, duration: 250 })}>
+      <button
+        className="icon-btn"
+        title="适应画布"
+        onClick={() => void fitView({ padding: 0.2, ...smoothViewportOptions(260) })}
+      >
         <Maximize2 size={13.5} />
       </button>
     </div>
@@ -173,6 +209,8 @@ function CanvasInner(): React.JSX.Element {
   const loadingDirs = useAppStore((s) => s.loadingDirs)
   const selectedPath = useAppStore((s) => s.selectedPath)
   const selectedPaths = useAppStore((s) => s.selectedPaths)
+  const selectionAnchor = useAppStore((s) => s.selectionAnchor)
+  const projectLoading = useAppStore((s) => s.projectLoading)
   const focusPath = useAppStore((s) => s.focusPath)
   const searchQuery = useAppStore((s) => s.searchQuery)
   const searchResults = useAppStore((s) => s.searchResults)
@@ -194,7 +232,7 @@ function CanvasInner(): React.JSX.Element {
   const addNote = useAppStore((s) => s.addNote)
   const updateNote = useAppStore((s) => s.updateNote)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
-  const openProject = useAppStore((s) => s.openProject)
+  const refreshProject = useAppStore((s) => s.refreshProject)
   const clearFocus = useAppStore((s) => s.clearFocus)
   const clearSelection = useAppStore((s) => s.clearSelection)
   const notify = useAppStore((s) => s.notify)
@@ -227,24 +265,22 @@ function CanvasInner(): React.JSX.Element {
     Record<string, { exists: boolean; mtimeMs: number }>
   >({})
   const [filterSlot, setFilterSlot] = useState<HTMLElement | null>(null)
-  const referenceMenuRef = useRef<HTMLDivElement>(null)
-  const canvasMenuRef = useRef<HTMLDivElement>(null)
-  const batchMenuRef = useRef<HTMLDivElement>(null)
+  const [nodeDialog, setNodeDialog] = useState<NodeDialogState | null>(null)
   const [dragTargetPath, setDragTargetPath] = useState<string | null>(null)
   const [dragEpoch, setDragEpoch] = useState(0)
+  const [draggingNode, setDraggingNode] = useState(false)
+  const [altHeld, setAltHeld] = useState(false)
   const marqueeRef = useRef<HTMLDivElement>(null)
-  const marqueeBase = useRef<string[]>([])
-  const marqueeRects = useRef<
-    Array<{
-      path: string
-      left: number
-      top: number
-      right: number
-      bottom: number
-      card: HTMLElement | null
-    }>
-  >([])
+  const flowHostRef = useRef<HTMLDivElement>(null)
   const spaceHeld = useRef(false)
+  const dragSessionRef = useRef<{
+    id: string
+    startPrimary: XYPosition
+    siblings: Map<string, XYPosition>
+    isNote: boolean
+  } | null>(null)
+  const draggingIdsRef = useRef<Set<string>>(new Set())
+  const livePositionsRef = useRef<Map<string, XYPosition>>(new Map())
 
   useEffect(() => {
     setFilterSlot(document.getElementById('canvas-filter-slot'))
@@ -253,12 +289,15 @@ function CanvasInner(): React.JSX.Element {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.code === 'Space') spaceHeld.current = true
+      if (event.key === 'Alt') setAltHeld(true)
     }
     const onKeyUp = (event: KeyboardEvent): void => {
       if (event.code === 'Space') spaceHeld.current = false
+      if (event.key === 'Alt') setAltHeld(false)
     }
     const onBlur = (): void => {
       spaceHeld.current = false
+      setAltHeld(false)
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -349,39 +388,6 @@ function CanvasInner(): React.JSX.Element {
       cancelled = true
     }
   }, [projectData?.references])
-
-  useEffect(() => {
-    if (!referenceMenu) return
-    const onDown = (event: MouseEvent): void => {
-      if (!referenceMenuRef.current?.contains(event.target as globalThis.Node)) {
-        setReferenceMenu(null)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [referenceMenu])
-
-  useEffect(() => {
-    if (!canvasMenu) return
-    const onDown = (event: MouseEvent): void => {
-      if (!canvasMenuRef.current?.contains(event.target as globalThis.Node)) {
-        setCanvasMenu(null)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [canvasMenu])
-
-  useEffect(() => {
-    if (!batchMenu) return
-    const onDown = (event: MouseEvent): void => {
-      if (!batchMenuRef.current?.contains(event.target as globalThis.Node)) {
-        setBatchMenu(null)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [batchMenu])
 
   const searchPaths = useMemo(
     () => new Set(searchResults.map((result) => result.path)),
@@ -480,6 +486,17 @@ function CanvasInner(): React.JSX.Element {
       files: children.filter((child) => !child.isDirectory).length
     }
   }, [rootNode, childrenByDir])
+
+  const baseLayoutPath = focusRoot?.path ?? rootNode?.path ?? ''
+  const selectableEntries = useMemo(() => {
+    if (!layout) return []
+    return collectSelectableEntries(layout, baseLayoutPath, (layoutId) => {
+      const entry = referenceEntries.get(layoutId)
+      return entry
+        ? { targetPath: entry.reference.targetPath, targetNode: entry.targetNode }
+        : undefined
+    })
+  }, [layout, baseLayoutPath, referenceEntries])
 
   useEffect(() => {
     if (focusDir && rootNode && fullLayout && !fullLayout.byPath.has(focusDir)) {
@@ -622,7 +639,7 @@ function CanvasInner(): React.JSX.Element {
         zIndex: 1
       }
     })
-  }, [layout, rootNode, focusRoot, focusDir, selectedPath, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap, searchPaths, searchQuery, handleQuickAction])
+  }, [layout, rootNode, focusRoot, focusDir, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap, searchPaths, handleQuickAction])
 
   const noteFlowNodes = useMemo<TuluoFlowNode[]>(() => {
     return (projectData?.notes ?? []).map((note) => {
@@ -665,6 +682,101 @@ function CanvasInner(): React.JSX.Element {
     [flowNodes, noteFlowNodes]
   )
 
+  const [renderedNodes, setRenderedNodes] = useState<TuluoFlowNode[]>(allFlowNodes)
+  const [lastDerivedNodes, setLastDerivedNodes] = useState<TuluoFlowNode[]>(allFlowNodes)
+  const renderedNodesRef = useRef(renderedNodes)
+  renderedNodesRef.current = renderedNodes
+  if (allFlowNodes !== lastDerivedNodes) {
+    setLastDerivedNodes(allFlowNodes)
+    setRenderedNodes((previous) =>
+      mergeDerivedNodes(previous, allFlowNodes, draggingIdsRef.current, livePositionsRef.current)
+    )
+  }
+
+  const onNodesChange: OnNodesChange<TuluoFlowNode> = useCallback((changes) => {
+    for (const change of changes) {
+      if (change.type === 'position' && change.position) {
+        livePositionsRef.current.set(change.id, change.position)
+      }
+    }
+    setRenderedNodes((previous) => changes.applyTo(previous))
+  }, [])
+
+  const nodesInitialized = useNodesInitialized()
+  const fitNowRef = useRef<() => void>(() => undefined)
+  fitNowRef.current = () => {
+    if (!layout || !rootNode) return
+    void fitView({ padding: 0.22, ...smoothViewportOptions(SMOOTH_FIT_DURATION) })
+  }
+  const autoFitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autoFitPendingRef = useRef(false)
+  const initialFitDoneRef = useRef(false)
+  const prevExpandedDirsRef = useRef(expandedDirs)
+  const prevFocusDirRef = useRef(focusDir)
+
+  const cancelAutoFit = useCallback(() => {
+    autoFitPendingRef.current = false
+    if (autoFitTimerRef.current) {
+      clearTimeout(autoFitTimerRef.current)
+      autoFitTimerRef.current = null
+    }
+  }, [])
+
+  const runScheduledFit = useCallback(() => {
+    autoFitTimerRef.current = null
+    if (!autoFitPendingRef.current) return
+    autoFitPendingRef.current = false
+    fitNowRef.current()
+  }, [])
+
+  const scheduleAutoFit = useCallback(
+    (delay = 130) => {
+      if (!initialFitDoneRef.current) return
+      autoFitPendingRef.current = true
+      if (autoFitTimerRef.current) clearTimeout(autoFitTimerRef.current)
+      autoFitTimerRef.current = setTimeout(runScheduledFit, delay)
+    },
+    [runScheduledFit]
+  )
+
+  useEffect(() => {
+    if (initialFitDoneRef.current) return
+    if (projectLoading || focusPath || !layout || renderedNodes.length === 0) return
+    const timer = setTimeout(
+      () => {
+        if (initialFitDoneRef.current) return
+        initialFitDoneRef.current = true
+        fitNowRef.current()
+      },
+      nodesInitialized ? 40 : 320
+    )
+    return () => clearTimeout(timer)
+  }, [projectLoading, focusPath, layout, nodesInitialized, renderedNodes.length])
+
+  useEffect(() => {
+    if (!autoFitPendingRef.current) return
+    scheduleAutoFit(120)
+  }, [layout, loadingDirs, scheduleAutoFit])
+
+  useEffect(() => {
+    const previous = prevExpandedDirsRef.current
+    prevExpandedDirsRef.current = expandedDirs
+    if (previous === expandedDirs) return
+    if (!initialFitDoneRef.current) return
+    scheduleAutoFit(140)
+  }, [expandedDirs, scheduleAutoFit])
+
+  useEffect(() => {
+    const previous = prevFocusDirRef.current
+    prevFocusDirRef.current = focusDir
+    if (previous === focusDir) return
+    if (!initialFitDoneRef.current) return
+    if (focusPath) return
+    scheduleAutoFit(140)
+  }, [focusDir, focusPath, scheduleAutoFit])
+
+  useEffect(() => cancelAutoFit, [cancelAutoFit])
+
   const flowEdges = useMemo<Edge[]>(() => {
     if (!layout || !rootNode) return []
     return layout.edges.map((edge) => {
@@ -685,12 +797,6 @@ function CanvasInner(): React.JSX.Element {
     })
   }, [layout, rootNode, selectedChain, branchColorMap])
 
-  const onInit = useCallback((instance: ReactFlowInstance<TuluoFlowNode>) => {
-    requestAnimationFrame(() => {
-      void instance.fitView({ padding: 0.22, duration: 200 })
-    })
-  }, [])
-
   const onNodeClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (event, node) => {
       if (node.data.note) {
@@ -702,38 +808,20 @@ function CanvasInner(): React.JSX.Element {
         return
       }
       const targetPath = node.data.reference?.targetPath ?? node.data.node.path
-      if (event.shiftKey && selectedPath && layout) {
-        const basePath = focusRoot?.path ?? rootNode?.path
-        const visible = layout.nodes
-          .filter(
-            (item) =>
-              item.node.path !== basePath && !item.node.path.startsWith('stack:')
-          )
-          .map(
-            (item) => referenceEntries.get(item.node.path)?.reference.targetPath ?? item.node.path
-          )
-        const from = visible.indexOf(selectedPath)
-        const to = visible.indexOf(targetPath)
-        if (from >= 0 && to >= 0) {
-          const [start, end] = from <= to ? [from, to] : [to, from]
-          setSelection(visible.slice(start, end + 1))
+      if (event.shiftKey && selectionAnchor) {
+        const range = rangeSelectionPaths(selectableEntries, selectionAnchor, targetPath)
+        if (range) {
+          setSelection(range, { anchor: selectionAnchor, active: targetPath })
           return
         }
       }
       const mode = event.metaKey || event.ctrlKey ? 'toggle' : 'single'
       selectNode(node.data.node, mode)
-      if (mode === 'single' && !node.data.node.isDirectory) previewFile(node.data.node)
+      if (mode === 'single' && !node.data.node.isDirectory) {
+        previewFile(node.data.node, { keepSelection: true })
+      }
     },
-    [
-      selectNode,
-      setSelection,
-      previewFile,
-      selectedPath,
-      layout,
-      focusRoot,
-      rootNode,
-      referenceEntries
-    ]
+    [selectNode, setSelection, previewFile, selectionAnchor, selectableEntries]
   )
 
   const onNodeDoubleClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
@@ -769,9 +857,20 @@ function CanvasInner(): React.JSX.Element {
         return
       }
       const targetPath = node.data.reference?.targetPath ?? node.data.node.path
-      if (selectedPaths.length > 1 && selectedPaths.includes(targetPath)) {
+      const stackSelected = Boolean(
+        node.data.stack &&
+          node.data.stack.members.some((member) => selectedPaths.includes(member.node.path))
+      )
+      if (selectedPaths.length > 1 && (selectedPaths.includes(targetPath) || stackSelected)) {
         setBatchMenu({ x: event.clientX, y: event.clientY })
         return
+      }
+      if (selectedPaths.length !== 1 || selectedPaths[0] !== targetPath) {
+        if (node.data.reference) {
+          setSelection([targetPath], { anchor: targetPath, active: targetPath })
+        } else if (!node.data.stack) {
+          selectNode(node.data.node, 'single')
+        }
       }
       if (node.data.reference) {
         setReferenceMenu({ reference: node.data.reference, x: event.clientX, y: event.clientY })
@@ -783,7 +882,7 @@ function CanvasInner(): React.JSX.Element {
       }
       setMenu({ node: node.data.node, x: event.clientX, y: event.clientY })
     },
-    [selectedPaths]
+    [selectedPaths, setSelection, selectNode]
   )
 
   const onPaneContextMenu = useCallback((event: MouseEvent | React.MouseEvent) => {
@@ -794,130 +893,140 @@ function CanvasInner(): React.JSX.Element {
   const onPaneMouseDown = useCallback(
     (event: React.MouseEvent) => {
       if (event.button !== 0 || spaceHeld.current) return
-      event.preventDefault()
       const target = event.target as HTMLElement
       if (!target.closest('.react-flow__pane')) return
       if (target.closest('.react-flow__node')) return
+      const host = flowHostRef.current
+      if (!host) return
+      cancelAutoFit()
+      event.preventDefault()
       const startX = event.clientX
       const startY = event.clientY
       const additive = event.ctrlKey || event.metaKey || event.shiftKey
-      marqueeBase.current = additive ? [...selectedPaths] : []
+      const baseSelection = additive ? [...selectedPaths] : []
+      const hostRect = host.getBoundingClientRect()
+      const viewport = getViewport()
+      const transform: ScreenTransform = {
+        left: hostRect.left,
+        top: hostRect.top,
+        x: viewport.x,
+        y: viewport.y,
+        zoom: viewport.zoom
+      }
       const previousUserSelect = document.body.style.userSelect
       document.body.style.userSelect = 'none'
 
-      marqueeRects.current = [...document.querySelectorAll<HTMLElement>('.react-flow__node')]
-        .flatMap((element) => {
-          if (element.classList.contains('react-flow__node-tuluoRoot')) return []
-          const id = element.getAttribute('data-id') ?? ''
-          if (!id || id.startsWith('stack:') || id.startsWith('note:')) return []
-          const rect = element.getBoundingClientRect()
-          const reference = referenceEntries.get(id)
-          return [
-            {
-              path: reference?.reference.targetPath ?? id,
-              left: rect.left,
-              top: rect.top,
-              right: rect.right,
-              bottom: rect.bottom,
-              card: element.querySelector<HTMLElement>('.node-card')
-            }
-          ]
-        })
+      const cardById = new Map<string, HTMLElement>()
+      host.querySelectorAll<HTMLElement>('.react-flow__node').forEach((element) => {
+        const id = element.getAttribute('data-id')
+        if (!id) return
+        const card = element.querySelector<HTMLElement>('.node-card')
+        if (card) cardById.set(id, card)
+      })
+      let previewedIds = new Set<string>()
+      const entries = selectableEntries
 
-      const selectInRect = (left: number, top: number, width: number, height: number): void => {
-        const paths: string[] = []
-        for (const entry of marqueeRects.current) {
-          if (
-            entry.left < left + width &&
-            entry.right > left &&
-            entry.top < top + height &&
-            entry.bottom > top
-          ) {
-            paths.push(entry.path)
-          }
-        }
-        const next = additive
-          ? [...new Set([...marqueeBase.current, ...paths])]
-          : paths
-        setSelection(next)
-      }
+      const rectFrom = (clientX: number, clientY: number): MarqueeRect => ({
+        left: Math.min(startX, clientX),
+        top: Math.min(startY, clientY),
+        right: Math.max(startX, clientX),
+        bottom: Math.max(startY, clientY)
+      })
 
-      const previewInRect = (left: number, top: number, width: number, height: number): void => {
-        for (const entry of marqueeRects.current) {
-          if (!entry.card) continue
-          const hit =
-            width >= 3 &&
-            height >= 3 &&
-            entry.left < left + width &&
-            entry.right > left &&
-            entry.top < top + height &&
-            entry.bottom > top
-          entry.card.classList.toggle('marquee-preview', hit)
+      const applyPreview = (ids: string[]): void => {
+        const next = new Set(ids)
+        for (const id of previewedIds) {
+          if (!next.has(id)) cardById.get(id)?.classList.remove('marquee-preview')
         }
+        for (const id of next) {
+          if (!previewedIds.has(id)) cardById.get(id)?.classList.add('marquee-preview')
+        }
+        previewedIds = next
       }
 
       const update = (clientX: number, clientY: number): { width: number; height: number } => {
-        const left = Math.min(startX, clientX)
-        const top = Math.min(startY, clientY)
-        const width = Math.abs(clientX - startX)
-        const height = Math.abs(clientY - startY)
+        const rect = rectFrom(clientX, clientY)
+        const width = rect.right - rect.left
+        const height = rect.bottom - rect.top
         const box = marqueeRef.current
         if (box) {
           if (width >= 3 || height >= 3) {
             box.style.display = 'block'
-            box.style.left = `${left}px`
-            box.style.top = `${top}px`
+            box.style.left = `${rect.left}px`
+            box.style.top = `${rect.top}px`
             box.style.width = `${width}px`
             box.style.height = `${height}px`
           } else {
             box.style.display = 'none'
           }
         }
-        previewInRect(left, top, width, height)
+        if (width >= 3 || height >= 3) {
+          applyPreview(marqueeHitLayoutIds(entries, rect, transform))
+        } else {
+          applyPreview([])
+        }
         return { width, height }
+      }
+
+      const stopListening = (): void => {
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+        window.removeEventListener('keydown', onKey, true)
+        document.body.style.userSelect = previousUserSelect
       }
 
       const clearPreview = (): void => {
         if (marqueeRef.current) marqueeRef.current.style.display = 'none'
-        for (const entry of marqueeRects.current) {
-          entry.card?.classList.remove('marquee-preview')
-        }
-        marqueeRects.current = []
+        for (const id of previewedIds) cardById.get(id)?.classList.remove('marquee-preview')
+        previewedIds = new Set()
       }
 
       const onMove = (moveEvent: MouseEvent): void => {
         update(moveEvent.clientX, moveEvent.clientY)
       }
       const onUp = (upEvent: MouseEvent): void => {
-        window.removeEventListener('mousemove', onMove)
-        window.removeEventListener('mouseup', onUp)
-        window.removeEventListener('keydown', onKey, true)
-        document.body.style.userSelect = previousUserSelect
         const size = update(upEvent.clientX, upEvent.clientY)
-        const left = Math.min(startX, upEvent.clientX)
-        const top = Math.min(startY, upEvent.clientY)
+        const rect = rectFrom(upEvent.clientX, upEvent.clientY)
+        const isClick = size.width < 4 && size.height < 4
+        const hitIds = isClick ? [] : marqueeHitLayoutIds(entries, rect, transform)
+        stopListening()
         clearPreview()
-        if (size.width < 4 && size.height < 4) {
+        if (isClick) {
           if (!additive) clearSelection()
           return
         }
-        selectInRect(left, top, size.width, size.height)
+        const hitPaths = pathsForLayoutIds(entries, hitIds)
+        const next = additive ? mergeSelection(baseSelection, hitPaths) : hitPaths
+        const anchor = additive ? (selectionAnchor ?? next[0] ?? null) : (next[0] ?? null)
+        const active = additive
+          ? (selectedPath ?? next[next.length - 1] ?? null)
+          : (next[next.length - 1] ?? null)
+        setSelection(next, {
+          anchor: anchor && next.includes(anchor) ? anchor : (next[0] ?? null),
+          active: active && next.includes(active) ? active : (next[next.length - 1] ?? null)
+        })
       }
       const onKey = (keyEvent: KeyboardEvent): void => {
         if (keyEvent.key !== 'Escape') return
         keyEvent.preventDefault()
         keyEvent.stopPropagation()
-        window.removeEventListener('mousemove', onMove)
-        window.removeEventListener('mouseup', onUp)
-        window.removeEventListener('keydown', onKey, true)
-        document.body.style.userSelect = previousUserSelect
+        stopListening()
         clearPreview()
       }
       window.addEventListener('mousemove', onMove)
       window.addEventListener('mouseup', onUp)
       window.addEventListener('keydown', onKey, true)
     },
-    [referenceEntries, selectedPaths, setSelection, clearSelection]
+    [
+      selectedPaths,
+      selectionAnchor,
+      selectedPath,
+      selectableEntries,
+      getViewport,
+      setSelection,
+      clearSelection,
+      cancelAutoFit
+    ]
   )
 
   const findDropTarget = useCallback(
@@ -936,6 +1045,7 @@ function CanvasInner(): React.JSX.Element {
         if (!candidate.node.isDirectory) continue
         if (candidate.node.path.startsWith('stack:')) continue
         if (candidate.node.path === dragged.path) continue
+        if (candidate.node.path === dragged.parentPath) continue
         if (dragged.isDirectory && isUnderPath(candidate.node.path, dragged.path)) continue
         if (
           centerX < candidate.x ||
@@ -952,10 +1062,48 @@ function CanvasInner(): React.JSX.Element {
     [layout, rootNode]
   )
 
-  const onNodeDragStart: OnNodeDrag<TuluoFlowNode> = useCallback((_event, node) => {
-    setDragTargetPath(null)
-    setDragSourceNode(node.data.note ? null : node.data.node)
+  const clearDragState = useCallback(() => {
+    dragSessionRef.current = null
+    draggingIdsRef.current.clear()
+    livePositionsRef.current.clear()
+    setDraggingNode(false)
   }, [])
+
+  const onNodeDragStart: OnNodeDrag<TuluoFlowNode> = useCallback(
+    (event, node) => {
+      cancelAutoFit()
+      setDragTargetPath(null)
+      setDragSourceNode(node.data.note ? null : node.data.node)
+      setDraggingNode(true)
+      setAltHeld('altKey' in event ? Boolean(event.altKey) : false)
+      draggingIdsRef.current.add(node.id)
+      livePositionsRef.current.set(node.id, node.position)
+      const siblings = new Map<string, XYPosition>()
+      if (!node.data.note && selectedPaths.includes(node.id) && layout && rootNode) {
+        const basePath = focusRoot?.path ?? rootNode.path
+        const selected = topLevelNodes(
+          selectedPaths
+            .map((path) => layout.byPath.get(path)?.node)
+            .filter((item): item is FileNode => Boolean(item))
+        )
+        for (const item of selected) {
+          if (item.path === node.id || item.path === basePath) continue
+          const layoutItem = layout.byPath.get(item.path)
+          if (!layoutItem) continue
+          siblings.set(item.path, { x: layoutItem.x, y: layoutItem.y })
+          draggingIdsRef.current.add(item.path)
+          livePositionsRef.current.set(item.path, { x: layoutItem.x, y: layoutItem.y })
+        }
+      }
+      dragSessionRef.current = {
+        id: node.id,
+        startPrimary: { ...node.position },
+        siblings,
+        isNote: Boolean(node.data.note)
+      }
+    },
+    [cancelAutoFit, selectedPaths, layout, rootNode, focusRoot]
+  )
 
   const onNodeDrag: OnNodeDrag<TuluoFlowNode> = useCallback(
     (_event, node) => {
@@ -963,6 +1111,23 @@ function CanvasInner(): React.JSX.Element {
         setDragTargetPath(null)
         return
       }
+      const session = dragSessionRef.current
+      if (session && session.id === node.id && session.siblings.size > 0) {
+        const delta = {
+          x: node.position.x - session.startPrimary.x,
+          y: node.position.y - session.startPrimary.y
+        }
+        const updates = offsetSiblingPositions(session.siblings, delta)
+        for (const [id, position] of updates) livePositionsRef.current.set(id, position)
+        setRenderedNodes((previous) =>
+          previous.map((item) => {
+            const position = updates.get(item.id)
+            return position ? { ...item, position } : item
+          })
+        )
+      }
+      livePositionsRef.current.set(node.id, node.position)
+      draggingIdsRef.current.add(node.id)
       const target = findDropTarget(node)
       const next = target?.path ?? null
       setDragTargetPath((previous) => (previous === next ? previous : next))
@@ -973,12 +1138,15 @@ function CanvasInner(): React.JSX.Element {
   const onNodeDragStop: OnNodeDrag<TuluoFlowNode> = useCallback(
     (_event, node) => {
       setDragSourceNode(null)
+      setAltHeld(false)
       if (node.data.note) {
-        updateNote(node.data.note.id, { x: node.position.x, y: node.position.y })
+        updateNote(node.data.note.id, roundPosition(node.position))
+        clearDragState()
         return
       }
       const target = findDropTarget(node)
       setDragTargetPath(null)
+      clearDragState()
       const dragged = node.data.node
       if (!target || target.path === dragged.parentPath) {
         setDragEpoch((value) => value + 1)
@@ -990,14 +1158,7 @@ function CanvasInner(): React.JSX.Element {
             .map((targetPath) => layout?.byPath.get(targetPath)?.node)
             .filter((item): item is FileNode => Boolean(item))
         : [dragged]
-      const topLevel = moving.filter(
-        (item) =>
-          item.path !== rootNode?.path &&
-          !moving.some(
-            (other) =>
-              other.path !== item.path && other.isDirectory && isUnderPath(item.path, other.path)
-          )
-      )
+      const topLevel = topLevelNodes(moving).filter((item) => item.path !== rootNode?.path)
       const valid = topLevel.filter(
         (item) => item.path !== target.path && item.parentPath !== target.path
       )
@@ -1013,6 +1174,7 @@ function CanvasInner(): React.JSX.Element {
     },
     [
       findDropTarget,
+      clearDragState,
       layout,
       addReference,
       expandDirectory,
@@ -1025,31 +1187,24 @@ function CanvasInner(): React.JSX.Element {
   )
 
   useEffect(() => {
-    if (!layout || !currentProjectId) return
-    const timer = setTimeout(() => {
-      void fitView({ padding: 0.22, duration: 0 })
-    }, 350)
-    return () => clearTimeout(timer)
-  }, [layout, currentProjectId, focusDir, fitView])
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      void fitView({ padding: 0.22, duration: 180 })
-    }, 100)
-    return () => clearTimeout(timer)
-  }, [kindFilter, fitView])
-
-  useEffect(() => {
     if (focusPath) setKindFilter('all')
   }, [focusPath])
 
-  const focusHandled = useRef<string | null>(null)
+  useEffect(() => {
+    const handler = (): void => {
+      if (selectableEntries.length === 0) return
+      selectAllVisible(visibleSelectablePaths(selectableEntries))
+    }
+    window.addEventListener('tuluo:select-all-visible', handler)
+    return () => window.removeEventListener('tuluo:select-all-visible', handler)
+  }, [selectableEntries, selectAllVisible])
+
+  const focusTokenRef = useRef(0)
   useEffect(() => {
     if (!focusPath) {
-      focusHandled.current = null
+      focusTokenRef.current += 1
       return
     }
-    if (focusHandled.current === focusPath) return
     if (focusDir && !isUnderPath(focusPath, focusDir)) {
       setFocusDir(null)
       return
@@ -1057,22 +1212,38 @@ function CanvasInner(): React.JSX.Element {
     const stackId = versionStacks.stackByMember.get(focusPath)
     const item = layout?.byPath.get(focusPath) ?? (stackId ? layout?.byPath.get(stackId) : undefined)
     if (!item) return
-    focusHandled.current = focusPath
+    initialFitDoneRef.current = true
+    cancelAutoFit()
+    const token = ++focusTokenRef.current
     const timer = setTimeout(() => {
+      if (focusTokenRef.current !== token) return
+      focusTokenRef.current += 1
       void setCenter(item.x + item.width / 2, item.y + item.height / 2, {
         zoom: 1,
-        duration: 420
+        ...smoothViewportOptions(SMOOTH_FOCUS_DURATION)
       })
       clearFocus()
-    }, 80)
+    }, 60)
     return () => clearTimeout(timer)
-  }, [focusPath, focusDir, setFocusDir, layout, setCenter, clearFocus, versionStacks.stackByMember])
+  }, [
+    focusPath,
+    focusDir,
+    setFocusDir,
+    layout,
+    setCenter,
+    clearFocus,
+    versionStacks.stackByMember,
+    cancelAutoFit
+  ])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.isComposing) return
+      if (hasOpenOverlay()) return
       const target = event.target as HTMLElement | null
+      const tag = target?.tagName
       const typing =
-        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable)
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
         const input = document.getElementById('project-search-input') as HTMLInputElement | null
@@ -1096,17 +1267,20 @@ function CanvasInner(): React.JSX.Element {
         }
         if (key === '0') {
           event.preventDefault()
-          void zoomTo(1, { duration: 150 })
+          cancelAutoFit()
+          void zoomTo(1, smoothViewportOptions(SMOOTH_ZOOM_DURATION))
           return
         }
         if (key === '=' || key === '+') {
           event.preventDefault()
-          void zoomIn({ duration: 120 })
+          cancelAutoFit()
+          void zoomIn(smoothViewportOptions(SMOOTH_ZOOM_DURATION))
           return
         }
         if (key === '-') {
           event.preventDefault()
-          void zoomOut({ duration: 120 })
+          cancelAutoFit()
+          void zoomOut(smoothViewportOptions(SMOOTH_ZOOM_DURATION))
           return
         }
         return
@@ -1120,7 +1294,12 @@ function CanvasInner(): React.JSX.Element {
       }
       if (event.key === 'F5') {
         event.preventDefault()
-        if (currentProjectId) void openProject(currentProjectId)
+        if (currentProjectId) {
+          void (async () => {
+            const ok = await refreshProject()
+            if (ok) notify('success', '项目已刷新')
+          })()
+        }
         return
       }
 
@@ -1165,6 +1344,7 @@ function CanvasInner(): React.JSX.Element {
       else if (event.key === 'ArrowDown') dy = -step
       else return
       event.preventDefault()
+      cancelAutoFit()
       const viewport = getViewport()
       void setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy }, { duration: 0 })
     }
@@ -1188,8 +1368,9 @@ function CanvasInner(): React.JSX.Element {
     focusDir,
     focusUp,
     currentProjectId,
-    openProject,
-    notify
+    refreshProject,
+    notify,
+    cancelAutoFit
   ])
 
   const expandOneLevel = useCallback(() => {
@@ -1204,12 +1385,16 @@ function CanvasInner(): React.JSX.Element {
       )
       .slice(0, 40)
     for (const item of targets) void expandDirectory(item.node.path)
-  }, [layout, expandDirectory])
+    scheduleAutoFit(160)
+  }, [layout, expandDirectory, scheduleAutoFit])
 
   const addNoteAtCenter = useCallback(() => {
+    const rect = flowHostRef.current?.getBoundingClientRect()
+    const centerX = rect ? rect.left + rect.width / 2 : window.innerWidth / 2
+    const centerY = rect ? rect.top + rect.height / 2 : window.innerHeight / 2
     const position = screenToFlowPosition({
-      x: window.innerWidth * 0.52,
-      y: window.innerHeight * 0.52
+      x: centerX - 110,
+      y: centerY - 40
     })
     const note = addNote({
       text: '',
@@ -1237,49 +1422,59 @@ function CanvasInner(): React.JSX.Element {
   return (
     <>
       <DragTargetContext.Provider value={dragTargetPath}>
-        <ReactFlow
-          nodes={allFlowNodes}
-          edges={flowEdges}
-          nodeTypes={nodeTypes}
-          onInit={onInit}
-          onNodeClick={onNodeClick}
-          onNodeDoubleClick={onNodeDoubleClick}
-          onNodeContextMenu={onNodeContextMenu}
-          onNodeDragStart={onNodeDragStart}
-          onNodeDrag={onNodeDrag}
-          onNodeDragStop={onNodeDragStop}
-          onMouseDown={onPaneMouseDown}
-          onPaneContextMenu={onPaneContextMenu}
-          onPaneClick={() => {
-            setMenu(null)
-            setBatchMenu(null)
-          }}
-          panOnDrag={[1]}
-          panActivationKeyCode="Space"
-          nodesConnectable={false}
-          nodesFocusable={false}
-          zoomOnDoubleClick={false}
-          minZoom={0.12}
-          maxZoom={1.8}
-          onlyRenderVisibleElements={layout.nodes.length > 250}
-          proOptions={{ hideAttribution: true }}
-          className="fade-in"
+        <div
+          ref={flowHostRef}
+          className={`canvas-flow-host ${draggingNode ? 'is-dragging' : ''}`}
+          onPointerDownCapture={() => cancelAutoFit()}
+          onWheelCapture={() => cancelAutoFit()}
         >
-          <Background variant={BackgroundVariant.Dots} gap={26} size={1.1} color="#2a3242" />
-          {layout.nodes.length > 2 && layout.nodes.length <= 800 ? (
-            <MiniMap
-              pannable
-              zoomable
-              nodeColor={(node: Node) => {
-                const data = node.data as TuluoNodeData
-                return data.node?.isDirectory ? '#f0b86e' : '#6ea8fe'
-              }}
-              maskColor="rgba(14,17,22,0.62)"
-              style={{ right: 14, bottom: 56, width: 150, height: 96 }}
-            />
-          ) : null}
-          <CanvasControls onHelp={() => setHelpOpen(true)} />
-        </ReactFlow>
+          <ReactFlow
+            nodes={renderedNodes}
+            edges={flowEdges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onNodeClick={onNodeClick}
+            onNodeDoubleClick={onNodeDoubleClick}
+            onNodeContextMenu={onNodeContextMenu}
+            onNodeDragStart={onNodeDragStart}
+            onNodeDrag={onNodeDrag}
+            onNodeDragStop={onNodeDragStop}
+            onMouseDown={onPaneMouseDown}
+            onPaneContextMenu={onPaneContextMenu}
+            onPaneClick={() => {
+              setMenu(null)
+              setBatchMenu(null)
+            }}
+            panOnDrag={[1]}
+            panActivationKeyCode="Space"
+            nodesConnectable={false}
+            nodesFocusable={false}
+            selectionKeyCode={null}
+            multiSelectionKeyCode={null}
+            deleteKeyCode={null}
+            zoomOnDoubleClick={false}
+            minZoom={0.12}
+            maxZoom={1.8}
+            onlyRenderVisibleElements={layout.nodes.length > 250}
+            proOptions={{ hideAttribution: true }}
+            className="fade-in"
+          >
+            <Background variant={BackgroundVariant.Dots} gap={26} size={1.1} color="#2a3242" />
+            {layout.nodes.length > 2 && layout.nodes.length <= 800 ? (
+              <MiniMap
+                pannable
+                zoomable
+                nodeColor={(node: Node) => {
+                  const data = node.data as TuluoNodeData
+                  return data.node?.isDirectory ? '#f0b86e' : '#6ea8fe'
+                }}
+                maskColor="rgba(14,17,22,0.62)"
+                style={{ right: 14, bottom: 56, width: 150, height: 96 }}
+              />
+            ) : null}
+            <CanvasControls onHelp={() => setHelpOpen(true)} />
+          </ReactFlow>
+        </div>
       </DragTargetContext.Provider>
       {focusDir && breadcrumbs.length > 0 ? (
         <div className="canvas-breadcrumb">
@@ -1310,7 +1505,11 @@ function CanvasInner(): React.JSX.Element {
                 <button
                   key={filter.id}
                   className={`canvas-filter ${kindFilter === filter.id ? 'active' : ''}`}
-                  onClick={() => setKindFilter(filter.id)}
+                  onClick={() => {
+                    if (filter.id === kindFilter) return
+                    setKindFilter(filter.id)
+                    scheduleAutoFit(140)
+                  }}
                 >
                   {filter.label}
                 </button>
@@ -1328,8 +1527,12 @@ function CanvasInner(): React.JSX.Element {
           y={menu.y}
           selectionCount={selectedPaths.length}
           onClose={() => setMenu(null)}
+          onRequestDialog={(type: NodeDialogType) => {
+            setNodeDialog({ type, node: menu.node })
+          }}
         />
       ) : null}
+      <NodeDialogs dialog={nodeDialog} onClose={() => setNodeDialog(null)} />
       <VersionStackDialog stack={stackView} onClose={() => setStackView(null)} />
       <Modal
         open={helpOpen}
@@ -1377,14 +1580,7 @@ function CanvasInner(): React.JSX.Element {
         </div>
       </Modal>
       {canvasMenu ? (
-        <div
-          ref={canvasMenuRef}
-          className="context-menu"
-          style={{
-            left: Math.min(canvasMenu.x, window.innerWidth - 230),
-            top: Math.min(canvasMenu.y, window.innerHeight - 190)
-          }}
-        >
+        <MenuSurface x={canvasMenu.x} y={canvasMenu.y} onClose={() => setCanvasMenu(null)}>
           <button
             className="context-item"
             onClick={() => {
@@ -1407,7 +1603,7 @@ function CanvasInner(): React.JSX.Element {
           <button
             className="context-item"
             onClick={() => {
-              selectAllVisible()
+              selectAllVisible(visibleSelectablePaths(selectableEntries))
               setCanvasMenu(null)
             }}
           >
@@ -1435,23 +1631,17 @@ function CanvasInner(): React.JSX.Element {
           <button
             className="context-item"
             onClick={() => {
-              void fitView({ padding: 0.22, duration: 220 })
+              cancelAutoFit()
+              void fitView({ padding: 0.22, ...smoothViewportOptions(260) })
               setCanvasMenu(null)
             }}
           >
             适应画布
           </button>
-        </div>
+        </MenuSurface>
       ) : null}
       {batchMenu ? (
-        <div
-          ref={batchMenuRef}
-          className="context-menu"
-          style={{
-            left: Math.min(batchMenu.x, window.innerWidth - 240),
-            top: Math.min(batchMenu.y, window.innerHeight - 220)
-          }}
-        >
+        <MenuSurface x={batchMenu.x} y={batchMenu.y} onClose={() => setBatchMenu(null)}>
           <div className="context-title">{selectedPaths.length} 项已选择</div>
           <div className="px-2.5 pb-1 text-[9.5px] text-dim">批量操作作用于所有选中项</div>
           <button
@@ -1500,13 +1690,17 @@ function CanvasInner(): React.JSX.Element {
           >
             取消选择
           </button>
-        </div>
+        </MenuSurface>
       ) : null}
       {dragTargetPath ? (
         <div className="canvas-drag-hint">
           {dragSourceNode?.isDirectory
-            ? `Alt 松手移动${dragCount > 1 ? ` ${dragCount} 项` : '文件夹'}到「${dragTargetName}」`
-            : `松手引用${dragCount > 1 ? ` ${dragCount} 项` : ''}到「${dragTargetName}」· 原文件不移动 · Alt 移动`}
+            ? altHeld
+              ? `松手移动${dragCount > 1 ? ` ${dragCount} 项` : '文件夹'}到「${dragTargetName}」`
+              : `按住 Alt 松手移动${dragCount > 1 ? ` ${dragCount} 项` : '文件夹'}到「${dragTargetName}」`
+            : altHeld
+              ? `松手移动${dragCount > 1 ? ` ${dragCount} 项` : ''}到「${dragTargetName}」`
+              : `松手引用${dragCount > 1 ? ` ${dragCount} 项` : ''}到「${dragTargetName}」· 原文件不移动 · 按住 Alt 移动`}
         </div>
       ) : null}
       <PromptDialog
@@ -1529,13 +1723,10 @@ function CanvasInner(): React.JSX.Element {
         }}
       />
       {referenceMenu ? (
-        <div
-          ref={referenceMenuRef}
-          className="context-menu"
-          style={{
-            left: Math.min(referenceMenu.x, window.innerWidth - 240),
-            top: Math.min(referenceMenu.y, window.innerHeight - 180)
-          }}
+        <MenuSurface
+          x={referenceMenu.x}
+          y={referenceMenu.y}
+          onClose={() => setReferenceMenu(null)}
         >
           <div className="context-title" title={referenceMenu.reference.targetPath}>
             {referenceMenu.reference.name}
@@ -1571,7 +1762,7 @@ function CanvasInner(): React.JSX.Element {
           >
             移除引用
           </button>
-        </div>
+        </MenuSurface>
       ) : null}
       <button className="canvas-add-note" title="添加便签" onClick={addNoteAtCenter}>
         <StickyNote size={13} />

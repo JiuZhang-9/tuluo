@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { Project, ProjectData } from '@shared/types'
 import { ProjectCard } from '../components/ProjectCard'
+import { Skeleton } from '../components/Skeleton'
 import { useAppStore } from '../store'
 import { formatDate } from '../lib/format'
 
@@ -44,13 +45,16 @@ export function HomePage(): React.JSX.Element {
   const setView = useAppStore((s) => s.setView)
   const setProjectTab = useAppStore((s) => s.setProjectTab)
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
+  const [snapshotsLoading, setSnapshotsLoading] = useState(false)
 
   useEffect(() => {
     if (!booted || projects.length === 0) {
       setSnapshots([])
+      setSnapshotsLoading(false)
       return
     }
     let cancelled = false
+    setSnapshotsLoading(true)
     void Promise.all(
       projects.slice(0, 40).map(async (project) => {
         try {
@@ -63,6 +67,7 @@ export function HomePage(): React.JSX.Element {
     ).then((list) => {
       if (!cancelled) {
         setSnapshots(list.filter((item): item is Snapshot => Boolean(item)))
+        setSnapshotsLoading(false)
       }
     })
     return () => {
@@ -96,7 +101,7 @@ export function HomePage(): React.JSX.Element {
   }, [snapshots, today])
 
   const openTaskProject = (projectId: string): void => {
-    void openProject(projectId).then(() => setProjectTab('tasks'))
+    void openProject(projectId, { tab: 'tasks' })
   }
 
   return (
@@ -114,7 +119,9 @@ export function HomePage(): React.JSX.Element {
                 weekday: 'long'
               })}
               {projects.length > 0
-                ? ` · 逾期 ${summary.overdue.length} 项待办 · 待审 ${summary.pendingReviews.length} 条`
+                ? snapshotsLoading
+                  ? ' · 正在统计项目概况…'
+                  : ` · 逾期 ${summary.overdue.length} 项待办 · 待审 ${summary.pendingReviews.length} 条`
                 : ' · 从一个项目文件夹开始'}
             </p>
           </div>
@@ -224,10 +231,16 @@ export function HomePage(): React.JSX.Element {
                     <Icon size={13} style={{ color }} />
                     {label}
                   </div>
-                  <div className="mt-2 text-[26px] font-semibold leading-none text-text">
-                    {value}
+                  {snapshotsLoading && label !== '进行中项目' ? (
+                    <Skeleton className="mt-2 h-[26px] w-12" />
+                  ) : (
+                    <div className="mt-2 text-[26px] font-semibold leading-none text-text">
+                      {value}
+                    </div>
+                  )}
+                  <div className="mt-2 truncate text-[10px] text-muted">
+                    {snapshotsLoading && label !== '进行中项目' ? '正在加载…' : hint}
                   </div>
-                  <div className="mt-2 truncate text-[10px] text-muted">{hint}</div>
                 </div>
               ))}
             </div>
@@ -242,7 +255,13 @@ export function HomePage(): React.JSX.Element {
                   </span>
                 </div>
                 <div className="flex flex-col">
-                  {summary.todo.length === 0 ? (
+                  {snapshotsLoading ? (
+                    <div className="flex flex-col gap-2 p-4">
+                      <Skeleton className="h-4 w-3/4" />
+                      <Skeleton className="h-4 w-2/3" />
+                      <Skeleton className="h-4 w-1/2" />
+                    </div>
+                  ) : summary.todo.length === 0 ? (
                     <div className="px-4 py-8 text-center text-[11px] text-dim">
                       还没有未完成的待办。进入项目「任务」页可以新建。
                     </div>
@@ -290,7 +309,12 @@ export function HomePage(): React.JSX.Element {
                   <span className="text-[9.5px] text-dim">按截止日期</span>
                 </div>
                 <div className="flex flex-col">
-                  {summary.upcoming.length === 0 ? (
+                  {snapshotsLoading ? (
+                    <div className="flex flex-col gap-2 p-4">
+                      <Skeleton className="h-4 w-2/3" />
+                      <Skeleton className="h-4 w-1/2" />
+                    </div>
+                  ) : summary.upcoming.length === 0 ? (
                     <div className="px-4 py-8 text-center text-[11px] text-dim">暂无排期</div>
                   ) : (
                     summary.upcoming.map(({ task, project }) => (

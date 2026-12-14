@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bold,
   BookOpen,
@@ -47,6 +47,12 @@ export function KnowledgePage(): React.JSX.Element {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const currentRef = useRef(current)
   currentRef.current = current
+  const titleRef = useRef(title)
+  titleRef.current = title
+  const contentRef = useRef(content)
+  contentRef.current = content
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -59,19 +65,32 @@ export function KnowledgePage(): React.JSX.Element {
     setDirty(false)
   }, [current?.id])
 
-  const saveNow = async (): Promise<void> => {
+  const saveNow = useCallback(async (): Promise<boolean> => {
     const page = currentRef.current
-    if (!page) return
+    if (!page) return false
+    const snapshotTitle = titleRef.current
+    const snapshotContent = contentRef.current
     setSaving(true)
-    const saved = await savePage({ id: page.id, title: title.trim() || '未命名页面', content })
+    const saved = await savePage({
+      id: page.id,
+      title: snapshotTitle.trim() || '未命名页面',
+      content: snapshotContent
+    })
     setSaving(false)
-    if (saved) {
+    if (!saved) {
+      notify('error', '保存知识库页面失败')
+      return false
+    }
+    if (
+      currentRef.current?.id === page.id &&
+      titleRef.current === snapshotTitle &&
+      contentRef.current === snapshotContent
+    ) {
       setDirty(false)
       setTitle(saved.title)
-    } else {
-      notify('error', '保存知识库页面失败')
     }
-  }
+    return true
+  }, [savePage, notify])
 
   useEffect(() => {
     if (!dirty || !current) return
@@ -79,10 +98,11 @@ export function KnowledgePage(): React.JSX.Element {
       void saveNow()
     }, 1500)
     return () => clearTimeout(timer)
-  }, [dirty, title, content, current?.id])
+  }, [dirty, title, content, current?.id, saveNow])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.isComposing) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
         void saveNow()
@@ -90,7 +110,13 @@ export function KnowledgePage(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  })
+  }, [saveNow])
+
+  useEffect(() => {
+    return () => {
+      if (dirtyRef.current) void saveNow()
+    }
+  }, [saveNow])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -190,13 +216,13 @@ export function KnowledgePage(): React.JSX.Element {
   }
 
   const selectPage = (id: string): void => {
-    if (dirty) void saveNow()
+    if (dirtyRef.current) void saveNow()
     setCurrent(id)
   }
 
   const create = (parentId: string | null = null): void => {
     void (async () => {
-      if (dirty) await saveNow()
+      if (dirtyRef.current) await saveNow()
       const page = await createPage(parentId)
       if (page) {
         setTitle(page.title)
@@ -379,26 +405,24 @@ export function KnowledgePage(): React.JSX.Element {
             </div>
 
             <div className="flex min-h-0 flex-1">
-              {mode !== 'preview' ? (
-                <textarea
-                  ref={textareaRef}
-                  className="knowledge-editor h-full min-w-0 flex-1 resize-none border-0 bg-transparent p-5 font-mono text-[12px] leading-relaxed text-[#c7cedc] outline-none"
-                  value={content}
-                  placeholder={'# 开始写\n\n支持 Markdown：标题、列表、表格、代码块、引用…'}
-                  onChange={(event) => {
-                    setContent(event.target.value)
-                    setDirty(true)
-                  }}
-                />
-              ) : null}
-              {mode !== 'edit' ? (
-                <div
-                  className={`knowledge-content scroll-area h-full min-w-0 flex-1 p-6 ${
-                    mode === 'split' ? 'border-l border-white/[0.06]' : ''
-                  }`}
-                  dangerouslySetInnerHTML={{ __html: html }}
-                />
-              ) : null}
+              <textarea
+                ref={textareaRef}
+                className={`knowledge-editor h-full min-w-0 flex-1 resize-none border-0 bg-transparent p-5 font-mono text-[12px] leading-relaxed text-[#c7cedc] outline-none ${
+                  mode === 'preview' ? 'hidden' : ''
+                }`}
+                value={content}
+                placeholder={'# 开始写\n\n支持 Markdown：标题、列表、表格、代码块、引用…'}
+                onChange={(event) => {
+                  setContent(event.target.value)
+                  setDirty(true)
+                }}
+              />
+              <div
+                className={`knowledge-content scroll-area h-full min-w-0 flex-1 p-6 ${
+                  mode === 'edit' ? 'hidden' : ''
+                } ${mode === 'split' ? 'border-l border-white/[0.06]' : ''}`}
+                dangerouslySetInnerHTML={{ __html: html }}
+              />
             </div>
 
             <div className="flex h-8 flex-none items-center justify-between border-t border-white/[0.06] px-4 text-[10px] text-dim">
@@ -432,6 +456,7 @@ export function KnowledgePage(): React.JSX.Element {
                   <button
                     className="btn h-6 px-2 text-[10px]"
                     onClick={() => {
+                      setTitle(version.title)
                       setContent(version.content)
                       setDirty(true)
                       setHistoryOpen(false)
