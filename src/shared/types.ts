@@ -125,7 +125,36 @@ export interface NodeMeta {
   color?: string
   note?: string
   finalVersion?: boolean
+  tags?: string[]
+  location?: {
+    path: string
+    name: string
+    parentPath: string
+    isDirectory: boolean
+    kind: NodeKind
+    ext: string
+    size: number
+    mtimeMs: number
+  }
   updatedAt?: number
+}
+
+export interface AppClientSettings {
+  minimizeToTray: boolean
+  lanAnnounce: boolean
+  fileOpeners: Record<string, string>
+}
+
+export interface LanAnnouncement {
+  title: string
+  body: string
+  fromName: string
+  ts: number
+}
+
+export interface ShellVerb {
+  id: string
+  label: string
 }
 
 export type TaskStatus = 'todo' | 'doing' | 'done'

@@ -203,6 +203,11 @@ export function ProjectFileTree(): React.JSX.Element {
                 <span className="ftv-cell">{node.isDirectory ? '—' : formatBytes(node.size)}</span>
                 <span className="ftv-cell last">
                   {meta?.finalVersion ? <span className="ftv-tag">定稿</span> : null}
+                  {meta?.tags?.length ? (
+                    <span className="ftv-tag ftv-tag-label" title={meta.tags.join('、')}>
+                      #{meta.tags[0]}
+                    </span>
+                  ) : null}
                   {meta?.note ? <span className="ftv-note" title={meta.note}>备注</span> : null}
                 </span>
               </button>

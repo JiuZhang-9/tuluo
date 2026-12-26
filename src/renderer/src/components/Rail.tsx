@@ -39,6 +39,7 @@ const NAV_RESOURCES: NavItem[] = [
 export function Rail(): React.JSX.Element {
   const view = useAppStore((s) => s.view)
   const setView = useAppStore((s) => s.setView)
+  const showProjectOrList = useAppStore((s) => s.showProjectOrList)
   const railExpanded = useAppearance((s) => s.railExpanded)
 
   const isActive = (item: NavItem): boolean =>
@@ -55,7 +56,10 @@ export function Rail(): React.JSX.Element {
         aria-label={item.label}
         aria-current={active ? 'page' : undefined}
         title={`${item.label} (${item.key})`}
-        onClick={() => setView(item.view)}
+        onClick={() => {
+          if (item.view === 'projects') showProjectOrList()
+          else setView(item.view)
+        }}
       >
         <Icon size={18} strokeWidth={1.7} className="flex-none" />
         <span className="rail-label">{item.label}</span>

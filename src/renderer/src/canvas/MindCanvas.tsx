@@ -47,6 +47,7 @@ import { NodeDialogs, type NodeDialogState, type NodeDialogType } from './NodeDi
 import { NodeInfoModal } from './NodeInfoModal'
 import { NODE_CREATE_ACTIONS } from './nodeCreateActions'
 import { VersionStackDialog } from './VersionStackDialog'
+import { NoteEditorDialog } from './NoteEditorDialog'
 import { MenuSurface } from '../components/MenuSurface'
 import { buildLayout, type LayoutNode, type PagerState } from './layout'
 import {
@@ -195,45 +196,88 @@ function CanvasBackgroundControls(): React.JSX.Element {
   const canvasDensity = useAppearance((s) => s.canvasDensity)
   const setCanvasBg = useAppearance((s) => s.setCanvasBg)
   const setCanvasDensity = useAppearance((s) => s.setCanvasDensity)
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
   const levels: Array<{ value: CanvasDensity; hint: string }> = [
     { value: 1, hint: '疏密 1 级（当前默认）' },
     { value: 2, hint: '疏密 2 级（间距 ×1.5）' },
     { value: 3, hint: '疏密 3 级（间距 ×2）' }
   ]
+  const active = BG_MODES.find((mode) => mode.id === canvasBg) ?? BG_MODES[0]
+  const ActiveIcon = active.Icon
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: MouseEvent): void => {
+      if (!rootRef.current?.contains(event.target as globalThis.Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [open])
+
   return (
-    <div className="canvas-bg-controls" role="group" aria-label="画布背景">
-      <div className="canvas-bg-modes">
-        {BG_MODES.map(({ id, label, hint, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            className={`canvas-bg-btn ${canvasBg === id ? 'active' : ''}`}
-            title={hint}
-            aria-label={`背景：${label}`}
-            aria-pressed={canvasBg === id}
-            onClick={() => setCanvasBg(id)}
-          >
-            <Icon size={14} strokeWidth={1.9} />
-          </button>
-        ))}
-      </div>
-      <span className="canvas-bg-sep" aria-hidden="true" />
-      <div className="canvas-bg-density" role="group" aria-label="背景疏密">
-        {levels.map((level) => (
-          <button
-            key={level.value}
-            type="button"
-            className={`canvas-bg-level ${canvasDensity === level.value ? 'active' : ''}`}
-            title={level.hint}
-            aria-label={level.hint}
-            aria-pressed={canvasDensity === level.value}
-            disabled={canvasBg === 'blank'}
-            onClick={() => setCanvasDensity(level.value)}
-          >
-            {level.value}
-          </button>
-        ))}
-      </div>
+    <div ref={rootRef} className="canvas-bg-controls nodrag nopan">
+      <button
+        type="button"
+        className="canvas-bg-toggle"
+        title={`画布背景：${active.label} · 疏密 ${canvasDensity} 级（点击设置）`}
+        aria-label="画布背景设置"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <ActiveIcon size={14.5} strokeWidth={1.9} />
+        <span>{active.label}</span>
+      </button>
+      {open ? (
+        <div className="canvas-bg-popover" role="dialog" aria-label="画布背景设置">
+          <div className="canvas-bg-pop-row">
+            <span className="canvas-bg-pop-label">背景</span>
+            <div className="canvas-bg-modes" role="group" aria-label="背景模式">
+              {BG_MODES.map(({ id, label, hint, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`canvas-bg-mode-btn ${canvasBg === id ? 'active' : ''}`}
+                  title={hint}
+                  aria-pressed={canvasBg === id}
+                  onClick={() => setCanvasBg(id)}
+                >
+                  <Icon size={13.5} strokeWidth={1.9} />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="canvas-bg-pop-row">
+            <span className="canvas-bg-pop-label">疏密</span>
+            <div className="canvas-bg-density" role="group" aria-label="背景疏密">
+              {levels.map((level) => (
+                <button
+                  key={level.value}
+                  type="button"
+                  className={`canvas-bg-level ${canvasDensity === level.value ? 'active' : ''}`}
+                  title={level.hint}
+                  aria-pressed={canvasDensity === level.value}
+                  disabled={canvasBg === 'blank'}
+                  onClick={() => setCanvasDensity(level.value)}
+                >
+                  {level.value} 级
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -684,7 +728,8 @@ function CanvasInner(): React.JSX.Element {
           text: '',
           color: '#f0b86e',
           x: Math.round(x),
-          y: Math.round(y)
+          y: Math.round(y),
+          nodePath: focusDir ?? rootNode?.path
         })
         if (note) setNoteEditing(note)
         return
@@ -693,7 +738,7 @@ function CanvasInner(): React.JSX.Element {
       if (!targetDir) return
       await createItemAt(targetDir, action.kind)
     },
-    [addMenu, layout, screenToFlowPosition, addNote, createItemAt]
+    [addMenu, layout, screenToFlowPosition, addNote, createItemAt, focusDir, rootNode?.path]
   )
 
   const overview = useMemo(() => {
@@ -913,7 +958,10 @@ function CanvasInner(): React.JSX.Element {
   ])
 
   const noteFlowNodes = useMemo<TuluoFlowNode[]>(() => {
-    return (projectData?.notes ?? []).map((note) => {
+    const levelPath = focusDir ?? rootNode?.path ?? ''
+    return (projectData?.notes ?? [])
+      .filter((note) => (note.nodePath ?? rootNode?.path ?? '') === levelPath)
+      .map((note) => {
       const placeholder: FileNode = {
         id: `note:${note.id}`,
         path: `note:${note.id}`,
@@ -946,7 +994,7 @@ function CanvasInner(): React.JSX.Element {
         zIndex: 3
       }
     })
-  }, [projectData?.notes])
+  }, [projectData?.notes, focusDir, rootNode?.path])
 
   const handleGoPage = useCallback(
     (dirPath: string, page: number) => {
@@ -1726,10 +1774,11 @@ function CanvasInner(): React.JSX.Element {
       text: '',
       color: '#f0b86e',
       x: Math.round(position.x),
-      y: Math.round(position.y)
+      y: Math.round(position.y),
+      nodePath: focusDir ?? rootNode?.path
     })
     if (note) setNoteEditing(note)
-  }, [addNote, screenToFlowPosition])
+  }, [addNote, screenToFlowPosition, focusDir, rootNode?.path])
 
   const dragCount =
     dragSourceNode && selectedPaths.includes(dragSourceNode.path)
@@ -2090,6 +2139,18 @@ function CanvasInner(): React.JSX.Element {
           </button>
           <button
             className="context-item"
+            title="给选中的所有文件和文件夹添加标签"
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent('tuluo:edit-tags', { detail: { paths: selectedPaths } })
+              )
+              setBatchMenu(null)
+            }}
+          >
+            添加标签…
+          </button>
+          <button
+            className="context-item"
             title="使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框"
             onClick={() => {
               window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'compress' }))
@@ -2253,18 +2314,12 @@ function CanvasInner(): React.JSX.Element {
         <StickyNote size={13} />
         便签
       </button>
-      <PromptDialog
+      <NoteEditorDialog
         open={Boolean(noteEditing)}
-        title="便签"
-        label="只保存在图络里，可以拖动位置"
-        defaultValue={noteEditing?.text ?? ''}
-        placeholder="写点项目说明、现场提醒…"
-        confirmText="保存"
-        multiline
+        note={noteEditing}
         onClose={() => setNoteEditing(null)}
-        onConfirm={(value) => {
-          if (noteEditing) updateNote(noteEditing.id, { text: value })
-          setNoteEditing(null)
+        onSave={(text) => {
+          if (noteEditing) updateNote(noteEditing.id, { text })
         }}
       />
       {overview.folders + overview.files === 0 ? (

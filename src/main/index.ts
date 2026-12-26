@@ -7,6 +7,8 @@ import { initUpdater } from './updater'
 import { startMcpServer } from './mcp'
 import { startSyncScheduler } from './sync'
 import { backupDataOncePerDay } from './backup'
+import { ensureTray, initWindowBehavior, markAppQuitting, shouldHideOnClose } from './tray'
+import { initLanAnnounce } from './lan-announce'
 
 registerFileScheme()
 
@@ -146,10 +148,15 @@ function createWindow(): BrowserWindow {
     scheduleStateSave()
     win.webContents.send('window:maximized', false)
   })
-  win.on('close', () => {
+  win.on('close', (event) => {
     if (stateTimer) clearTimeout(stateTimer)
     stateTimer = null
     saveWindowState(win)
+    if (shouldHideOnClose()) {
+      event.preventDefault()
+      ensureTray()
+      win.hide()
+    }
   })
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -172,14 +179,16 @@ function createWindow(): BrowserWindow {
   return win
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   app.setAppUserModelId('com.tuluo.app')
   Menu.setApplicationMenu(null)
   registerFileProtocol()
   registerIpc()
+  await initWindowBehavior()
 
   mainWindow = createWindow()
   initUpdater()
+  void initLanAnnounce()
   void startMcpServer()
   void startSyncScheduler()
   void backupDataOncePerDay()
@@ -187,13 +196,23 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       mainWindow = createWindow()
+    } else {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
     }
   })
+})
+
+app.on('before-quit', () => {
+  markAppQuitting()
 })
 
 app.on('second-instance', () => {
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
     mainWindow.focus()
   }
 })

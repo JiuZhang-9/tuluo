@@ -23,6 +23,7 @@ import {
   Network,
   Plus,
   StickyNote,
+  Tag,
   X
 } from 'lucide-react'
 import type { CanvasNote, FileNode, NodeMeta, ReferenceLink } from '@shared/types'
@@ -606,6 +607,15 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
         ) : null}
 
         {meta?.note ? <StickyNote size={10.5} className="flex-none text-amber/80" /> : null}
+        {meta?.tags?.length ? (
+          <span
+            className="node-tag-indicator"
+            title={`标签：${meta.tags.join('、')}`}
+            aria-label={`标签：${meta.tags.join('、')}`}
+          >
+            <Tag size={10.5} />
+          </span>
+        ) : null}
         {dateLabel ? <span className="node-date">{dateLabel}</span> : null}
         {isFolder && count !== null ? (
           <span className={`node-count ${count === 0 && expanded ? 'empty' : ''}`}>
@@ -669,6 +679,7 @@ function sameEntryProps(
     a.meta?.color === b.meta?.color &&
     a.meta?.note === b.meta?.note &&
     a.meta?.finalVersion === b.meta?.finalVersion &&
+    a.meta?.tags === b.meta?.tags &&
     a.versionLabel === b.versionLabel &&
     a.versionCount === b.versionCount &&
     a.isFinal === b.isFinal &&

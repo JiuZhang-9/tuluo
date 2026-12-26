@@ -216,7 +216,7 @@ export function initUpdater(): void {
     () => {
       void checkForUpdates(false)
     },
-    4 * 60 * 60 * 1000
+    15 * 60 * 1000
   )
   periodicTimer.unref?.()
 }

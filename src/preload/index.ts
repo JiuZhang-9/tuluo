@@ -1,9 +1,11 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
 import type { TuluoApi } from '@shared/api'
 import type {
   AgentLogEntry,
+  AppClientSettings,
   Contact,
   KnowledgePage,
+  LanAnnouncement,
   LibraryItem,
   ProjectData,
   ProjectPatch,
@@ -41,6 +43,25 @@ const api: TuluoApi = {
   windowClose: () => {
     void ipcRenderer.invoke('window:close')
   },
+  setUiScale: (scale) => {
+    const clamped = Math.min(1.1, Math.max(0.9, Number.isFinite(scale) ? scale : 1))
+    webFrame.setZoomFactor(clamped)
+  },
+  selectExecutable: () => ipcRenderer.invoke('dialog:selectExecutable'),
+  getAppSettings: () => ipcRenderer.invoke('app:settings:get'),
+  updateAppSettings: (patch: Partial<AppClientSettings>) =>
+    ipcRenderer.invoke('app:settings:update', patch),
+  getStartupEnabled: () => ipcRenderer.invoke('app:startup:get'),
+  setStartupEnabled: (enabled) => ipcRenderer.invoke('app:startup:set', enabled),
+  sendLanAnnouncement: (payload) => ipcRenderer.invoke('lan:send', payload),
+  onLanAnnouncement: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: LanAnnouncement): void =>
+      callback(payload)
+    ipcRenderer.on('lan:announcement', listener)
+    return () => ipcRenderer.removeListener('lan:announcement', listener)
+  },
+  shellVerbs: (filePath) => ipcRenderer.invoke('file:shellVerbs', filePath),
+  shellInvokeVerb: (filePath, verb) => ipcRenderer.invoke('file:shellInvokeVerb', filePath, verb),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
   onUpdateStatus: (callback) => {

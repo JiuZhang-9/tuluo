@@ -5,6 +5,7 @@ import {
   bindingLabel,
   commandKeysLabel,
   commandSearchText,
+  getCommandKeys,
   useCommandHandler
 } from '../lib/keymap'
 import { hasOpenOverlay } from '../lib/overlay'
@@ -46,7 +47,7 @@ export function ShortcutHelp(): React.JSX.Element {
     const keyword = query.trim().toLowerCase()
     const filtered = COMMANDS.filter(
       (command) =>
-        Boolean(command.keys?.length) &&
+        getCommandKeys(command).length > 0 &&
         command.id !== 'context.escape' &&
         (keyword ? commandSearchText(command).includes(keyword) : true)
     )
@@ -83,7 +84,7 @@ export function ShortcutHelp(): React.JSX.Element {
                   <div key={command.id} className="shortcut-item">
                     <span className="shortcut-title">{command.title}</span>
                     <span className="shortcut-keys">
-                      {(command.keys ?? []).map((key) => (
+                      {getCommandKeys(command).map((key) => (
                         <kbd key={key}>{bindingLabel(key)}</kbd>
                       ))}
                     </span>

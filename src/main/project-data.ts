@@ -27,10 +27,36 @@ function sanitize(raw: unknown): ProjectData {
     for (const [key, meta] of Object.entries(value.nodeMeta).slice(0, 6000)) {
       if (!meta || typeof meta !== 'object') continue
       const item = meta as Record<string, unknown>
+      const tags = Array.isArray(item.tags)
+        ? Array.from(
+            new Set(
+              item.tags
+                .filter((tag): tag is string => typeof tag === 'string')
+                .map((tag) => tag.trim().slice(0, 30))
+                .filter(Boolean)
+            )
+          ).slice(0, 20)
+        : []
+      const rawLocation = item.location as Record<string, unknown> | undefined
+      const location =
+        rawLocation && typeof rawLocation === 'object' && typeof rawLocation.path === 'string'
+          ? {
+              path: rawLocation.path,
+              name: typeof rawLocation.name === 'string' ? rawLocation.name : '',
+              parentPath: typeof rawLocation.parentPath === 'string' ? rawLocation.parentPath : '',
+              isDirectory: rawLocation.isDirectory === true,
+              kind: (typeof rawLocation.kind === 'string' ? rawLocation.kind : 'other') as import('@shared/types').NodeKind,
+              ext: typeof rawLocation.ext === 'string' ? rawLocation.ext : '',
+              size: typeof rawLocation.size === 'number' ? rawLocation.size : 0,
+              mtimeMs: typeof rawLocation.mtimeMs === 'number' ? rawLocation.mtimeMs : 0
+            }
+          : undefined
       nodeMeta[key] = {
         color: typeof item.color === 'string' ? item.color.slice(0, 32) : undefined,
         note: typeof item.note === 'string' ? item.note.slice(0, 8000) : undefined,
         finalVersion: item.finalVersion === true,
+        tags: tags.length > 0 ? tags : undefined,
+        location,
         updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now()
       }
     }

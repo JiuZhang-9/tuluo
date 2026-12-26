@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import {
   Archive,
   ArrowUpRight,
+  ChevronRight,
   Copy,
   Eye,
   FileSearch,
@@ -13,9 +15,10 @@ import {
   MoveRight,
   Pencil,
   StickyNote,
+  Tag,
   Trash2
 } from 'lucide-react'
-import type { FileNode } from '@shared/types'
+import type { FileNode, ShellVerb } from '@shared/types'
 import { errorText } from '../lib/format'
 import type { VersionStackView } from '../lib/versionStacks'
 import { versionGroupMembers } from '../lib/versions'
@@ -56,6 +59,26 @@ export function CanvasContextMenu({
   const meta = projectData ? metaForNode(projectData.nodeMeta, node) : undefined
   const siblings = childrenByDir[node.parentPath] ?? []
   const versions = versionGroupMembers(node, siblings)
+  const [shellOpen, setShellOpen] = useState(false)
+  const [shellLoading, setShellLoading] = useState(false)
+  const [shellVerbs, setShellVerbs] = useState<ShellVerb[]>([])
+  const [shellError, setShellError] = useState<string | null>(null)
+
+  const toggleShellMenu = (): void => {
+    if (shellOpen) {
+      setShellOpen(false)
+      return
+    }
+    setShellOpen(true)
+    if (shellVerbs.length > 0 || shellLoading) return
+    setShellLoading(true)
+    setShellError(null)
+    void window.tuluo
+      .shellVerbs(node.path)
+      .then((verbs) => setShellVerbs(verbs))
+      .catch((error: unknown) => setShellError(errorText(error)))
+      .finally(() => setShellLoading(false))
+  }
 
   const openWithSystem = (): void => {
     void window.tuluo.openFile(node.path).catch((error: unknown) => notify('error', errorText(error)))
@@ -202,7 +225,57 @@ export function CanvasContextMenu({
       <button className="context-item" onClick={() => requestDialog('note')}>
         <StickyNote size={13.5} /> {meta?.note ? '编辑备注' : '添加备注'}
       </button>
+      <button
+        className="context-item"
+        title="给这个文件或文件夹添加标签，便于在底部标签栏快速定位"
+        onClick={() => {
+          window.dispatchEvent(new CustomEvent('tuluo:edit-tags', { detail: { nodes: [node] } }))
+          onClose()
+        }}
+      >
+        <Tag size={13.5} /> {meta?.tags?.length ? '编辑标签…' : '添加标签…'}
+      </button>
 
+      <div className="context-sep" />
+      {selectionCount <= 1 ? (
+        <>
+          <button
+            className="context-item"
+            title="读取 Windows 为该项目注册的系统与已安装软件右键菜单项（由 Shell.Application 枚举）"
+            onClick={toggleShellMenu}
+          >
+            <ChevronRight size={13.5} className={shellOpen ? 'chevron-rot' : undefined} />
+            系统与其他软件菜单
+          </button>
+          {shellOpen ? (
+            <div className="shell-verb-list">
+              {shellLoading ? (
+                <div className="shell-verb-hint">正在读取系统右键菜单…</div>
+              ) : shellError ? (
+                <div className="shell-verb-hint">读取失败：{shellError}</div>
+              ) : shellVerbs.length === 0 ? (
+                <div className="shell-verb-hint">没有发现额外的系统或第三方菜单项</div>
+              ) : (
+                shellVerbs.map((verb) => (
+                  <button
+                    key={verb.id}
+                    type="button"
+                    className="context-item shell-verb-item"
+                    onClick={() => {
+                      onClose()
+                      void window.tuluo.shellInvokeVerb(node.path, verb.id).catch((error: unknown) =>
+                        notify('error', `系统菜单执行失败：${errorText(error)}`)
+                      )
+                    }}
+                  >
+                    {verb.label}
+                  </button>
+                ))
+              )}
+            </div>
+          ) : null}
+        </>
+      ) : null}
       <div className="context-sep" />
       <div className="px-2.5 pb-1 pt-0.5 text-[9.5px] uppercase tracking-wider text-dim">
         节点颜色

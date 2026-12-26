@@ -45,6 +45,43 @@ const inProjectTab = (tab: 'tasks' | 'reviews' | 'timeline' | 'info' | 'canvas')
   return state.view === 'project' && state.projectTab === tab && Boolean(state.currentProjectId)
 }
 
+export const KEYMAP_OVERRIDES_KEY = 'tuluo.keymap.overrides'
+type KeyOverrides = Record<string, string[]>
+
+function loadStoredOverrides(): KeyOverrides {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(KEYMAP_OVERRIDES_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object') return {}
+    const result: KeyOverrides = {}
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!Array.isArray(value)) continue
+      const keys = value.filter((item): item is string => typeof item === 'string' && item.length > 0)
+      if (keys.length > 0) result[id] = keys
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+let keyOverrides: KeyOverrides = loadStoredOverrides()
+
+function persistOverrides(): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (Object.keys(keyOverrides).length === 0) {
+      window.localStorage.removeItem(KEYMAP_OVERRIDES_KEY)
+    } else {
+      window.localStorage.setItem(KEYMAP_OVERRIDES_KEY, JSON.stringify(keyOverrides))
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
+
 const findSelectedFolder = (): FileNode | null => {
   const state = useAppStore.getState()
   if (state.selectedPaths.length !== 1) return null
@@ -166,7 +203,10 @@ export const COMMANDS: CommandDef[] = [
     keys: [`Alt+${item.digit}`],
     aliases: [item.title, item.view],
     scope: 'global',
-    run: () => useAppStore.getState().setView(item.view)
+    run: () =>
+      item.view === 'projects'
+        ? useAppStore.getState().showProjectOrList()
+        : useAppStore.getState().setView(item.view)
   })),
 
   // ---------- 外观与布局 ----------
@@ -609,6 +649,67 @@ export const COMMANDS: CommandDef[] = [
 
 const byId = new Map(COMMANDS.map((command) => [command.id, command]))
 
+export function getCommandKeys(idOrCommand: string | CommandDef): string[] {
+  const command = typeof idOrCommand === 'string' ? byId.get(idOrCommand) : idOrCommand
+  const id = typeof idOrCommand === 'string' ? idOrCommand : idOrCommand.id
+  const override = keyOverrides[id]
+  if (override && override.length > 0) return override
+  return command?.keys ?? []
+}
+
+export function getKeymapOverrides(): KeyOverrides {
+  return { ...keyOverrides }
+}
+
+export function setCommandBinding(id: string, keys: string[]): void {
+  if (!byId.has(id) || keys.length === 0) return
+  keyOverrides = { ...keyOverrides, [id]: [...keys] }
+  persistOverrides()
+}
+
+export function resetCommandBinding(id: string): void {
+  if (!keyOverrides[id]) return
+  const next = { ...keyOverrides }
+  delete next[id]
+  keyOverrides = next
+  persistOverrides()
+}
+
+export function resetAllKeymapOverrides(): void {
+  keyOverrides = {}
+  persistOverrides()
+}
+
+function bindingSignature(binding: string): string {
+  const parsed = parseBinding(binding)
+  return `${parsed.mod ? 1 : 0}${parsed.shift ? 1 : 0}${parsed.alt ? 1 : 0}:${parsed.code}`
+}
+
+export function findBindingConflict(
+  binding: string,
+  excludeId?: string
+): CommandDef | undefined {
+  const signature = bindingSignature(binding)
+  for (const command of COMMANDS) {
+    if (command.id === excludeId) continue
+    const keys = getCommandKeys(command)
+    if (keys.some((key) => bindingSignature(key) === signature)) return command
+  }
+  return undefined
+}
+
+export function formatEventBinding(event: KeyboardEvent): string | null {
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) return null
+  const code = event.code || event.key
+  if (!code) return null
+  const parts: string[] = []
+  if (event.ctrlKey || event.metaKey) parts.push('Mod')
+  if (event.shiftKey) parts.push('Shift')
+  if (event.altKey) parts.push('Alt')
+  parts.push(code)
+  return parts.join('+')
+}
+
 /* ---------- handlers ---------- */
 export type CommandHandler = (event?: KeyboardEvent) => void | Promise<void>
 const handlers = new Map<string, CommandHandler>()
@@ -662,9 +763,9 @@ export function runCommand(id: string, event?: KeyboardEvent): void {
 }
 
 export function commandKeysLabel(id: string): string {
-  const command = byId.get(id)
-  if (!command?.keys?.length) return ''
-  return bindingLabel(command.keys[0])
+  const keys = getCommandKeys(id)
+  if (keys.length === 0) return ''
+  return bindingLabel(keys[0])
 }
 
 export function bindingLabel(binding: string): string {
@@ -766,8 +867,9 @@ export function initKeymapDispatcher(): () => void {
     const interactive = isInteractiveTarget(event.target)
 
     for (const command of COMMANDS) {
-      if (!command.keys?.length) continue
-      const matched = command.keys.find((binding) => matchBinding(binding, event))
+      const bindings = getCommandKeys(command)
+      if (!bindings.length) continue
+      const matched = bindings.find((binding) => matchBinding(binding, event))
       if (!matched) continue
 
       const isSingleKey = !parseBinding(matched).mod && !parseBinding(matched).alt

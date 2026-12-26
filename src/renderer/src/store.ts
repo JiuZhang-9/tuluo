@@ -159,6 +159,7 @@ interface AppState {
   closeProject: () => void
   removeProject: (id: string) => Promise<void>
   setView: (view: ViewName) => void
+  showProjectOrList: () => void
   setProjectTab: (tab: ProjectTab) => void
   setCanvasAutoFocus: (enabled: boolean) => void
   loadChildren: (dirPath: string) => Promise<void>
@@ -197,6 +198,7 @@ interface AppState {
   removeNote: (id: string) => void
   setNodeMeta: (node: FileNode, patch: NodeMeta) => void
   setNodesColor: (nodes: FileNode[], color: string | undefined) => void
+  setNodesTags: (nodes: FileNode[], tags: string[]) => void
   markFinalVersion: (node: FileNode, siblings: FileNode[]) => void
   migrateNodeMeta: (nodes: FileNode[]) => void
   reloadDir: (dirPath: string) => Promise<void>
@@ -377,8 +379,22 @@ function remapPathBoundFields(
         nodeMeta: Object.fromEntries(
           Object.entries(state.projectData.nodeMeta).map(([key, meta]) => [
             remapValue(key, oldPath, newPath),
-            meta
+            meta.location
+              ? {
+                  ...meta,
+                  location: {
+                    ...meta.location,
+                    path: remapValue(meta.location.path, oldPath, newPath),
+                    parentPath: remapValue(meta.location.parentPath, oldPath, newPath)
+                  }
+                }
+              : meta
           ])
+        ),
+        notes: state.projectData.notes.map((note) =>
+          note.nodePath
+            ? { ...note, nodePath: remapValue(note.nodePath, oldPath, newPath) }
+            : note
         )
       }
     : null
@@ -457,7 +473,21 @@ function remapStateByPairs(state: AppState, rawPairs: PathPair[]): Partial<AppSt
   const projectData = state.projectData
     ? {
         ...state.projectData,
-        nodeMeta: mapRecord(state.projectData.nodeMeta, (value) => value)
+        nodeMeta: mapRecord(state.projectData.nodeMeta, (value) =>
+          value.location
+            ? {
+                ...value,
+                location: {
+                  ...value.location,
+                  path: mapPath(value.location.path),
+                  parentPath: mapPath(value.location.parentPath)
+                }
+              }
+            : value
+        ),
+        notes: state.projectData.notes.map((note) =>
+          note.nodePath ? { ...note, nodePath: mapPath(note.nodePath) } : note
+        )
       }
     : null
   return {
@@ -979,6 +1009,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   setView: (view) => set({ view }),
+
+  showProjectOrList: () => {
+    const state = get()
+    if (state.view === 'project') {
+      set({ view: 'projects' })
+      return
+    }
+    if (
+      state.currentProjectId &&
+      state.projects.some((project) => project.id === state.currentProjectId)
+    ) {
+      set({ view: 'project' })
+      return
+    }
+    set({ view: 'projects' })
+  },
 
   loadChildren: async (dirPath) => {
     const projectId = get().currentProjectId
@@ -1574,6 +1620,57 @@ export const useAppStore = create<AppState>()((set, get) => ({
     get().updateProjectData((current) => ({ ...current, nodeMeta }))
     get().pushUndo({
       label: color ? `设置 ${nodes.length} 个节点颜色` : `清除 ${nodes.length} 个节点颜色`,
+      undo: async () => {
+        get().updateProjectData((current) => ({ ...current, nodeMeta: previous }))
+      },
+      redo: async () => {
+        get().updateProjectData((current) => ({ ...current, nodeMeta }))
+      }
+    })
+  },
+
+  setNodesTags: (nodes, tags) => {
+    if (nodes.length === 0) return
+    const cleaned = Array.from(
+      new Set(
+        tags
+          .map((tag) => tag.trim().slice(0, 30))
+          .filter(Boolean)
+      )
+    ).slice(0, 20)
+    const data = get().projectData ?? emptyProjectData()
+    const previous = data.nodeMeta
+    const nodeMeta: ProjectData['nodeMeta'] = { ...previous }
+    const now = Date.now()
+    for (const node of nodes) {
+      if (node.path !== node.id && nodeMeta[node.path]) {
+        nodeMeta[node.id] = { ...nodeMeta[node.path], ...(nodeMeta[node.id] ?? {}) }
+        delete nodeMeta[node.path]
+      }
+      const current = { ...(nodeMeta[node.id] ?? {}) }
+      if (cleaned.length > 0) {
+        current.tags = cleaned
+        current.location = {
+          path: node.path,
+          name: node.name,
+          parentPath: node.parentPath,
+          isDirectory: node.isDirectory,
+          kind: node.kind,
+          ext: node.ext,
+          size: node.size,
+          mtimeMs: node.mtimeMs
+        }
+      } else {
+        delete current.tags
+        delete current.location
+      }
+      current.updatedAt = now
+      if (Object.keys(current).length === 0) delete nodeMeta[node.id]
+      else nodeMeta[node.id] = current
+    }
+    get().updateProjectData((current) => ({ ...current, nodeMeta }))
+    get().pushUndo({
+      label: cleaned.length > 0 ? `设置 ${nodes.length} 个节点标签` : `清除 ${nodes.length} 个节点标签`,
       undo: async () => {
         get().updateProjectData((current) => ({ ...current, nodeMeta: previous }))
       },

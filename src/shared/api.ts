@@ -1,6 +1,7 @@
 import type {
   AgentLogEntry,
   AgentStatus,
+  AppClientSettings,
   AppInfo,
   Contact,
   CreateItemKind,
@@ -8,6 +9,7 @@ import type {
   FileNode,
   FolderInfo,
   KnowledgePage,
+  LanAnnouncement,
   LibraryItem,
   Project,
   ProjectData,
@@ -15,6 +17,7 @@ import type {
   ScanOptions,
   ScanResult,
   SearchResult,
+  ShellVerb,
   SyncResult,
   SyncStatus,
   TextFileResult,
@@ -46,6 +49,16 @@ export interface TuluoApi {
   windowMinimize: () => void
   windowToggleMaximize: () => void
   windowClose: () => void
+  setUiScale: (scale: number) => void
+  selectExecutable: () => Promise<string | null>
+  getAppSettings: () => Promise<AppClientSettings>
+  updateAppSettings: (patch: Partial<AppClientSettings>) => Promise<AppClientSettings>
+  getStartupEnabled: () => Promise<boolean>
+  setStartupEnabled: (enabled: boolean) => Promise<boolean>
+  sendLanAnnouncement: (payload: { title: string; body: string }) => Promise<boolean>
+  onLanAnnouncement: (callback: (announcement: LanAnnouncement) => void) => () => void
+  shellVerbs: (filePath: string) => Promise<ShellVerb[]>
+  shellInvokeVerb: (filePath: string, verb: string) => Promise<void>
   checkForUpdates: () => Promise<void>
   installUpdate: () => Promise<void>
   onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void

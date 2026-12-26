@@ -14,6 +14,21 @@ export interface AppSettings {
   deviceId: string
   lastSyncAt: number | null
   lastSyncError: string
+  minimizeToTray: boolean
+  lanAnnounce: boolean
+  fileOpeners: Record<string, string>
+}
+
+function normalizeOpeners(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object') return {}
+  const result: Record<string, string> = {}
+  for (const [rawKey, rawValue] of Object.entries(raw as Record<string, unknown>).slice(0, 200)) {
+    const key = String(rawKey).trim().toLowerCase().replace(/^\./, '')
+    if (!/^[a-z0-9]{1,16}$/.test(key)) continue
+    if (typeof rawValue !== 'string' || !rawValue.trim()) continue
+    result[key] = rawValue.trim()
+  }
+  return result
 }
 
 let cache: AppSettings | null = null
@@ -38,7 +53,10 @@ function defaults(): AppSettings {
     syncPasswordEnc: '',
     deviceId: randomUUID(),
     lastSyncAt: null,
-    lastSyncError: ''
+    lastSyncError: '',
+    minimizeToTray: false,
+    lanAnnounce: false,
+    fileOpeners: {}
   }
 }
 
@@ -63,7 +81,10 @@ function normalize(raw: unknown): AppSettings {
     deviceId:
       typeof value.deviceId === 'string' && value.deviceId.length > 0 ? value.deviceId : base.deviceId,
     lastSyncAt: typeof value.lastSyncAt === 'number' ? value.lastSyncAt : null,
-    lastSyncError: typeof value.lastSyncError === 'string' ? value.lastSyncError : ''
+    lastSyncError: typeof value.lastSyncError === 'string' ? value.lastSyncError : '',
+    minimizeToTray: value.minimizeToTray === true,
+    lanAnnounce: value.lanAnnounce === true,
+    fileOpeners: normalizeOpeners(value.fileOpeners)
   }
 }
 

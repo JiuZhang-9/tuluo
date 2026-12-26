@@ -136,4 +136,22 @@ describe('keymap registry', () => {
     expect(keymap.commandEnabled(rename)).toBe(false)
     expect(keymap.commandEnabled(palette)).toBe(true)
   })
+
+  it('supports customizing bindings with conflict detection and reset', () => {
+    expect(keymap.formatEventBinding(keyEvent('v', 'KeyV', { ctrlKey: true, shiftKey: true }))).toBe(
+      'Mod+Shift+KeyV'
+    )
+    expect(keymap.formatEventBinding(keyEvent('Shift', 'ShiftLeft', { shiftKey: true }))).toBeNull()
+    expect(keymap.findBindingConflict('Mod+KeyK', 'global.palette')?.id).not.toBe('global.palette')
+
+    keymap.setCommandBinding('project.preview', ['Mod+Shift+KeyV'])
+    expect(keymap.getCommandKeys('project.preview')).toEqual(['Mod+Shift+KeyV'])
+    expect(keymap.commandKeysLabel('project.preview')).toBe('Ctrl+Shift+V')
+    expect(keymap.findBindingConflict('Mod+Shift+KeyV', 'project.toggleExpand')?.id).toBe(
+      'project.preview'
+    )
+
+    keymap.resetCommandBinding('project.preview')
+    expect(keymap.getCommandKeys('project.preview')).toEqual(['KeyP'])
+  })
 })

@@ -13,6 +13,7 @@ const KEY_VIEW = 'tuluo.ui.canvasView'
 const KEY_BG = 'tuluo.ui.canvasBg'
 const KEY_DENSITY = 'tuluo.ui.canvasDensity'
 const KEY_RAIL = 'tuluo.ui.rail'
+const KEY_SCALE = 'tuluo.ui.scale'
 
 function readStorage(key: string): string | null {
   try {
@@ -59,6 +60,22 @@ function readRailExpanded(): boolean {
   return readStorage(KEY_RAIL) === 'expanded'
 }
 
+function readUiScale(): number {
+  const raw = readStorage(KEY_SCALE)
+  if (!raw) return 1
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return 1
+  return Math.min(1.1, Math.max(0.9, Math.round(value * 20) / 20))
+}
+
+function applyUiScale(scale: number): void {
+  try {
+    window.tuluo?.setUiScale?.(scale)
+  } catch {
+    // ignore window API failures in tests or early startup
+  }
+}
+
 function systemPrefersDark(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -96,6 +113,7 @@ interface AppearanceState {
   canvasBg: CanvasBackground
   canvasDensity: CanvasDensity
   railExpanded: boolean
+  uiScale: number
   resolvedTheme: ResolvedTheme
   setTheme: (theme: ThemeChoice) => void
   setDock: (dock: DockPosition) => void
@@ -104,6 +122,7 @@ interface AppearanceState {
   setCanvasDensity: (density: CanvasDensity) => void
   setRailExpanded: (expanded: boolean) => void
   toggleRail: () => void
+  setUiScale: (scale: number) => void
   resetLayout: () => void
 }
 
@@ -113,6 +132,7 @@ const initialView = readCanvasView()
 const initialBg = readCanvasBackground()
 const initialDensity = readCanvasDensity()
 const initialRail = readRailExpanded()
+const initialScale = readUiScale()
 
 export const useAppearance = create<AppearanceState>()((set, get) => {
   const applyCurrent = (): void => {
@@ -134,6 +154,7 @@ export const useAppearance = create<AppearanceState>()((set, get) => {
     canvasBg: initialBg,
     canvasDensity: initialDensity,
     railExpanded: initialRail,
+    uiScale: initialScale,
     resolvedTheme: resolveTheme(initialTheme),
 
     setTheme: (theme) => {
@@ -179,6 +200,13 @@ export const useAppearance = create<AppearanceState>()((set, get) => {
       applyCurrent()
     },
 
+    setUiScale: (scale) => {
+      const uiScale = Math.min(1.1, Math.max(0.9, Math.round(scale * 20) / 20))
+      writeStorage(KEY_SCALE, String(uiScale))
+      set({ uiScale })
+      applyUiScale(uiScale)
+    },
+
     resetLayout: () => {
       writeStorage(KEY_DOCK, 'bottom')
       writeStorage(KEY_VIEW, 'map')
@@ -190,9 +218,10 @@ export const useAppearance = create<AppearanceState>()((set, get) => {
 
 /** Call once before React renders so the first paint uses the saved theme. */
 export function initAppearance(): void {
-  const { theme, dock, canvasView, canvasBg, canvasDensity, railExpanded } =
+  const { theme, dock, canvasView, canvasBg, canvasDensity, railExpanded, uiScale } =
     useAppearance.getState()
   applyDOM(theme, dock, canvasView, canvasBg, canvasDensity, railExpanded)
+  applyUiScale(uiScale)
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const onChange = (): void => {

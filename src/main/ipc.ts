@@ -1,7 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { spawn } from 'node:child_process'
-import { promises as fs } from 'node:fs'
-import type { CreateItemKind, ProjectData, ProjectPatch } from '@shared/types'
+import { existsSync, promises as fs } from 'node:fs'
+import path from 'node:path'
+import type { AppClientSettings, CreateItemKind, ProjectData, ProjectPatch } from '@shared/types'
 import { isPathInside, normalizePath } from './files'
 import { MAX_SCAN_PAGE, scanDirectory, scanFolderInfo, searchProject } from './scan'
 import {
@@ -53,6 +54,10 @@ import {
 import { configureSync, disconnectSync, getSyncStatus, runSync } from './sync'
 import { emptyTrash, listTrash, moveToTrash, restoreTrash } from './trash'
 import { listArchive } from './archive'
+import { getSettings, updateSettings } from './settings'
+import { setMinimizeToTray } from './tray'
+import { sendLanAnnouncement, setLanAnnounceEnabled } from './lan-announce'
+import { invokeShellVerb, listShellVerbs } from './shell-menu'
 
 const TEXT_LIMIT = 4 * 1024 * 1024
 
@@ -105,6 +110,68 @@ export function registerIpc(): void {
     if (result.canceled || result.filePaths.length === 0) return null
     return normalizePath(result.filePaths[0])
   })
+
+  ipcMain.handle('dialog:selectExecutable', async (event) => {
+    const win = windowOf(event)
+    const options: Electron.OpenDialogOptions = {
+      title: '选择用于打开文件的程序',
+      buttonLabel: '使用此程序',
+      properties: ['openFile'],
+      filters: [{ name: '可执行程序', extensions: ['exe'] }]
+    }
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    if (result.canceled || result.filePaths.length === 0) return null
+    return normalizePath(result.filePaths[0])
+  })
+
+  const clientSettings = (settings: Awaited<ReturnType<typeof getSettings>>): AppClientSettings => ({
+    minimizeToTray: settings.minimizeToTray,
+    lanAnnounce: settings.lanAnnounce,
+    fileOpeners: settings.fileOpeners
+  })
+
+  ipcMain.handle('app:settings:get', async () => clientSettings(await getSettings()))
+
+  ipcMain.handle(
+    'app:settings:update',
+    async (_event, patch: Partial<AppClientSettings>) => {
+      if (!patch || typeof patch !== 'object') throw new Error('参数无效')
+      const update: Partial<import('./settings').AppSettings> = {}
+      if (typeof patch.minimizeToTray === 'boolean') update.minimizeToTray = patch.minimizeToTray
+      if (typeof patch.lanAnnounce === 'boolean') update.lanAnnounce = patch.lanAnnounce
+      if (patch.fileOpeners && typeof patch.fileOpeners === 'object') {
+        update.fileOpeners = patch.fileOpeners
+      }
+      const next = await updateSettings(update)
+      if (typeof patch.minimizeToTray === 'boolean') {
+        await setMinimizeToTray(next.minimizeToTray)
+      }
+      if (typeof patch.lanAnnounce === 'boolean') {
+        await setLanAnnounceEnabled(next.lanAnnounce)
+      }
+      return clientSettings(next)
+    }
+  )
+
+  ipcMain.handle('app:startup:get', () => app.getLoginItemSettings().openAtLogin)
+  ipcMain.handle('app:startup:set', (_event, enabled: boolean) => {
+    app.setLoginItemSettings({
+      openAtLogin: Boolean(enabled),
+      path: process.execPath,
+      args: app.isPackaged ? [] : [app.getAppPath()]
+    })
+    return app.getLoginItemSettings().openAtLogin
+  })
+
+  ipcMain.handle(
+    'lan:send',
+    async (_event, payload: { title?: string; body?: string } | undefined) => {
+      if (!payload || typeof payload !== 'object') throw new Error('参数无效')
+      return sendLanAnnouncement(payload)
+    }
+  )
 
   ipcMain.handle('project:list', () => listProjects())
 
@@ -218,8 +285,37 @@ export function registerIpc(): void {
 
   ipcMain.handle('file:open', async (_event, filePath: string) => {
     const target = await assertAllowed(filePath)
+    try {
+      const stat = await fs.stat(target)
+      if (!stat.isDirectory()) {
+        const ext = path.extname(target).slice(1).toLowerCase()
+        const settings = await getSettings()
+        const opener = settings.fileOpeners[ext]
+        if (opener && existsSync(opener)) {
+          const child = spawn(opener, [target], {
+            detached: true,
+            stdio: 'ignore'
+          })
+          child.unref()
+          return
+        }
+      }
+    } catch {
+      // fall through to shell.openPath so the real error is reported
+    }
     const error = await shell.openPath(target)
     if (error) throw new Error(error)
+  })
+
+  ipcMain.handle('file:shellVerbs', async (_event, filePath: string) => {
+    const target = await assertAllowed(filePath)
+    return listShellVerbs(target)
+  })
+
+  ipcMain.handle('file:shellInvokeVerb', async (_event, filePath: string, verb: string) => {
+    if (typeof verb !== 'string' || !verb.trim()) throw new Error('参数无效')
+    const target = await assertAllowed(filePath)
+    await invokeShellVerb(target, verb)
   })
 
   ipcMain.handle('file:reveal', async (_event, filePath: string) => {

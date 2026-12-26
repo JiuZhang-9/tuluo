@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import DOMPurify from 'dompurify'
+import { marked } from 'marked'
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -7,18 +9,27 @@ import {
   Download,
   FolderOpen,
   GitBranch,
+  History,
   KeyRound,
   Loader2,
   Lock,
   RefreshCw,
-  Rocket,
   ShieldCheck,
   Unplug
 } from 'lucide-react'
 import type { SyncStatus } from '@shared/types'
+import { AppBehaviorSettings } from '../components/AppBehaviorSettings'
 import { ConfirmDialog } from '../components/Dialog'
+import { Logo } from '../components/Logo'
+import { ShortcutSettings } from '../components/ShortcutSettings'
+import { CHANGELOG } from '../lib/changelog'
 import { formatDate } from '../lib/format'
-import { useAppearance, type ThemeChoice } from '../stores/appearance'
+import {
+  useAppearance,
+  type CanvasBackground,
+  type CanvasDensity,
+  type ThemeChoice
+} from '../stores/appearance'
 import { useAppStore } from '../store'
 
 const REPO_URL = 'https://github.com/JiuZhang-9/tuluo'
@@ -75,19 +86,15 @@ function Section({
   )
 }
 
-const ROADMAP = [
-  ['0.1', '核心画布、项目文件夹、文件预览、自动更新', '已完成'],
-  ['0.2', '文件操作、版本组、备注与颜色、撤销栈', '已完成'],
-  ['0.3', 'Office / CAD 预览、缩略图', '已完成'],
-  ['0.4', '任务、时间轴、审查记录、台账导出', '已完成'],
-  ['0.5', '资料库、知识库、全文搜索', '已完成'],
-  ['0.6', '项目地图、打包交付、数据包导入导出', '已完成'],
-  ['0.7', 'MCP 智能体、加密同步', '已完成'],
-  ['0.8', '多选、拖拽、回收站、撤销/重做、文件身份、版本组框、相册、命令面板', '已完成'],
-  ['0.9', 'Office/CAD 边界、资料库导入、知识库页面树、全局搜索', '已完成'],
-  ['0.10', '任务依赖/拖拽、时间轴拖拽、交付改动标记、MCP 写权限', '已完成'],
-  ['1.0', '单元测试、每日备份、sandbox、安全与发布基线', '已完成']
+const BG_MODES: Array<{ id: CanvasBackground; label: string }> = [
+  { id: 'dots', label: '点点' },
+  { id: 'blank', label: '纯空白' },
+  { id: 'grid', label: '格格纸' }
 ]
+
+function renderMarkdown(content: string): string {
+  return DOMPurify.sanitize(marked.parse(content) as string)
+}
 
 export function SettingsPage(): React.JSX.Element {
   const appInfo = useAppStore((s) => s.appInfo)
@@ -100,9 +107,15 @@ export function SettingsPage(): React.JSX.Element {
   const theme = useAppearance((s) => s.theme)
   const dock = useAppearance((s) => s.dock)
   const canvasView = useAppearance((s) => s.canvasView)
+  const canvasBg = useAppearance((s) => s.canvasBg)
+  const canvasDensity = useAppearance((s) => s.canvasDensity)
+  const uiScale = useAppearance((s) => s.uiScale)
   const setTheme = useAppearance((s) => s.setTheme)
   const setDock = useAppearance((s) => s.setDock)
   const setCanvasView = useAppearance((s) => s.setCanvasView)
+  const setCanvasBg = useAppearance((s) => s.setCanvasBg)
+  const setCanvasDensity = useAppearance((s) => s.setCanvasDensity)
+  const setUiScale = useAppearance((s) => s.setUiScale)
   const [opening, setOpening] = useState(false)
   const [sync, setSync] = useState<SyncStatus | null>(null)
   const [syncPassword, setSyncPassword] = useState('')
@@ -252,7 +265,7 @@ export function SettingsPage(): React.JSX.Element {
         <div className="page-head-modern">
           <div>
             <h1>设置</h1>
-            <p>外观主题、详情栏位置、画布交互、数据位置与加密同步。</p>
+            <p>外观主题、画布背景、界面缩放、快捷键、系统行为与数据位置。</p>
           </div>
         </div>
 
@@ -336,54 +349,121 @@ export function SettingsPage(): React.JSX.Element {
                   <span />
                 </button>
               </div>
+
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">画布背景模式</div>
+                  <div className="setting-desc">
+                    点点、纯空白或格格纸；画布左下角的小按钮也可以快速切换。
+                  </div>
+                </div>
+                <div className="seg" role="group" aria-label="画布背景模式">
+                  {BG_MODES.map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      aria-pressed={canvasBg === mode.id}
+                      onClick={() => setCanvasBg(mode.id)}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">背景疏密</div>
+                  <div className="setting-desc">
+                    1 级为默认间距，2 级 ×1.5，3 级 ×2；纯空白背景不显示疏密。
+                  </div>
+                </div>
+                <div className="seg" role="group" aria-label="画布背景疏密">
+                  {([1, 2, 3] as CanvasDensity[]).map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      aria-pressed={canvasDensity === level}
+                      disabled={canvasBg === 'blank'}
+                      onClick={() => setCanvasDensity(level)}
+                    >
+                      {level} 级
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">界面缩放</div>
+                  <div className="setting-desc">
+                    90% 到 110%，步长 5%。调整整个界面的显示比例，不影响项目文件和画布数据。
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="range"
+                    min={90}
+                    max={110}
+                    step={5}
+                    value={Math.round(uiScale * 100)}
+                    aria-label="界面缩放比例"
+                    onChange={(event) => setUiScale(Number(event.target.value) / 100)}
+                    style={{ width: 132 }}
+                  />
+                  <span className="w-10 text-right font-mono text-[11.5px] text-text">
+                    {Math.round(uiScale * 100)}%
+                  </span>
+                </div>
+              </div>
             </div>
           </Section>
 
-          <Section title="快捷键" description="所有快捷键集中在同一套注册表里，命令面板与帮助面板同步展示。">
-            <div className="setting-list">
-              <div className="setting-row">
-                <div className="setting-copy">
-                  <div className="setting-title">常用入口</div>
-                  <div className="setting-desc">
-                    命令面板 <kbd>Ctrl+K</kbd> · 快捷键帮助 <kbd>F1</kbd> · 全局搜索 <kbd>Ctrl+Shift+F</kbd> · 打开设置 <kbd>Ctrl+,</kbd>
-                  </div>
-                </div>
-              </div>
-              <div className="setting-row">
-                <div className="setting-copy">
-                  <div className="setting-title">项目与画布</div>
-                  <div className="setting-desc">
-                    标签 <kbd>Ctrl+1…5</kbd> · 预览开关 <kbd>P</kbd> · 重命名 <kbd>F2</kbd> · 删除 <kbd>Delete</kbd> · 新建文件夹 <kbd>Ctrl+N</kbd> · 返回上一层 <kbd>Alt+←</kbd> · 适应画布 <kbd>Shift+1</kbd>
-                  </div>
-                </div>
-              </div>
-            </div>
+          <Section title="快捷键" description="所有快捷键集中在同一套注册表里，可以在下面逐项修改；修改后命令面板、帮助面板和全局按键立即生效。">
+            <ShortcutSettings />
           </Section>
 
-          <Section title="关于图络" description="以思维导图管理项目与资料，本地优先，文件留在原处。">
-            <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-[11.5px]">
-              <div>
-                <div className="text-dim">当前版本</div>
-                <div className="mt-1 font-mono text-[13px] text-text">v{appInfo?.version ?? '0.1.0'}</div>
+          <AppBehaviorSettings />
+
+          <Section title="关于图络" description="让项目文件夹自己组成一张可展开、可检索的思维导图。">
+            <div className="about-hero">
+              <div className="about-mark" aria-hidden="true">
+                <Logo size={24} />
               </div>
               <div>
-                <div className="text-dim">运行环境</div>
-                <div className="mt-1 text-text">
+                <div className="about-name">图络 TuLuo</div>
+                <div className="about-slogan">以思维导图管理项目与资料 · 本地优先，文件留在原处</div>
+              </div>
+            </div>
+
+            <div className="about-grid">
+              <div className="about-cell">
+                <div className="k">应用版本</div>
+                <div className="v font-mono">v{appInfo?.version ?? '—'}</div>
+              </div>
+              <div className="about-cell">
+                <div className="k">运行环境</div>
+                <div className="v">
                   Electron {appInfo?.electron ?? '—'} · {appInfo?.platform ?? '—'} {appInfo?.arch ?? ''}
                 </div>
               </div>
-              <div className="ml-auto flex items-center gap-2">
-                <button className="btn" onClick={openRepo}>
-                  <GitBranch size={14} />
-                  GitHub 仓库
-                  <ArrowUpRight size={12} />
-                </button>
+              <div className="about-cell">
+                <div className="k">自动检查更新</div>
+                <div className="v">启动后 8 秒首次检查，之后每 15 分钟检查一次</div>
+              </div>
+              <div className="about-cell" style={{ gridColumn: 'span 2' }}>
+                <div className="k">技术栈</div>
+                <div className="v">
+                  Electron 45 · React 19 · TypeScript · Vite · React Flow · pdf.js · electron-builder / electron-updater · MCP SDK · Leaflet / shpjs
+                </div>
+              </div>
+              <div className="about-cell">
+                <div className="k">仓库地址</div>
+                <div className="v font-mono">github.com/JiuZhang-9/tuluo</div>
               </div>
             </div>
-          </Section>
 
-          <Section title="软件更新" description="通过 GitHub Releases 自动更新，安装包只从你的仓库发布。">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-1 px-3 py-2.5">
               <div className="flex items-center gap-2.5 text-[12px]">
                 {updateStatus.state === 'checking' || updateStatus.state === 'downloading' ? (
                   <Loader2 size={15} className="animate-spin text-blue" />
@@ -412,6 +492,29 @@ export function SettingsPage(): React.JSX.Element {
                   </button>
                 ) : null}
               </div>
+            </div>
+
+            <div className="about-actions">
+              <button className="btn" onClick={openRepo}>
+                <GitBranch size={14} />
+                GitHub 仓库
+                <ArrowUpRight size={12} />
+              </button>
+              <button
+                className="btn"
+                onClick={() => {
+                  const element = document.getElementById('settings-changelog')
+                  if (element instanceof HTMLDetailsElement) element.open = true
+                  element?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }}
+              >
+                <History size={14} />
+                查看更新日志
+              </button>
+            </div>
+
+            <div className="about-disclaimer">
+              <b>免责声明：</b>图络是原创桌面软件，与「案序」等同类产品没有隶属关系，不包含或复制其代码、图标、文案或品牌资源。软件按现状提供，项目文件由用户自行保管与备份；使用本软件产生的任何直接或间接损失由用户自行承担。第三方开源依赖遵循各自许可证。
             </div>
           </Section>
 
@@ -531,44 +634,25 @@ export function SettingsPage(): React.JSX.Element {
             </div>
           </Section>
 
-          <Section title="路线图" description="按 GitHub 提交和 Release 推进，所有版本都可自动更新。">
-            <div className="flex flex-col">
-              {ROADMAP.map(([version, title, state], index) => (
-                <div
-                  key={version}
-                  className={`flex items-center gap-3 py-2.5 ${
-                    index === ROADMAP.length - 1 ? '' : 'border-b border-white/[0.045]'
-                  }`}
-                >
-                  <span
-                    className={`w-9 flex-none font-mono text-[10.5px] ${
-                      state === '已完成' ? 'text-accent' : 'text-dim'
-                    }`}
-                  >
-                    v{version}
-                  </span>
-                  <span className="flex-1 text-[11.5px] text-muted">{title}</span>
-                  <span
-                    className={`badge flex-none ${
-                      state === '已完成'
-                        ? 'border-accent/25 bg-accent/10 text-accent'
-                        : state === '下一步'
-                          ? 'border-blue/25 bg-blue/10 text-blue'
-                          : ''
-                    }`}
-                  >
-                    {state === '已完成' ? <Rocket size={10} /> : null}
-                    {state}
-                  </span>
-                </div>
-              ))}
-            </div>
+          <Section title="更新日志" description="每个版本的主要变更；默认折叠，点击展开查看详细说明。">
+            <details id="settings-changelog" className="settings-changelog">
+              <summary>更新日志 · 共 {CHANGELOG.length} 个版本</summary>
+              <div className="changelog-list">
+                {CHANGELOG.map((entry) => (
+                  <details key={entry.version} className="changelog-entry">
+                    <summary>
+                      {entry.version}
+                      <em>{entry.body.split(/\r?\n/).find((line) => line.trim())?.slice(0, 80) ?? ''}</em>
+                    </summary>
+                    <div
+                      className="changelog-body"
+                      dangerouslySetInnerHTML={{ __html: renderMarkdown(entry.body) }}
+                    />
+                  </details>
+                ))}
+              </div>
+            </details>
           </Section>
-
-          <div className="pb-4 text-[10.5px] leading-relaxed text-dim">
-            图络是原创实现，与「案序」等同类产品没有隶属关系；仅参考行业通用的功能形态，
-            不复制其代码、图标、文案或品牌资源。项目代码与发布包见 GitHub 仓库。
-          </div>
         </div>
       </div>
 

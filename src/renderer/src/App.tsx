@@ -47,6 +47,18 @@ export default function App(): React.JSX.Element {
     })
   }, [])
 
+  useEffect(() => {
+    return window.tuluo.onLanAnnouncement((announcement) => {
+      const from = announcement.fromName ? `${announcement.fromName}：` : ''
+      const title = announcement.title
+        ? `${announcement.title}${announcement.body ? ' — ' : ''}`
+        : ''
+      useAppStore
+        .getState()
+        .notify('info', `局域网公告 · ${from}${title}${announcement.body}`.slice(0, 400))
+    })
+  }, [])
+
   const renderView = (): React.JSX.Element => {
     switch (view) {
       case 'home':

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, Copy, ListChecks, Loader2, MoveRight, Palette, Pencil, Trash2, X } from 'lucide-react'
+import { Archive, Copy, ListChecks, Loader2, MoveRight, Palette, Pencil, Tag, Trash2, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { BatchRenameDialog } from '../components/BatchRenameDialog'
 import { ConfirmDialog, MoveDialog } from '../components/Dialog'
@@ -159,6 +159,19 @@ export function BatchBar(): React.JSX.Element | null {
         >
           {selectingAll ? <Loader2 size={12.5} className="animate-spin" /> : <ListChecks size={12.5} />}
           全选当前层级
+        </button>
+        <button
+          className="btn h-7 gap-1.5 px-2.5 text-[11px]"
+          title="给选中的所有文件或文件夹添加标签，便于在标签栏快速定位"
+          disabled={nodes.length === 0}
+          onClick={() => {
+            window.dispatchEvent(
+              new CustomEvent('tuluo:edit-tags', { detail: { nodes } })
+            )
+          }}
+        >
+          <Tag size={12.5} />
+          标签
         </button>
         <button
           className="btn h-7 gap-1.5 px-2.5 text-[11px]"
