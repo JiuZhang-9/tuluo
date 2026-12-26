@@ -2682,8 +2682,63 @@ body {
   cursor: default;
 }
 
-.ftv-more-row svg {
-  flex: 0 0 auto;
+.ftv-control-row {
+  height: 38px;
+  padding-right: 18px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line-1);
+  background: var(--panel-2);
+}
+
+.ftv-pager,
+.ftv-filter-bar {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  background: var(--panel);
+}
+
+.ftv-filter-bar.has-filter {
+  border-color: var(--accent-line);
+}
+
+.ftv-pager-total {
+  margin-right: 3px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ftv-pager .ftv-pager-btn {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  color: var(--text-muted);
+}
+
+.ftv-filter-bar .folder-filter-label {
+  color: var(--text-muted);
+}
+
+.ftv-filter-bar.has-filter .folder-filter-label {
+  color: var(--accent);
+}
+
+.ftv-filter-bar .folder-filter-btn {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  color: var(--text-muted);
+}
+
+.ftv-filter-bar .folder-filter-count {
+  color: var(--text-muted);
 }
 
 .ftv-name {
@@ -4788,6 +4843,98 @@ body {
   cursor: default;
 }
 
+.canvas-folder-filter {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid var(--node-border);
+  background: var(--node-bg);
+  color: var(--node-text);
+  box-shadow: var(--node-shadow);
+  user-select: none;
+  cursor: default;
+}
+
+.canvas-folder-filter.has-filter {
+  border-color: var(--accent-line);
+}
+
+.folder-filter-label {
+  flex: 0 0 auto;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--node-muted);
+  white-space: nowrap;
+}
+
+.canvas-folder-filter.has-filter .folder-filter-label {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.folder-filter-icons {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.folder-filter-btn {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--node-muted);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.folder-filter-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text-1);
+  border-color: var(--line-1);
+}
+
+.folder-filter-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.folder-filter-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.folder-filter-spinner {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.folder-filter-count {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--node-muted);
+  white-space: nowrap;
+}
+
+.react-flow__node-tuluoFilter {
+  cursor: default;
+}
+
 .node-root {
   width: 100%;
   height: 100%;
@@ -5539,6 +5686,153 @@ select {
   border-color: var(--accent-line);
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+.bookmark-tray .t-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bookmark-tray {
+  overflow: hidden;
+}
+
+.bookmark-tray .bookmark-list,
+.tray-right.bookmark-tray-wide .bookmark-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 2px;
+}
+
+.bookmark-tray .bookmark-list {
+  flex: 1 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.bookmark-tray .bookmark-list::-webkit-scrollbar {
+  display: none;
+}
+
+.bookmark-tray-wide .bookmark-list {
+  flex-wrap: wrap;
+  overflow: visible;
+  white-space: normal;
+  margin-left: 0;
+}
+
+.bookmark-tray-wide {
+  height: auto;
+  min-height: 88px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.bookmark-tray-wide .tray-head b {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bookmark-tray .tray-empty,
+.bookmark-tray-wide .tray-empty {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.bookmark-tray-wide .tray-empty {
+  white-space: normal;
+}
+
+.bookmark-item-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  max-width: 220px;
+}
+
+.bookmark-item {
+  height: 26px;
+  max-width: 220px;
+  padding: 0 24px 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  border: 1px solid var(--line-1);
+  background: var(--panel);
+  color: var(--text-1);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.bookmark-item:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.bookmark-kind {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  background: var(--tile-bg);
+  border: 1px solid var(--tile-border);
+  color: var(--node-icon);
+  font-family: var(--font-title);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.bookmark-item:hover .bookmark-kind {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.bookmark-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.bookmark-remove {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.bookmark-item-wrap:hover .bookmark-remove,
+.bookmark-item-wrap:focus-within .bookmark-remove {
+  opacity: 1;
+}
+
+.bookmark-remove:hover,
+.bookmark-remove:focus-visible {
+  background: var(--danger-soft, var(--hover));
+  color: var(--danger);
 }
 
 .tag-tray {

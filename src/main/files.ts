@@ -86,7 +86,12 @@ const KIND_BY_EXT: Record<string, NodeKind> = {
   xz: 'archive',
   dwg: 'cad',
   dxf: 'cad',
-  dwf: 'cad'
+  dwf: 'cad',
+  exe: 'app',
+  msi: 'app',
+  lnk: 'app',
+  appx: 'app',
+  msix: 'app'
 }
 
 export const JUNK_NAMES = new Set([

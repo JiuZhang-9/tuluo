@@ -1,9 +1,11 @@
 import { create } from 'zustand'
 import type {
   AppInfo,
+  Bookmark,
   CanvasNote,
   CreateItemKind,
   FileNode,
+  NodeKind,
   NodeMeta,
   Project,
   ProjectData,
@@ -66,10 +68,74 @@ export interface DirPaging {
   hasMore: boolean
 }
 
+export type DirFilterKey = 'doc' | 'sheet' | 'pdf' | 'image' | 'video' | 'audio' | 'app'
+
+export const DIR_FILTER_KINDS: Record<DirFilterKey, NodeKind[]> = {
+  doc: ['word', 'text', 'code', 'ppt'],
+  sheet: ['excel'],
+  pdf: ['pdf'],
+  image: ['image'],
+  video: ['video'],
+  audio: ['audio'],
+  app: ['app']
+}
+
+export const DIR_FILTER_LABELS: Record<DirFilterKey, string> = {
+  doc: '文档',
+  sheet: '表格',
+  pdf: 'PDF',
+  image: '图片',
+  video: '视频',
+  audio: '音乐',
+  app: '应用程序'
+}
+
+export interface DirFilterState {
+  key: DirFilterKey
+  total: number
+}
+
 export interface DirPageCache {
   page: number
   total: number
   items: FileNode[]
+  filter?: DirFilterKey
+}
+
+export interface DirPageSource {
+  childrenByDir: Record<string, FileNode[]>
+  dirPages: Record<string, number>
+  dirPageCache: Record<string, DirPageCache>
+  dirFilters: Record<string, DirFilterState>
+  pinnedByDir: Record<string, FileNode[]>
+}
+
+/** Visible items for one folder page on the map/file tree (page size 10). */
+export function resolveDirPageItems(
+  dir: string,
+  source: DirPageSource,
+  pageSize = MAP_PAGE_SIZE
+): FileNode[] {
+  const page = source.dirPages[dir] ?? 0
+  const filter = source.dirFilters[dir]
+  const filterKey = filter?.key ?? null
+  let pageItems: FileNode[]
+  if (filterKey === null && page === 0) {
+    pageItems = (source.childrenByDir[dir] ?? []).slice(0, pageSize)
+  } else {
+    const cache = source.dirPageCache[dir]
+    pageItems =
+      cache && cache.page === page && (cache.filter ?? null) === filterKey ? cache.items : []
+  }
+  const merged = [...pageItems]
+  const seen = new Set(merged.map((node) => node.path))
+  for (const item of source.pinnedByDir[dir] ?? []) {
+    if (seen.has(item.path)) continue
+    if (filterKey !== null && !DIR_FILTER_KINDS[filterKey].includes(item.kind)) continue
+    merged.push(item)
+    seen.add(item.path)
+  }
+  return merged
 }
 
 export interface BatchRenameEntry {
@@ -125,6 +191,7 @@ interface AppState {
   dirPages: Record<string, number>
   dirPageCache: Record<string, DirPageCache>
   dirPageLoading: Record<string, true>
+  dirFilters: Record<string, DirFilterState>
   pinnedByDir: Record<string, FileNode[]>
   /** FileNodes backed by a cross-page selection (e.g. select all in current folder). */
   selectionExtraNodes: Record<string, FileNode>
@@ -164,7 +231,8 @@ interface AppState {
   setCanvasAutoFocus: (enabled: boolean) => void
   loadChildren: (dirPath: string) => Promise<void>
   loadMoreChildren: (dirPath: string, limit?: number) => Promise<number>
-  setDirPage: (dirPath: string, page: number) => Promise<void>
+  setDirPage: (dirPath: string, page: number) => Promise<boolean>
+  setDirFilter: (dirPath: string, key: DirFilterKey | 'all') => Promise<void>
   selectAllInFolder: (dirPath: string) => Promise<number>
   expandDirectory: (dirPath: string) => Promise<void>
   toggleDir: (node: FileNode) => Promise<void>
@@ -196,6 +264,8 @@ interface AppState {
   addNote: (note: Omit<CanvasNote, 'id' | 'createdAt' | 'updatedAt'>) => CanvasNote | null
   updateNote: (id: string, patch: Partial<CanvasNote>) => void
   removeNote: (id: string) => void
+  addBookmarks: (nodes: FileNode[]) => void
+  removeBookmark: (path: string) => void
   setNodeMeta: (node: FileNode, patch: NodeMeta) => void
   setNodesColor: (nodes: FileNode[], color: string | undefined) => void
   setNodesTags: (nodes: FileNode[], tags: string[]) => void
@@ -315,6 +385,7 @@ type PathBoundFields = Pick<
   | 'dirPaging'
   | 'dirPages'
   | 'dirPageCache'
+  | 'dirFilters'
   | 'pinnedByDir'
   | 'selectionExtraNodes'
   | 'expandedDirs'
@@ -354,6 +425,10 @@ function remapPathBoundFields(
       ...value,
       items: value.items.map((item) => remapNode(item, oldPath, newPath))
     }
+  }
+  const dirFilters: Record<string, DirFilterState> = {}
+  for (const [key, value] of Object.entries(state.dirFilters)) {
+    dirFilters[remapValue(key, oldPath, newPath)] = value
   }
   const pinnedByDir: Record<string, FileNode[]> = {}
   for (const [key, list] of Object.entries(state.pinnedByDir)) {
@@ -395,7 +470,19 @@ function remapPathBoundFields(
           note.nodePath
             ? { ...note, nodePath: remapValue(note.nodePath, oldPath, newPath) }
             : note
-        )
+        ),
+        bookmarks: (state.projectData.bookmarks ?? []).map((bookmark) => {
+          const mappedPath = remapValue(bookmark.path, oldPath, newPath)
+          return {
+            ...bookmark,
+            path: mappedPath,
+            name:
+              bookmark.path === oldPath
+                ? mappedPath.split(/[\\/]/).pop() || bookmark.name
+                : bookmark.name,
+            parentPath: remapValue(bookmark.parentPath, oldPath, newPath)
+          }
+        })
       }
     : null
   return {
@@ -403,6 +490,7 @@ function remapPathBoundFields(
     dirPaging,
     dirPages,
     dirPageCache,
+    dirFilters,
     pinnedByDir,
     selectionExtraNodes,
     expandedDirs,
@@ -458,6 +546,7 @@ function remapStateByPairs(state: AppState, rawPairs: PathPair[]): Partial<AppSt
     ...cache,
     items: cache.items.map(mapNode)
   }))
+  const dirFilters = mapRecord(state.dirFilters, (value) => value)
   const pinnedByDir = mapRecord(state.pinnedByDir, (list) => list.map(mapNode))
   const selectionExtraNodes: Record<string, FileNode> = {}
   for (const node of Object.values(state.selectionExtraNodes)) {
@@ -487,7 +576,19 @@ function remapStateByPairs(state: AppState, rawPairs: PathPair[]): Partial<AppSt
         ),
         notes: state.projectData.notes.map((note) =>
           note.nodePath ? { ...note, nodePath: mapPath(note.nodePath) } : note
-        )
+        ),
+        bookmarks: (state.projectData.bookmarks ?? []).map((bookmark) => {
+          const mappedPath = mapPath(bookmark.path)
+          const directRename = pairs.find((pair) => pair.from === bookmark.path)
+          return {
+            ...bookmark,
+            path: mappedPath,
+            name: directRename
+              ? directRename.to.split(/[\\/]/).pop() || bookmark.name
+              : bookmark.name,
+            parentPath: mapPath(bookmark.parentPath)
+          }
+        })
       }
     : null
   return {
@@ -495,6 +596,7 @@ function remapStateByPairs(state: AppState, rawPairs: PathPair[]): Partial<AppSt
     dirPaging,
     dirPages,
     dirPageCache,
+    dirFilters,
     pinnedByDir,
     selectionExtraNodes,
     expandedDirs,
@@ -667,6 +769,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   dirPages: {},
   dirPageCache: {},
   dirPageLoading: {},
+  dirFilters: {},
   pinnedByDir: {},
   selectionExtraNodes: {},
   expandedDirs: {},
@@ -795,6 +898,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       dirPages: {},
       dirPageCache: {},
       dirPageLoading: {},
+      dirFilters: {},
       pinnedByDir: {},
       selectionExtraNodes: {},
       expandedDirs: { [project.rootPath]: true },
@@ -948,6 +1052,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         expandedDirs,
         dirPages,
         dirPageCache: {},
+        dirFilters: {},
         pinnedByDir: {}
       })
       get().migrateNodeMeta(childrenByDir[rootNode.path])
@@ -973,6 +1078,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       dirPages: {},
       dirPageCache: {},
       dirPageLoading: {},
+      dirFilters: {},
       pinnedByDir: {},
       selectionExtraNodes: {},
       expandedDirs: {},
@@ -1105,21 +1211,32 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   setDirPage: async (dirPath, page) => {
     const projectId = get().currentProjectId
-    if (!projectId) return
+    if (!projectId) return false
     const state = get()
-    const total = state.dirPaging[dirPath]?.total ?? state.dirPageCache[dirPath]?.total ?? 0
+    const filter = state.dirFilters[dirPath]
+    const filterKey = filter?.key
+    const total = filter
+      ? filter.total
+      : state.dirPaging[dirPath]?.total ?? state.dirPageCache[dirPath]?.total ?? 0
     const totalPages = pageCount(total)
     const target = Math.min(totalPages - 1, Math.max(0, Math.floor(page)))
     const current = state.dirPages[dirPath] ?? 0
-    if (target === 0) {
+    if (!filter && target === 0) {
       pageRequestTokens.delete(dirPath)
       set((latest) => ({
         dirPages: { ...latest.dirPages, [dirPath]: 0 },
+        dirPageCache: withoutKey(latest.dirPageCache, dirPath),
         dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
       }))
-      return
+      return true
     }
-    if (target === current && state.dirPageCache[dirPath]?.page === target) return
+    if (
+      target === current &&
+      state.dirPageCache[dirPath]?.page === target &&
+      state.dirPageCache[dirPath]?.filter === filterKey
+    ) {
+      return true
+    }
 
     const token = (pageRequestTokens.get(dirPath) ?? 0) + 1
     pageRequestTokens.set(dirPath, token)
@@ -1129,35 +1246,112 @@ export const useAppStore = create<AppState>()((set, get) => ({
     try {
       const result = await api.scan(projectId, dirPath, {
         offset: target * MAP_PAGE_SIZE,
-        limit: MAP_PAGE_SIZE
+        limit: MAP_PAGE_SIZE,
+        ...(filter ? { kinds: DIR_FILTER_KINDS[filter.key] } : {})
       })
-      if (get().currentProjectId !== projectId) return
-      if (pageRequestTokens.get(dirPath) !== token) return
+      if (get().currentProjectId !== projectId) return true
+      if (pageRequestTokens.get(dirPath) !== token) return true
       const latestTotalPages = pageCount(result.total)
       if (target > latestTotalPages - 1) {
         set((latest) => ({
           dirPages: { ...latest.dirPages, [dirPath]: latestTotalPages - 1 },
           dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
         }))
-        if (latestTotalPages - 1 > 0) void get().setDirPage(dirPath, latestTotalPages - 1)
-        return
+        void get().setDirPage(dirPath, latestTotalPages - 1)
+        return true
       }
       set((latest) => ({
-        dirPaging: {
-          ...latest.dirPaging,
-          [dirPath]: {
-            ...(latest.dirPaging[dirPath] ?? {
-              total: result.total,
-              nextOffset: 0,
-              hasMore: false
-            }),
-            total: result.total
-          }
-        },
+        dirPaging: filter
+          ? latest.dirPaging
+          : {
+              ...latest.dirPaging,
+              [dirPath]: {
+                ...(latest.dirPaging[dirPath] ?? {
+                  total: result.total,
+                  nextOffset: 0,
+                  hasMore: false
+                }),
+                total: result.total
+              }
+            },
         dirPages: { ...latest.dirPages, [dirPath]: target },
         dirPageCache: {
           ...latest.dirPageCache,
-          [dirPath]: { page: target, total: result.total, items: result.children }
+          [dirPath]: {
+            page: target,
+            total: result.total,
+            items: result.children,
+            ...(filterKey ? { filter: filterKey } : {})
+          }
+        },
+        dirFilters: filterKey
+          ? {
+              ...latest.dirFilters,
+              [dirPath]: { key: filterKey, total: result.total }
+            }
+          : latest.dirFilters,
+        dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
+      }))
+      get().migrateNodeMeta(result.children)
+      return true
+    } catch (error) {
+      if (pageRequestTokens.get(dirPath) === token) {
+        set((latest) => ({
+          dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
+        }))
+        get().notify('error', `加载分页失败：${errorText(error)}`)
+        return false
+      }
+      return true
+    }
+  },
+
+  setDirFilter: async (dirPath, key) => {
+    const projectId = get().currentProjectId
+    if (!projectId) return
+    const state = get()
+    const currentKey = state.dirFilters[dirPath]?.key ?? 'all'
+    const nextKey: DirFilterKey | 'all' = key === 'all' || key === currentKey ? 'all' : key
+    if (nextKey === 'all') {
+      pageRequestTokens.delete(dirPath)
+      set((latest) => ({
+        dirFilters: withoutKey(latest.dirFilters, dirPath),
+        dirPages: { ...latest.dirPages, [dirPath]: 0 },
+        dirPageCache: withoutKey(latest.dirPageCache, dirPath),
+        dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
+      }))
+      return
+    }
+    const token = (pageRequestTokens.get(dirPath) ?? 0) + 1
+    pageRequestTokens.set(dirPath, token)
+    set((latest) => ({
+      dirFilters: {
+        ...latest.dirFilters,
+        [dirPath]: { key: nextKey, total: latest.dirFilters[dirPath]?.total ?? 0 }
+      },
+      dirPages: { ...latest.dirPages, [dirPath]: 0 },
+      dirPageCache: withoutKey(latest.dirPageCache, dirPath),
+      dirPageLoading: { ...latest.dirPageLoading, [dirPath]: true }
+    }))
+    try {
+      const result = await api.scan(projectId, dirPath, {
+        offset: 0,
+        limit: MAP_PAGE_SIZE,
+        kinds: DIR_FILTER_KINDS[nextKey]
+      })
+      if (get().currentProjectId !== projectId) return
+      if (pageRequestTokens.get(dirPath) !== token) return
+      const active = get().dirFilters[dirPath]
+      if (!active || active.key !== nextKey) return
+      set((latest) => ({
+        dirFilters: {
+          ...latest.dirFilters,
+          [dirPath]: { key: nextKey, total: result.total }
+        },
+        dirPages: { ...latest.dirPages, [dirPath]: 0 },
+        dirPageCache: {
+          ...latest.dirPageCache,
+          [dirPath]: { page: 0, total: result.total, items: result.children, filter: nextKey }
         },
         dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
       }))
@@ -1165,9 +1359,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
     } catch (error) {
       if (pageRequestTokens.get(dirPath) === token) {
         set((latest) => ({
+          dirFilters: withoutKey(latest.dirFilters, dirPath),
+          dirPageCache: withoutKey(latest.dirPageCache, dirPath),
           dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
         }))
-        get().notify('error', `加载分页失败：${errorText(error)}`)
+        get().notify('error', `筛选失败：${errorText(error)}`)
       }
     }
   },
@@ -1176,12 +1372,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const projectId = get().currentProjectId
     if (!projectId) return 0
     try {
+      const activeFilter = get().dirFilters[dirPath]
+      const filterKinds = activeFilter ? DIR_FILTER_KINDS[activeFilter.key] : undefined
       const files: FileNode[] = []
       let offset = 0
       let guard = 0
       while (guard < 8) {
         guard += 1
-        const page = await api.scan(projectId, dirPath, { offset, limit: 5000 })
+        const page = await api.scan(projectId, dirPath, {
+          offset,
+          limit: 5000,
+          ...(filterKinds ? { kinds: filterKinds } : {})
+        })
         if (get().currentProjectId !== projectId) return 0
         for (const child of page.children) {
           if (!child.isDirectory) files.push(child)
@@ -1190,7 +1392,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
         offset = page.offset + page.limit
       }
       if (files.length === 0) {
-        get().notify('info', '当前层级没有文件可选')
+        get().notify(
+          'info',
+          activeFilter
+            ? `当前层级没有${DIR_FILTER_LABELS[activeFilter.key]}文件可选`
+            : '当前层级没有文件可选'
+        )
         return 0
       }
       const extra: Record<string, FileNode> = {}
@@ -1209,7 +1416,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
         selectionExtraNodes: extra
       })
       get().migrateNodeMeta(files)
-      get().notify('success', `已选择当前层级全部 ${paths.length} 个文件`)
+      get().notify(
+        'success',
+        `已选择当前层级${activeFilter ? `全部${DIR_FILTER_LABELS[activeFilter.key]}` : '全部'} ${paths.length} 个文件`
+      )
       return paths.length
     } catch (error) {
       get().notify('error', `全选当前层级失败：${errorText(error)}`)
@@ -1448,6 +1658,16 @@ export const useAppStore = create<AppState>()((set, get) => ({
       if (get().currentProjectId !== currentProjectId) return
       await get().expandDirectory(dirPath)
     }
+    const ancestors = new Set([...chain, node.parentPath])
+    const stateBeforeJump = get()
+    const clearDirs = (record: Record<string, unknown>): Record<string, unknown> =>
+      Object.fromEntries(Object.entries(record).filter(([dir]) => !ancestors.has(dir)))
+    set({
+      dirFilters: clearDirs(stateBeforeJump.dirFilters) as Record<string, DirFilterState>,
+      dirPages: clearDirs(stateBeforeJump.dirPages) as Record<string, number>,
+      dirPageCache: clearDirs(stateBeforeJump.dirPageCache) as Record<string, DirPageCache>,
+      dirPageLoading: clearDirs(stateBeforeJump.dirPageLoading) as Record<string, true>
+    })
     // Large folders only load the first page. If the search hit lives beyond
     // that page, pin it into the parent's visible list so it can be focused.
     const siblings = get().childrenByDir[node.parentPath] ?? []
@@ -1570,6 +1790,64 @@ export const useAppStore = create<AppState>()((set, get) => ({
       ...current,
       notes: current.notes.filter((note) => note.id !== id)
     }))
+  },
+
+  addBookmarks: (nodes) => {
+    if (nodes.length === 0) return
+    const data = get().projectData ?? emptyProjectData()
+    const previous = data.bookmarks ?? []
+    const existing = new Set(previous.map((bookmark) => bookmark.path))
+    const now = Date.now()
+    const next: Bookmark[] = [...previous]
+    for (const node of nodes) {
+      if (existing.has(node.path)) continue
+      existing.add(node.path)
+      next.push({
+        id: crypto.randomUUID(),
+        path: node.path,
+        name: node.name,
+        parentPath: node.parentPath,
+        isDirectory: node.isDirectory,
+        kind: node.kind,
+        ext: node.ext,
+        size: node.size,
+        mtimeMs: node.mtimeMs,
+        createdAt: now
+      })
+    }
+    if (next.length === previous.length) {
+      get().notify('info', '所选项目已经在书签中')
+      return
+    }
+    get().updateProjectData((current) => ({ ...current, bookmarks: next }))
+    get().pushUndo({
+      label: `添加 ${next.length - previous.length} 个书签`,
+      undo: async () => {
+        get().updateProjectData((current) => ({ ...current, bookmarks: previous }))
+      },
+      redo: async () => {
+        get().updateProjectData((current) => ({ ...current, bookmarks: next }))
+      }
+    })
+    get().notify('success', `已添加 ${next.length - previous.length} 个书签`)
+  },
+
+  removeBookmark: (path) => {
+    const data = get().projectData ?? emptyProjectData()
+    const previous = data.bookmarks ?? []
+    const next = previous.filter((bookmark) => bookmark.path !== path)
+    if (next.length === previous.length) return
+    get().updateProjectData((current) => ({ ...current, bookmarks: next }))
+    get().pushUndo({
+      label: '移除书签',
+      undo: async () => {
+        get().updateProjectData((current) => ({ ...current, bookmarks: previous }))
+      },
+      redo: async () => {
+        get().updateProjectData((current) => ({ ...current, bookmarks: next }))
+      }
+    })
+    get().notify('success', '已移除书签')
   },
 
   setNodeMeta: (node, patch) => {
@@ -1950,6 +2228,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         useAppStore.setState((state) => {
           if (state.currentProjectId !== projectId) return {}
           const remapped = remapStateByPairs(state, pairs)
+          if (remapped.projectData) scheduleDataSave(projectId, remapped.projectData)
           const extra: Record<string, FileNode> = {}
           for (const target of targets) extra[target.path] = target
           return {
@@ -2107,6 +2386,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const nextMeta = Object.fromEntries(
         Object.entries(previousMeta).filter(([key]) => !affectedIds.has(key))
       )
+      const previousBookmarks = data.bookmarks ?? []
+      const nextBookmarks = previousBookmarks.filter(
+        (bookmark) => !paths.some((target) => isUnder(bookmark.path, target))
+      )
 
       const entries = await api.moveToTrash(projectId, paths)
       let currentEntries = entries
@@ -2149,7 +2432,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
           )
         }
       })
-      get().updateProjectData((current) => ({ ...current, nodeMeta: nextMeta }))
+      get().updateProjectData((current) => ({
+        ...current,
+        nodeMeta: nextMeta,
+        bookmarks: nextBookmarks
+      }))
 
       const parents = Array.from(new Set(nodes.map((node) => dirName(node.path))))
       for (const parent of parents) await get().reloadDir(parent)
@@ -2163,7 +2450,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
             restored.push(result.restoredPath)
           }
           currentPaths = restored
-          get().updateProjectData((current) => ({ ...current, nodeMeta: previousMeta }))
+          get().updateProjectData((current) => ({
+            ...current,
+            nodeMeta: previousMeta,
+            bookmarks: previousBookmarks
+          }))
           await get().refreshProject()
           if (restored.length > 0) {
             get().setSelection(restored, {
@@ -2174,7 +2465,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
         },
         redo: async () => {
           currentEntries = await api.moveToTrash(projectId, currentPaths)
-          get().updateProjectData((current) => ({ ...current, nodeMeta: nextMeta }))
+          get().updateProjectData((current) => ({
+            ...current,
+            nodeMeta: nextMeta,
+            bookmarks: nextBookmarks
+          }))
           set((state) => {
             const nextSelectedPaths = state.selectedPaths.filter(
               (path) => !currentPaths.some((target) => isUnder(path, target))

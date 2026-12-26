@@ -32,7 +32,14 @@ import {
   Square,
   StickyNote
 } from 'lucide-react'
-import { MAP_PAGE_SIZE, useAppStore } from '../store'
+import {
+  DIR_FILTER_KINDS,
+  DIR_FILTER_LABELS,
+  MAP_PAGE_SIZE,
+  resolveDirPageItems,
+  useAppStore,
+  type DirFilterKey
+} from '../store'
 import { useAppearance, type CanvasBackground, type CanvasDensity } from '../stores/appearance'
 import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
@@ -49,11 +56,17 @@ import { NODE_CREATE_ACTIONS } from './nodeCreateActions'
 import { VersionStackDialog } from './VersionStackDialog'
 import { NoteEditorDialog } from './NoteEditorDialog'
 import { MenuSurface } from '../components/MenuSurface'
-import { buildLayout, type LayoutNode, type PagerState } from './layout'
+import {
+  buildLayout,
+  type FilterBarState,
+  type LayoutNode,
+  type PagerState
+} from './layout'
 import {
   CanvasNoteNode,
   DragTargetContext,
   EntryNode,
+  FolderFilterNode,
   PagerNode,
   RootNode,
   VersionStackNode,
@@ -85,26 +98,26 @@ const nodeTypes = {
   tuluoNode: EntryNode,
   versionStack: VersionStackNode,
   canvasNote: CanvasNoteNode,
-  tuluoPager: PagerNode
+  tuluoPager: PagerNode,
+  tuluoFilter: FolderFilterNode
 }
 
-type KindFilter = 'all' | 'doc' | 'sheet' | 'pdf' | 'cad' | 'image' | 'video'
+type KindFilter = 'all' | DirFilterKey
 
 const KIND_FILTERS: Array<{ id: KindFilter; label: string }> = [
   { id: 'all', label: '全部' },
   { id: 'doc', label: '文档' },
   { id: 'sheet', label: '表格' },
   { id: 'pdf', label: 'PDF' },
-  { id: 'cad', label: '图纸' },
   { id: 'image', label: '图片' },
-  { id: 'video', label: '视频' }
+  { id: 'video', label: '视频' },
+  { id: 'audio', label: '音乐' },
+  { id: 'app', label: '应用程序' }
 ]
 
 function kindMatches(kind: FileNode['kind'], filter: KindFilter): boolean {
   if (filter === 'all') return true
-  if (filter === 'doc') return kind === 'word' || kind === 'text' || kind === 'code'
-  if (filter === 'sheet') return kind === 'excel'
-  return kind === filter
+  return DIR_FILTER_KINDS[filter].includes(kind)
 }
 
 const BRANCH_COLORS = [
@@ -344,7 +357,9 @@ function CanvasInner(): React.JSX.Element {
   const dirPageCache = useAppStore((s) => s.dirPageCache)
   const dirPageLoading = useAppStore((s) => s.dirPageLoading)
   const pinnedByDir = useAppStore((s) => s.pinnedByDir)
+  const dirFilters = useAppStore((s) => s.dirFilters)
   const setDirPage = useAppStore((s) => s.setDirPage)
+  const setDirFilter = useAppStore((s) => s.setDirFilter)
   const previewNode = useAppStore((s) => s.previewNode)
   const selectNode = useAppStore((s) => s.selectNode)
   const setSelection = useAppStore((s) => s.setSelection)
@@ -424,6 +439,7 @@ function CanvasInner(): React.JSX.Element {
   } | null>(null)
   const draggingIdsRef = useRef<Set<string>>(new Set())
   const livePositionsRef = useRef<Map<string, XYPosition>>(new Map())
+  const pageFetchAttemptsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     setFilterSlot(document.getElementById('canvas-filter-slot'))
@@ -458,39 +474,35 @@ function CanvasInner(): React.JSX.Element {
   // just-moved items) are merged in so they never disappear behind a page.
   const mapChildrenByDir = useMemo(() => {
     const result: Record<string, FileNode[]> = {}
+    const source = { childrenByDir, dirPages, dirPageCache, dirFilters, pinnedByDir }
     const dirs = new Set([...Object.keys(childrenByDir), ...Object.keys(pinnedByDir)])
-    for (const dir of dirs) {
-      const page = dirPages[dir] ?? 0
-      let pageItems: FileNode[]
-      if (page === 0) {
-        pageItems = (childrenByDir[dir] ?? []).slice(0, MAP_PAGE_SIZE)
-      } else {
-        const cache = dirPageCache[dir]
-        pageItems = cache && cache.page === page ? cache.items : []
-      }
-      const merged = [...pageItems]
-      const seen = new Set(merged.map((node) => node.path))
-      for (const item of pinnedByDir[dir] ?? []) {
-        if (!seen.has(item.path)) {
-          merged.push(item)
-          seen.add(item.path)
-        }
-      }
-      result[dir] = merged
-    }
+    for (const dir of dirs) result[dir] = resolveDirPageItems(dir, source, MAP_PAGE_SIZE)
     return result
-  }, [childrenByDir, dirPages, dirPageCache, pinnedByDir])
+  }, [childrenByDir, dirPages, dirFilters, dirPageCache, pinnedByDir])
 
-  // After a reload/rename/refresh invalidates a cached page, fetch it again.
+  // After a reload/rename/refresh invalidates a cached page, or after switching
+  // a folder's type filter, fetch the needed page again.
   useEffect(() => {
     if (!rootNode) return
-    for (const [dir, page] of Object.entries(dirPages)) {
-      if (page <= 0) continue
-      if (dir !== rootNode.path && !expandedDirs[dir]) continue
-      if (!dirPaging[dir]) continue
-      if (dirPageCache[dir]?.page === page) continue
+    const dirs = new Set<string>([rootNode.path, ...Object.keys(expandedDirs)])
+    for (const dir of dirs) {
+      const filter = dirFilters[dir]
+      const page = dirPages[dir] ?? 0
+      const cache = dirPageCache[dir]
+      const cacheMatches =
+        cache !== undefined &&
+        cache.page === page &&
+        (cache.filter ?? null) === (filter?.key ?? null)
+      if (cacheMatches) continue
+      if (!filter && page === 0) continue
+      if (!filter && !dirPaging[dir]) continue
       if (dirPageLoading[dir]) continue
-      void setDirPage(dir, page)
+      const attemptKey = `${dir}|${page}|${filter?.key ?? ''}`
+      if (pageFetchAttemptsRef.current.has(attemptKey)) continue
+      pageFetchAttemptsRef.current.add(attemptKey)
+      void setDirPage(dir, page).then((ok) => {
+        if (ok) pageFetchAttemptsRef.current.delete(attemptKey)
+      })
     }
   }, [
     rootNode,
@@ -498,6 +510,7 @@ function CanvasInner(): React.JSX.Element {
     expandedDirs,
     dirPaging,
     dirPageCache,
+    dirFilters,
     dirPageLoading,
     setDirPage
   ])
@@ -619,10 +632,25 @@ function CanvasInner(): React.JSX.Element {
   }, [])
 
   const filteredChildren = useMemo(() => {
-    if (kindFilter === 'all') return childrenWithRefs
-    const match = (node: FileNode): boolean => {
-      if (node.isDirectory && !node.path.startsWith('stack:')) return true
+    const hasActiveDirFilter = Object.keys(dirFilters).length > 0
+    if (kindFilter === 'all' && !hasActiveDirFilter) return childrenWithRefs
+    const match = (node: FileNode, dirPath: string): boolean => {
+      const dirFilter = dirFilters[dirPath]
+      if (node.isDirectory && !node.path.startsWith('stack:')) {
+        return dirFilter === undefined
+      }
       const stack = versionStacks.stackById.get(node.path)
+      if (dirFilter) {
+        const kinds = DIR_FILTER_KINDS[dirFilter.key]
+        if (stack) {
+          return (
+            stack.members.some((member) => kinds.includes(member.node.kind)) &&
+            (kindFilter === 'all' ||
+              stack.members.some((member) => kindMatches(member.node.kind, kindFilter)))
+          )
+        }
+        return kinds.includes(node.kind) && kindMatches(node.kind, kindFilter)
+      }
       if (stack) {
         return stack.members.some((member) => kindMatches(member.node.kind, kindFilter))
       }
@@ -630,10 +658,10 @@ function CanvasInner(): React.JSX.Element {
     }
     const result: Record<string, FileNode[]> = {}
     for (const [dir, list] of Object.entries(childrenWithRefs)) {
-      result[dir] = list.filter(match)
+      result[dir] = list.filter((node) => match(node, dir))
     }
     return result
-  }, [childrenWithRefs, kindFilter, versionStacks.stackById])
+  }, [childrenWithRefs, kindFilter, dirFilters, versionStacks.stackById])
 
   const deliveredMtimes = useMemo(() => {
     const map = new Map<string, number>()
@@ -658,27 +686,58 @@ function CanvasInner(): React.JSX.Element {
 
   const pagerStates = useMemo<Record<string, PagerState>>(() => {
     const map: Record<string, PagerState> = {}
-    for (const [dir, paging] of Object.entries(dirPaging)) {
-      const totalPages = pageCount(paging.total)
+    const dirs = new Set([
+      ...Object.keys(dirPaging),
+      ...Object.keys(dirFilters)
+    ])
+    if (rootNode) dirs.add(rootNode.path)
+    for (const dir of dirs) {
+      const filter = dirFilters[dir]
+      const total = filter ? filter.total : dirPaging[dir]?.total
+      if (total === undefined) continue
+      const totalPages = pageCount(total)
       if (totalPages <= 1) continue
       map[dir] = {
         page: Math.min(Math.max(0, dirPages[dir] ?? 0), totalPages - 1),
         totalPages,
-        total: paging.total,
+        total,
         loading: Boolean(dirPageLoading[dir])
       }
     }
     return map
-  }, [dirPaging, dirPages, dirPageLoading])
+  }, [dirPaging, dirFilters, dirPages, dirPageLoading, rootNode])
+
+  const filterBarStates = useMemo<Record<string, FilterBarState>>(() => {
+    const map: Record<string, FilterBarState> = {}
+    for (const [dir, filter] of Object.entries(dirFilters)) {
+      map[dir] = {
+        key: filter.key,
+        total: filter.total,
+        loading: Boolean(dirPageLoading[dir])
+      }
+    }
+    for (const dir of Object.keys(dirPageLoading)) {
+      if (!map[dir]) map[dir] = { key: null, loading: true }
+    }
+    return map
+  }, [dirFilters, dirPageLoading])
 
   const displayedChildren = filteredChildren
 
   const fullLayout = useMemo(
     () =>
       rootNode
-        ? buildLayout(rootNode, displayedChildren, expandedDirs, loadingDirs, false, pagerStates)
+        ? buildLayout(
+            rootNode,
+            displayedChildren,
+            expandedDirs,
+            loadingDirs,
+            false,
+            pagerStates,
+            filterBarStates
+          )
         : null,
-    [rootNode, displayedChildren, expandedDirs, loadingDirs, pagerStates]
+    [rootNode, displayedChildren, expandedDirs, loadingDirs, pagerStates, filterBarStates]
   )
 
   const focusRoot = useMemo(() => {
@@ -696,10 +755,19 @@ function CanvasInner(): React.JSX.Element {
             expandedDirs,
             loadingDirs,
             Boolean(focusDir),
-            pagerStates
+            pagerStates,
+            filterBarStates
           )
         : null,
-    [focusRoot, focusDir, displayedChildren, expandedDirs, loadingDirs, pagerStates]
+    [
+      focusRoot,
+      focusDir,
+      displayedChildren,
+      expandedDirs,
+      loadingDirs,
+      pagerStates,
+      filterBarStates
+    ]
   )
 
   const handleCreateAction = useCallback(
@@ -747,16 +815,18 @@ function CanvasInner(): React.JSX.Element {
     }
     const children = mapChildrenByDir[rootNode.path] ?? []
     const paging = dirPaging[rootNode.path]
-    const totalPages = paging ? pageCount(paging.total) : 1
+    const activeFilter = dirFilters[rootNode.path]
+    const total = activeFilter ? activeFilter.total : paging?.total
+    const totalPages = total !== undefined ? pageCount(total) : 1
     return {
       folders: children.filter((child) => child.isDirectory).length,
       files: children.filter((child) => !child.isDirectory).length,
-      total: paging?.total,
+      total,
       shown: children.length,
       page: Math.min(Math.max(0, dirPages[rootNode.path] ?? 0), Math.max(0, totalPages - 1)),
       totalPages
     }
-  }, [rootNode, mapChildrenByDir, dirPaging, dirPages])
+  }, [rootNode, mapChildrenByDir, dirPaging, dirFilters, dirPages])
 
   const baseLayoutPath = focusRoot?.path ?? rootNode?.path ?? ''
   const selectableEntries = useMemo(() => {
@@ -864,10 +934,14 @@ function CanvasInner(): React.JSX.Element {
         ? referenceStatus[reference.reference.targetPath]?.exists === false
         : false
       const pagingInfo = item.node.isDirectory ? dirPaging[item.node.path] : undefined
-      const totalPages = pagingInfo ? pageCount(pagingInfo.total) : 1
+      const activeFilter = item.node.isDirectory ? dirFilters[item.node.path] : undefined
+      const folderTotal = activeFilter ? activeFilter.total : pagingInfo?.total
+      const totalPages = folderTotal !== undefined ? pageCount(folderTotal) : 1
       const page = Math.min(Math.max(0, dirPages[item.node.path] ?? 0), Math.max(0, totalPages - 1))
       const rawChildCount = item.node.isDirectory
-        ? (pagingInfo?.total ?? childrenByDir[item.node.path]?.length ?? item.childCount)
+        ? activeFilter
+          ? activeFilter.total
+          : (pagingInfo?.total ?? childrenByDir[item.node.path]?.length ?? item.childCount)
         : item.childCount
       const referenceCount = referenceCountByDir.get(item.node.path) ?? 0
       const data: TuluoNodeData = {
@@ -903,14 +977,19 @@ function CanvasInner(): React.JSX.Element {
         reference: reference?.reference,
         missingReference: referenceMissing,
         summary: item.node.isDirectory
-          ? pagingInfo && totalPages > 1
-            ? `共 ${pagingInfo.total} 项 · 第 ${page + 1}/${totalPages} 页`
-            : summarizeChildren(childrenByDir[item.node.path])
+          ? activeFilter
+            ? totalPages > 1
+              ? `筛选${DIR_FILTER_LABELS[activeFilter.key]} · 共 ${activeFilter.total} 个 · 第 ${page + 1}/${totalPages} 页`
+              : `筛选${DIR_FILTER_LABELS[activeFilter.key]} · ${activeFilter.total} 个`
+            : pagingInfo && totalPages > 1
+              ? `共 ${pagingInfo.total} 项 · 第 ${page + 1}/${totalPages} 页`
+              : summarizeChildren(childrenByDir[item.node.path])
           : undefined,
         searchMatch:
           searchPaths.has(item.node.path) ||
           Boolean(reference && searchPaths.has(reference.reference.targetPath)) ||
           Boolean(stack && stack.members.some((member) => searchPaths.has(member.node.path))),
+        filtered: Boolean(activeFilter),
         manageStack: stack ? openStackDialog : undefined,
         quickAction: stack ? undefined : handleQuickAction,
         openAddMenu: stack || reference ? undefined : handleOpenAddMenu
@@ -945,6 +1024,7 @@ function CanvasInner(): React.JSX.Element {
     referenceStatus,
     childrenByDir,
     dirPaging,
+    dirFilters,
     dirPages,
     kindFilter,
     albumDirs,
@@ -1051,9 +1131,62 @@ function CanvasInner(): React.JSX.Element {
     })
   }, [layout, handleGoPage])
 
+  const handleFilterSelect = useCallback(
+    (dirPath: string, key: DirFilterKey | 'all') => {
+      void setDirFilter(dirPath, key)
+    },
+    [setDirFilter]
+  )
+
+  const filterFlowNodes = useMemo<TuluoFlowNode[]>(() => {
+    if (!layout || layout.filters.length === 0) return []
+    return layout.filters.map((bar) => {
+      const id = `filter:${bar.dirPath}`
+      const placeholder: FileNode = {
+        id,
+        path: id,
+        name: '筛选',
+        parentPath: bar.dirPath,
+        isDirectory: false,
+        kind: 'text',
+        ext: '',
+        size: 0,
+        mtimeMs: 0
+      }
+      return {
+        id,
+        type: 'tuluoFilter',
+        position: { x: bar.x, y: bar.y },
+        data: {
+          node: placeholder,
+          expanded: false,
+          loading: bar.loading,
+          childCount: null,
+          selected: false,
+          filterBar: {
+            dirPath: bar.dirPath,
+            active: bar.active as DirFilterKey | null,
+            loading: bar.loading,
+            total: bar.total,
+            onSelect: handleFilterSelect
+          }
+        },
+        width: bar.width,
+        height: bar.height,
+        style: { width: bar.width, height: bar.height },
+        draggable: false,
+        selectable: false,
+        connectable: false,
+        deletable: false,
+        focusable: false,
+        zIndex: 2
+      }
+    })
+  }, [layout, handleFilterSelect])
+
   const allFlowNodes = useMemo(
-    () => [...flowNodes, ...pagerNodes, ...noteFlowNodes],
-    [flowNodes, pagerNodes, noteFlowNodes]
+    () => [...flowNodes, ...pagerNodes, ...filterFlowNodes, ...noteFlowNodes],
+    [flowNodes, pagerNodes, filterFlowNodes, noteFlowNodes]
   )
 
   const [renderedNodes, setRenderedNodes] = useState<TuluoFlowNode[]>(allFlowNodes)
@@ -1202,7 +1335,7 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (event, node) => {
-      if (node.type === 'tuluoPager') return
+      if (node.type === 'tuluoPager' || node.type === 'tuluoFilter') return
       if (node.data.note) return
       const targetNode = node.data.stack?.representative ?? node.data.node
       const targetPath = node.data.reference?.targetPath ?? targetNode.path
@@ -1224,7 +1357,7 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeDoubleClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (_event, node) => {
-      if (node.type === 'tuluoPager') return
+      if (node.type === 'tuluoPager' || node.type === 'tuluoFilter') return
       if (node.data.note) {
         setNoteEditing(node.data.note)
         return
@@ -1251,7 +1384,7 @@ function CanvasInner(): React.JSX.Element {
   const onNodeContextMenu: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (event, node) => {
       event.preventDefault()
-      if (node.type === 'tuluoPager') return
+      if (node.type === 'tuluoPager' || node.type === 'tuluoFilter') return
       if (node.data.note) {
         setNoteEditing(node.data.note)
         return
@@ -1841,7 +1974,7 @@ function CanvasInner(): React.JSX.Element {
                 pannable
                 zoomable
                 nodeColor={(node: Node) => {
-                  if (node.type === 'tuluoPager') return 'transparent'
+                  if (node.type === 'tuluoPager' || node.type === 'tuluoFilter') return 'transparent'
                   const data = node.data as TuluoNodeData
                   return data.node?.isDirectory ? '#f0b86e' : '#6ea8fe'
                 }}
@@ -2139,15 +2272,15 @@ function CanvasInner(): React.JSX.Element {
           </button>
           <button
             className="context-item"
-            title="给选中的所有文件和文件夹添加标签"
+            title="把选中的文件和文件夹加入底部书签栏；单击书签跳转，双击直接打开"
             onClick={() => {
               window.dispatchEvent(
-                new CustomEvent('tuluo:edit-tags', { detail: { paths: selectedPaths } })
+                new CustomEvent('tuluo:bookmark-action', { detail: { paths: selectedPaths } })
               )
               setBatchMenu(null)
             }}
           >
-            添加标签…
+            添加书签
           </button>
           <button
             className="context-item"

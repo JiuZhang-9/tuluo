@@ -1,9 +1,25 @@
 import { useMemo } from 'react'
-import { ChevronDown, ChevronRight, Folder, Loader2, Plus } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Folder,
+  Loader2
+} from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { formatBytes, formatDate } from '../lib/format'
 import { metaForNode } from '../lib/nodeMeta'
-import { TREE_PAGE_SIZE, useAppStore } from '../store'
+import { pageCount, pageWindow } from '../lib/pagination'
+import { DIR_FILTER_OPTIONS } from '../lib/dirFilters'
+import {
+  DIR_FILTER_LABELS,
+  MAP_PAGE_SIZE,
+  resolveDirPageItems,
+  useAppStore,
+  type DirFilterKey
+} from '../store'
 
 function fileLetter(node: FileNode): string {
   if (node.kind === 'word') return 'W'
@@ -13,21 +29,50 @@ function fileLetter(node: FileNode): string {
   if (node.kind === 'image') return '图'
   if (node.kind === 'archive') return 'Z'
   if (node.kind === 'text' || node.kind === 'code') return 'T'
+  if (node.kind === 'audio') return '音'
+  if (node.kind === 'app') return '应'
+  if (node.kind === 'video') return '视'
   return '·'
 }
 
 type TreeRow =
-  | { kind: 'node'; node: FileNode; depth: number; expanded: boolean; childCount: number }
-  | { kind: 'more'; dirPath: string; depth: number; remaining: number; loading: boolean }
+  | {
+      kind: 'node'
+      node: FileNode
+      depth: number
+      expanded: boolean
+      childCount?: number
+      filterLabel?: string
+    }
+  | {
+      kind: 'pager'
+      dirPath: string
+      depth: number
+      page: number
+      totalPages: number
+      total: number
+      loading: boolean
+    }
+  | {
+      kind: 'filter'
+      dirPath: string
+      depth: number
+      active: DirFilterKey | null
+      loading: boolean
+      total: number | null
+    }
 
 export function ProjectFileTree(): React.JSX.Element {
   const rootNode = useAppStore((s) => s.rootNode)
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const pinnedByDir = useAppStore((s) => s.pinnedByDir)
   const dirPaging = useAppStore((s) => s.dirPaging)
+  const dirPages = useAppStore((s) => s.dirPages)
+  const dirPageCache = useAppStore((s) => s.dirPageCache)
+  const dirPageLoading = useAppStore((s) => s.dirPageLoading)
+  const dirFilters = useAppStore((s) => s.dirFilters)
   const expandedDirs = useAppStore((s) => s.expandedDirs)
   const loadingDirs = useAppStore((s) => s.loadingDirs)
-  const loadingMoreDirs = useAppStore((s) => s.loadingMoreDirs)
   const projectData = useAppStore((s) => s.projectData)
   const previewNode = useAppStore((s) => s.previewNode)
   const selectedPath = useAppStore((s) => s.selectedPath)
@@ -35,59 +80,74 @@ export function ProjectFileTree(): React.JSX.Element {
   const toggleDir = useAppStore((s) => s.toggleDir)
   const selectNode = useAppStore((s) => s.selectNode)
   const previewFile = useAppStore((s) => s.previewFile)
-  const loadMoreChildren = useAppStore((s) => s.loadMoreChildren)
+  const setDirPage = useAppStore((s) => s.setDirPage)
+  const setDirFilter = useAppStore((s) => s.setDirFilter)
 
   const rows = useMemo<TreeRow[]>(() => {
     if (!rootNode) return []
     const result: TreeRow[] = []
-    const mergedChildren = (dirPath: string): FileNode[] => {
-      const loaded = childrenByDir[dirPath] ?? []
-      const pinned = pinnedByDir[dirPath] ?? []
-      if (pinned.length === 0) return loaded
-      const seen = new Set(loaded.map((node) => node.path))
-      const extras = pinned.filter((node) => !seen.has(node.path))
-      return extras.length > 0 ? [...loaded, ...extras] : loaded
-    }
-    const pushMore = (dirPath: string, depth: number): void => {
-      const paging = dirPaging[dirPath]
-      if (!paging?.hasMore) return
-      const loaded = childrenByDir[dirPath] ?? []
-      const loadedPaths = new Set(loaded.map((node) => node.path))
-      const extraPinned = (pinnedByDir[dirPath] ?? []).filter(
-        (node) => !loadedPaths.has(node.path)
-      ).length
-      const remaining = Math.max(0, paging.total - paging.nextOffset - extraPinned)
-      if (remaining <= 0) return
-      result.push({
-        kind: 'more',
-        dirPath,
-        depth,
-        remaining,
-        loading: Boolean(loadingMoreDirs[dirPath])
-      })
-    }
-    const walk = (nodes: FileNode[], depth: number): void => {
-      for (const node of nodes) {
-        const expanded = Boolean(expandedDirs[node.path])
-        const children = mergedChildren(node.path)
+    const source = { childrenByDir, dirPages, dirPageCache, dirFilters, pinnedByDir }
+
+    const walkChildren = (dirPath: string, childDepth: number): void => {
+      const items = resolveDirPageItems(dirPath, source, MAP_PAGE_SIZE)
+      for (const node of items) {
+        const expanded = node.isDirectory && Boolean(expandedDirs[node.path])
+        const filter = dirFilters[node.path]
         const paging = dirPaging[node.path]
+        const total = filter ? filter.total : paging?.total
         result.push({
           kind: 'node',
           node,
-          depth,
+          depth: childDepth,
           expanded,
-          childCount: paging?.total ?? children.length
+          childCount: total,
+          filterLabel: filter ? DIR_FILTER_LABELS[filter.key] : undefined
         })
-        if (node.isDirectory && expanded) {
-          walk(children, depth + 1)
-          pushMore(node.path, depth + 1)
-        }
+        if (node.isDirectory && expanded) walkDirectory(node.path, childDepth + 1)
       }
     }
-    walk(mergedChildren(rootNode.path), 0)
-    pushMore(rootNode.path, 0)
+
+    const walkDirectory = (dirPath: string, childDepth: number): void => {
+      const filter = dirFilters[dirPath]
+      const paging = dirPaging[dirPath]
+      const total = filter ? filter.total : paging?.total
+      const totalPages = total !== undefined ? pageCount(total) : 1
+      const page = Math.min(Math.max(0, dirPages[dirPath] ?? 0), Math.max(0, totalPages - 1))
+      walkChildren(dirPath, childDepth)
+      if (total !== undefined && totalPages > 1) {
+        result.push({
+          kind: 'pager',
+          dirPath,
+          depth: childDepth,
+          page,
+          totalPages,
+          total,
+          loading: Boolean(dirPageLoading[dirPath])
+        })
+      }
+      result.push({
+        kind: 'filter',
+        dirPath,
+        depth: childDepth,
+        active: filter?.key ?? null,
+        loading: Boolean(dirPageLoading[dirPath]),
+        total: filter?.total ?? null
+      })
+    }
+
+    walkDirectory(rootNode.path, 0)
     return result
-  }, [rootNode, childrenByDir, pinnedByDir, dirPaging, expandedDirs, loadingMoreDirs])
+  }, [
+    rootNode,
+    childrenByDir,
+    pinnedByDir,
+    dirPaging,
+    dirPages,
+    dirPageCache,
+    dirFilters,
+    expandedDirs,
+    dirPageLoading
+  ])
 
   if (!rootNode) {
     return (
@@ -99,6 +159,10 @@ export function ProjectFileTree(): React.JSX.Element {
 
   const activePath = previewNode?.path ?? selectedPath
   const totalKnown = dirPaging[rootNode.path]?.total
+  const rootEmpty =
+    (childrenByDir[rootNode.path] ?? []).length === 0 &&
+    !dirFilters[rootNode.path] &&
+    !loadingDirs[rootNode.path]
 
   return (
     <section className="proj-file-tree" aria-label="项目文件树">
@@ -109,7 +173,7 @@ export function ProjectFileTree(): React.JSX.Element {
             {rootNode.path} · {totalKnown !== undefined ? `共 ${totalKnown} 项` : '正在读取条目'}
           </div>
         </div>
-        <span className="sort">与画布共享选区与预览 · 大文件夹分批加载</span>
+        <span className="sort">与画布共享选区与预览 · 大文件夹分页显示</span>
       </div>
 
       <div className="ftv-columns" aria-hidden="true">
@@ -120,36 +184,147 @@ export function ProjectFileTree(): React.JSX.Element {
       </div>
 
       <div className="ftv-scroll" role="tree" aria-label="项目目录">
-        {rows.length === 0 ? (
+        {rows.length === 0 || rootEmpty ? (
           <div className="proj-tree-empty">这个文件夹是空的。切回导图视图，从根节点右侧的 + 新建内容。</div>
         ) : (
           rows.map((row) => {
-            if (row.kind === 'more') {
+            if (row.kind === 'pager') {
+              const slots = pageWindow(row.page + 1, row.totalPages)
+              const go = (target: number): void => {
+                if (row.loading || target === row.page + 1) return
+                void setDirPage(row.dirPath, target - 1)
+              }
               return (
-                <button
-                  key={`more:${row.dirPath}`}
-                  type="button"
-                  className="ftv-row ftv-more-row"
-                  style={{ paddingLeft: 30 + row.depth * 22 }}
-                  disabled={row.loading}
-                  onClick={() => void loadMoreChildren(row.dirPath, TREE_PAGE_SIZE)}
+                <div
+                  key={`pager:${row.dirPath}`}
+                  className="ftv-control-row"
+                  style={{ paddingLeft: 18 + row.depth * 22 }}
                 >
-                  <span className="ftv-name">
-                    {row.loading ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : (
-                      <Plus size={13} />
+                  <div
+                    className={`ftv-pager ${row.loading ? 'is-loading' : ''}`}
+                    role="navigation"
+                    aria-label={`文件夹分页，共 ${row.totalPages} 页`}
+                    title={`共 ${row.total} 项，每页 ${MAP_PAGE_SIZE} 项`}
+                  >
+                    <span className="ftv-pager-total">共 {row.totalPages} 页</span>
+                    <button
+                      type="button"
+                      className="pager-btn ftv-pager-btn"
+                      title="第一页"
+                      aria-label="第一页"
+                      disabled={row.loading || row.page <= 0}
+                      onClick={() => go(1)}
+                    >
+                      <ChevronsLeft size={12.5} />
+                    </button>
+                    <button
+                      type="button"
+                      className="pager-btn ftv-pager-btn"
+                      title="上一页"
+                      aria-label="上一页"
+                      disabled={row.loading || row.page <= 0}
+                      onClick={() => go(row.page)}
+                    >
+                      <ChevronLeft size={12.5} />
+                    </button>
+                    {slots.map((slot) =>
+                      typeof slot === 'number' ? (
+                        <button
+                          key={slot}
+                          type="button"
+                          className={`pager-btn pager-num ftv-pager-btn ${
+                            slot === row.page + 1 ? 'active' : ''
+                          }`}
+                          aria-label={`第 ${slot} 页`}
+                          aria-current={slot === row.page + 1 ? 'page' : undefined}
+                          disabled={row.loading}
+                          onClick={() => go(slot)}
+                        >
+                          {slot}
+                        </button>
+                      ) : (
+                        <span key={slot} className="pager-ellipsis" aria-hidden="true">
+                          …
+                        </span>
+                      )
                     )}
-                    <span className="ftv-nm">
-                      {row.loading
-                        ? '正在加载更多…'
-                        : `加载更多（还有 ${row.remaining} 项 · 每次 ${TREE_PAGE_SIZE} 项）`}
+                    <button
+                      type="button"
+                      className="pager-btn ftv-pager-btn"
+                      title="下一页"
+                      aria-label="下一页"
+                      disabled={row.loading || row.page >= row.totalPages - 1}
+                      onClick={() => go(row.page + 2)}
+                    >
+                      <ChevronRight size={12.5} />
+                    </button>
+                    <button
+                      type="button"
+                      className="pager-btn ftv-pager-btn"
+                      title="最后一页"
+                      aria-label="最后一页"
+                      disabled={row.loading || row.page >= row.totalPages - 1}
+                      onClick={() => go(row.totalPages)}
+                    >
+                      <ChevronsRight size={12.5} />
+                    </button>
+                    {row.loading ? (
+                      <Loader2 size={12} className="pager-spinner animate-spin" />
+                    ) : null}
+                  </div>
+                </div>
+              )
+            }
+            if (row.kind === 'filter') {
+              return (
+                <div
+                  key={`filter:${row.dirPath}`}
+                  className="ftv-control-row"
+                  style={{ paddingLeft: 18 + row.depth * 22 }}
+                >
+                  <div
+                    className={`ftv-filter-bar ${row.active ? 'has-filter' : ''} ${
+                      row.loading ? 'is-loading' : ''
+                    }`}
+                    role="toolbar"
+                    aria-label="按文件类型筛选当前文件夹"
+                    title={
+                      row.active
+                        ? `当前筛选：${DIR_FILTER_LABELS[row.active]}，再次点击取消`
+                        : '按文件类型筛选这个文件夹'
+                    }
+                  >
+                    <span className="folder-filter-label">
+                      {row.active ? `筛选 · ${DIR_FILTER_LABELS[row.active]}` : '筛选'}
                     </span>
-                  </span>
-                  <span className="ftv-cell" />
-                  <span className="ftv-cell" />
-                  <span className="ftv-cell last" />
-                </button>
+                    <div className="folder-filter-icons">
+                      {DIR_FILTER_OPTIONS.map(({ id, label, Icon }) => {
+                        const selected = row.active === id
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            className={`folder-filter-btn ${selected ? 'active' : ''}`}
+                            aria-label={label}
+                            aria-pressed={selected}
+                            title={selected ? `${label}（点击取消筛选）` : label}
+                            disabled={row.loading}
+                            onClick={() => {
+                              void setDirFilter(row.dirPath, selected ? 'all' : id)
+                            }}
+                          >
+                            <Icon size={13.5} strokeWidth={1.9} />
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {row.loading ? (
+                      <Loader2 size={12.5} className="folder-filter-spinner animate-spin" />
+                    ) : row.active ? (
+                      <span className="folder-filter-count">{row.total ?? 0} 项</span>
+                    ) : null}
+                  </div>
+                </div>
               )
             }
             const { node, depth, expanded } = row
@@ -195,20 +370,23 @@ export function ProjectFileTree(): React.JSX.Element {
                     <span className="ftv-tile">{fileLetter(node)}</span>
                   )}
                   <span className="ftv-nm">{node.name}</span>
-                  {node.isDirectory && dirPaging[node.path] ? (
-                    <span className="ftv-count">{row.childCount} 项</span>
+                  {node.isDirectory && row.childCount !== undefined ? (
+                    <span className="ftv-count">
+                      {row.filterLabel
+                        ? `${row.filterLabel} ${row.childCount}`
+                        : `${row.childCount} 项`}
+                    </span>
                   ) : null}
                 </span>
                 <span className="ftv-cell">{formatDate(node.mtimeMs)}</span>
                 <span className="ftv-cell">{node.isDirectory ? '—' : formatBytes(node.size)}</span>
                 <span className="ftv-cell last">
                   {meta?.finalVersion ? <span className="ftv-tag">定稿</span> : null}
-                  {meta?.tags?.length ? (
-                    <span className="ftv-tag ftv-tag-label" title={meta.tags.join('、')}>
-                      #{meta.tags[0]}
+                  {meta?.note ? (
+                    <span className="ftv-note" title={meta.note}>
+                      备注
                     </span>
                   ) : null}
-                  {meta?.note ? <span className="ftv-note" title={meta.note}>备注</span> : null}
                 </span>
               </button>
             )
@@ -218,7 +396,7 @@ export function ProjectFileTree(): React.JSX.Element {
 
       <div className="ftv-foot">
         <span>{rootNode.path}</span>
-        <span>点击文件夹展开 / 收起 · 点击文件立即预览 · 大文件夹分批加载</span>
+        <span>点击文件夹展开 / 收起 · 点击文件立即预览 · 每个文件夹 10 项分页</span>
       </div>
     </section>
   )

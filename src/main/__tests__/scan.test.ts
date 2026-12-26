@@ -63,6 +63,68 @@ describe('scanDirectory paging', () => {
   })
 })
 
+describe('scanDirectory type filters', () => {
+  it('filters files by kinds, excludes folders, and paginates filtered results', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tuluo-filter-'))
+    try {
+      for (let i = 1; i <= 12; i += 1) {
+        const ext = i % 3 === 0 ? 'docx' : i % 3 === 1 ? 'txt' : 'pptx'
+        await fs.writeFile(path.join(dir, `doc-${String(i).padStart(2, '0')}.${ext}`), 'x')
+      }
+      for (let i = 1; i <= 3; i += 1) {
+        await fs.writeFile(path.join(dir, `sheet-${i}.xlsx`), 'x')
+      }
+      await fs.writeFile(path.join(dir, 'manual.pdf'), 'x')
+      await fs.writeFile(path.join(dir, 'photo.png'), 'x')
+      await fs.writeFile(path.join(dir, 'tool.exe'), 'x')
+      await fs.mkdir(path.join(dir, 'subfolder'))
+
+      const first = await scanDirectory(dir, {
+        offset: 0,
+        limit: 10,
+        kinds: ['word', 'text', 'code', 'ppt']
+      })
+      expect(first.total).toBe(12)
+      expect(first.children).toHaveLength(10)
+      expect(first.hasMore).toBe(true)
+      expect(first.children.every((node) => !node.isDirectory)).toBe(true)
+      expect(first.children.every((node) => ['word', 'text', 'ppt'].includes(node.kind))).toBe(true)
+
+      const second = await scanDirectory(dir, {
+        offset: 10,
+        limit: 10,
+        kinds: ['word', 'text', 'code', 'ppt']
+      })
+      expect(second.total).toBe(12)
+      expect(second.children).toHaveLength(2)
+      expect(second.hasMore).toBe(false)
+
+      const apps = await scanDirectory(dir, { offset: 0, limit: 10, kinds: ['app'] })
+      expect(apps.total).toBe(1)
+      expect(apps.children[0].name).toBe('tool.exe')
+      expect(apps.children[0].kind).toBe('app')
+
+      const sheets = await scanDirectory(dir, { offset: 0, limit: 10, kinds: ['excel'] })
+      expect(sheets.total).toBe(3)
+      expect(sheets.children.map((node) => node.name)).toEqual([
+        'sheet-1.xlsx',
+        'sheet-2.xlsx',
+        'sheet-3.xlsx'
+      ])
+
+      const emptyFilter = await scanDirectory(dir, { offset: 0, limit: 10, kinds: ['audio'] })
+      expect(emptyFilter.total).toBe(0)
+      expect(emptyFilter.children).toEqual([])
+      expect(emptyFilter.hasMore).toBe(false)
+
+      const unfiltered = await scanDirectory(dir, { offset: 0, limit: 50 })
+      expect(unfiltered.total).toBe(19)
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('scanFolderInfo', () => {
   it('counts folders and files by kind for the folder detail panel', async () => {
     const target = path.join(root, '09 文件夹')

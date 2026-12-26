@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus, Tag } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Bookmark, BookmarkPlus, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { topLevelNodes } from '../lib/selection'
 import { useAppStore } from '../store'
-import { TagDialog } from './TagDialog'
 
 function fileLetter(node: FileNode): string {
   if (node.isDirectory) return '夹'
@@ -14,6 +13,9 @@ function fileLetter(node: FileNode): string {
   if (node.kind === 'image') return '图'
   if (node.kind === 'archive') return 'Z'
   if (node.kind === 'text' || node.kind === 'code') return 'T'
+  if (node.kind === 'app') return '应'
+  if (node.kind === 'audio') return '音'
+  if (node.kind === 'video') return '视'
   return '·'
 }
 
@@ -28,17 +30,23 @@ export function MaterialTray({ variant = 'inline' }: { variant?: 'inline' | 'wid
   const folderDetail = useAppStore((s) => s.folderDetail)
   const projectData = useAppStore((s) => s.projectData)
   const jumpToNode = useAppStore((s) => s.jumpToNode)
+  const addBookmarks = useAppStore((s) => s.addBookmarks)
+  const removeBookmark = useAppStore((s) => s.removeBookmark)
   const notify = useAppStore((s) => s.notify)
-  const [activeTag, setActiveTag] = useState<string | null>(null)
-  const [dialogNodes, setDialogNodes] = useState<FileNode[]>([])
+  const clickTimerRef = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (clickTimerRef.current) window.clearTimeout(clickTimerRef.current)
+    },
+    []
+  )
 
   const nodeIndex = useMemo(() => {
     const byPath = new Map<string, FileNode>()
-    const byId = new Map<string, FileNode>()
     const add = (node: FileNode | null | undefined): void => {
       if (!node) return
       byPath.set(node.path, node)
-      byId.set(node.id, node)
     }
     add(rootNode)
     for (const list of Object.values(childrenByDir)) for (const node of list) add(node)
@@ -47,7 +55,7 @@ export function MaterialTray({ variant = 'inline' }: { variant?: 'inline' | 'wid
     for (const node of Object.values(selectionExtraNodes)) add(node)
     add(previewNode)
     add(folderDetail)
-    return { byPath, byId }
+    return byPath
   }, [
     rootNode,
     childrenByDir,
@@ -58,68 +66,30 @@ export function MaterialTray({ variant = 'inline' }: { variant?: 'inline' | 'wid
     folderDetail
   ])
 
-  const tagged = useMemo(() => {
-    const result: Array<{ node: FileNode; tags: string[] }> = []
-    for (const [key, meta] of Object.entries(projectData?.nodeMeta ?? {})) {
-      const tags = (meta.tags ?? []).filter(Boolean)
-      if (tags.length === 0) continue
-      let node =
-        (meta.location ? nodeIndex.byPath.get(meta.location.path) : undefined) ??
-        nodeIndex.byId.get(key) ??
-        nodeIndex.byPath.get(key)
-      if (!node && meta.location) {
-        node = { id: key, ...meta.location }
+  const bookmarks = useMemo(() => {
+    return (projectData?.bookmarks ?? []).map((bookmark) => {
+      const fresh = nodeIndex.get(bookmark.path)
+      const node: FileNode = fresh ?? {
+        id: bookmark.id,
+        path: bookmark.path,
+        name: bookmark.name,
+        parentPath: bookmark.parentPath,
+        isDirectory: bookmark.isDirectory,
+        kind: bookmark.kind,
+        ext: bookmark.ext,
+        size: bookmark.size,
+        mtimeMs: bookmark.mtimeMs
       }
-      if (!node && (key.includes('\\') || key.includes('/'))) {
-        const separator = key.includes('\\') ? '\\' : '/'
-        const index = key.lastIndexOf(separator)
-        const name = index >= 0 ? key.slice(index + 1) : key
-        const parentPath = index >= 0 ? key.slice(0, index) : ''
-        const dot = name.lastIndexOf('.')
-        node = {
-          id: key,
-          path: key,
-          name,
-          parentPath,
-          isDirectory: false,
-          kind: 'other',
-          ext: dot > 0 ? name.slice(dot + 1).toLowerCase() : '',
-          size: 0,
-          mtimeMs: 0
-        }
-      }
-      if (node) result.push({ node, tags })
-    }
-    return result.sort((a, b) =>
-      a.node.name.localeCompare(b.node.name, 'zh-CN', { numeric: true })
-    )
-  }, [projectData?.nodeMeta, nodeIndex])
-
-  const tagCounts = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const entry of tagged) {
-      for (const tag of entry.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
-    }
-    return [...counts.entries()].sort(
-      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN')
-    )
-  }, [tagged])
-
-  const activeItems = useMemo(
-    () => (activeTag ? tagged.filter((entry) => entry.tags.includes(activeTag)).map((entry) => entry.node) : []),
-    [activeTag, tagged]
-  )
-
-  useEffect(() => {
-    if (activeTag && !tagCounts.some(([tag]) => tag === activeTag)) setActiveTag(null)
-  }, [activeTag, tagCounts])
+      return { bookmark, node }
+    })
+  }, [projectData?.bookmarks, nodeIndex])
 
   const resolveNodes = useCallback(
     (paths: string[]): FileNode[] => {
       const result: FileNode[] = []
       const seen = new Set<string>()
       for (const path of paths) {
-        const node = nodeIndex.byPath.get(path) ?? selectionExtraNodes[path]
+        const node = nodeIndex.get(path) ?? selectionExtraNodes[path]
         if (!node || seen.has(node.path)) continue
         seen.add(node.path)
         result.push(node)
@@ -133,7 +103,7 @@ export function MaterialTray({ variant = 'inline' }: { variant?: 'inline' | 'wid
     const result: FileNode[] = []
     const seen = new Set<string>()
     for (const path of selectedPaths) {
-      const node = nodeIndex.byPath.get(path) ?? selectionExtraNodes[path]
+      const node = nodeIndex.get(path) ?? selectionExtraNodes[path]
       if (!node || seen.has(node.path)) continue
       seen.add(node.path)
       result.push(node)
@@ -149,111 +119,113 @@ export function MaterialTray({ variant = 'inline' }: { variant?: 'inline' | 'wid
       let targets: FileNode[] = []
       if (detail?.nodes?.length) targets = topLevelNodes(detail.nodes)
       else if (detail?.paths?.length) targets = resolveNodes(detail.paths)
-      if (targets.length > 0) setDialogNodes(targets)
+      if (targets.length > 0) addBookmarks(targets)
     }
-    window.addEventListener('tuluo:edit-tags', handler)
-    return () => window.removeEventListener('tuluo:edit-tags', handler)
-  }, [resolveNodes])
+    window.addEventListener('tuluo:bookmark-action', handler)
+    return () => window.removeEventListener('tuluo:bookmark-action', handler)
+  }, [resolveNodes, addBookmarks])
 
-  const openTagDialog = (nodes: FileNode[]): void => {
-    if (nodes.length === 0) {
-      notify('info', '请先选中要打标签的文件或文件夹')
+  const addSelectedBookmarks = (): void => {
+    if (selectedNodes.length === 0) {
+      notify('info', '请先选中要加入书签的文件或文件夹')
       return
     }
-    setDialogNodes(nodes)
+    addBookmarks(selectedNodes)
   }
 
-  const tagFilterRow = (
-    <div className="tag-filter-row">
-      {tagCounts.length === 0 ? (
-        <span className="tray-empty">选中文件或文件夹后点「+ 标签」，点击标签即可快速定位</span>
-      ) : (
-        tagCounts.map(([tag, count]) => (
-          <button
-            key={tag}
-            type="button"
-            className={`tag-chip ${activeTag === tag ? 'active' : ''}`}
-            title={`点击${activeTag === tag ? '取消' : ''}定位标签「${tag}」的文件和文件夹`}
-            onClick={() => setActiveTag((current) => (current === tag ? null : tag))}
-          >
-            <Tag size={11} />
-            <span>{tag}</span>
-            <em>{count}</em>
-          </button>
-        ))
-      )}
-    </div>
-  )
+  const openBookmark = (node: FileNode): void => {
+    void window.tuluo
+      .openFile(node.path)
+      .catch((error: unknown) =>
+        notify('error', `打开失败：${error instanceof Error ? error.message : String(error)}`)
+      )
+  }
 
-  const tagResultsRow = activeTag ? (
-    <>
-      <span className="tag-result-sep" aria-hidden="true" />
-      <span className="tag-result-label">{activeTag}</span>
-      <div className="tag-results">
-        {activeItems.length === 0 ? (
-          <span className="tray-empty">暂无</span>
-        ) : (
-          activeItems.map((node) => (
-            <button
-              key={node.path}
-              type="button"
-              className="tag-result"
-              title={`定位到 ${node.path}`}
-              onClick={() => void jumpToNode(node)}
-            >
-              <span className="tag-result-kind">{fileLetter(node)}</span>
-              <span className="tag-result-name">{node.name}</span>
-            </button>
-          ))
-        )}
-      </div>
-    </>
-  ) : null
+  const handleBookmarkClick = (node: FileNode): void => {
+    if (clickTimerRef.current) window.clearTimeout(clickTimerRef.current)
+    clickTimerRef.current = window.setTimeout(() => {
+      clickTimerRef.current = null
+      void jumpToNode(node)
+    }, 220)
+  }
+
+  const handleBookmarkDoubleClick = (node: FileNode): void => {
+    if (clickTimerRef.current) {
+      window.clearTimeout(clickTimerRef.current)
+      clickTimerRef.current = null
+    }
+    openBookmark(node)
+  }
+
+  const bookmarkList =
+    bookmarks.length === 0 ? (
+      <span className="tray-empty">选中文件或文件夹后点「+ 书签」；单击跳转定位，双击直接打开</span>
+    ) : (
+      bookmarks.map(({ bookmark, node }) => (
+        <span key={bookmark.id} className="bookmark-item-wrap">
+          <button
+            type="button"
+            className="bookmark-item"
+            title={`${bookmark.name}\n单击：跳转定位\n双击：直接打开`}
+            onClick={() => handleBookmarkClick(node)}
+            onDoubleClick={() => handleBookmarkDoubleClick(node)}
+          >
+            <span className="bookmark-kind">{fileLetter(node)}</span>
+            <span className="bookmark-name">{bookmark.name}</span>
+          </button>
+          <button
+            type="button"
+            className="bookmark-remove"
+            title="移除书签"
+            aria-label={`移除书签 ${bookmark.name}`}
+            onClick={(event) => {
+              event.stopPropagation()
+              removeBookmark(bookmark.path)
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <X size={10} />
+          </button>
+        </span>
+      ))
+    )
 
   return (
     <>
       {variant === 'wide' ? (
-        <div className="tray-right tag-tray-right">
+        <div className="tray-right bookmark-tray-wide">
           <div className="tray-head">
             <b>
-              <Tag size={12.5} /> 标签
+              <Bookmark size={12.5} /> 书签
             </b>
-            <span className="hint">给文件或文件夹打标签，点击标签快速定位</span>
+            <span className="hint">单击跳转到文件夹或文件，双击直接打开</span>
             <button
               type="button"
               className="t-more"
-              title="给当前选中的文件或文件夹打标签"
-              onClick={() => openTagDialog(selectedNodes)}
+              title="把当前选中的文件或文件夹加入书签"
+              onClick={addSelectedBookmarks}
             >
-              <Plus size={12} /> 标签
+              <BookmarkPlus size={12} /> 书签
             </button>
           </div>
-          {tagFilterRow}
-          {tagResultsRow}
+          <div className="chips bookmark-list">{bookmarkList}</div>
         </div>
       ) : (
-        <div className="tray-inline tag-tray">
+        <div className="tray-inline bookmark-tray">
           <span className="t-label">
-            <Tag size={12} /> 标签
+            <Bookmark size={12} /> 书签
           </span>
           <button
             type="button"
             className="tag-add-btn"
-            title="给选中的文件或文件夹打标签"
-            onClick={() => openTagDialog(selectedNodes)}
+            title="把当前选中的文件或文件夹加入书签"
+            onClick={addSelectedBookmarks}
           >
-            <Plus size={11.5} /> 标签
+            <BookmarkPlus size={11.5} /> 书签
           </button>
-          {tagFilterRow}
-          {tagResultsRow}
+          <div className="bookmark-list">{bookmarkList}</div>
         </div>
       )}
-
-      <TagDialog
-        open={dialogNodes.length > 0}
-        nodes={dialogNodes}
-        onClose={() => setDialogNodes([])}
-      />
     </>
   )
 }

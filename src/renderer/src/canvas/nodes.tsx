@@ -23,14 +23,14 @@ import {
   Network,
   Plus,
   StickyNote,
-  Tag,
   X
 } from 'lucide-react'
 import type { CanvasNote, FileNode, NodeMeta, ReferenceLink } from '@shared/types'
 import type { VersionStackView } from '../lib/versionStacks'
 import { pageWindow } from '../lib/pagination'
 import { KindIcon } from '../lib/fileIcons'
-import { useAppStore } from '../store'
+import { DIR_FILTER_OPTIONS } from '../lib/dirFilters'
+import { DIR_FILTER_LABELS, useAppStore, type DirFilterKey } from '../store'
 
 export type NodeQuickAction = 'menu' | 'preview' | 'new-folder'
 
@@ -66,6 +66,8 @@ export interface TuluoNodeData extends Record<string, unknown> {
   searchMatch?: boolean
   manageStack?: (stack: VersionStackView) => void
   pager?: PagerInfo
+  filterBar?: FilterBarInfo
+  filtered?: boolean
   quickAction?: (
     action: NodeQuickAction,
     node: FileNode,
@@ -84,6 +86,14 @@ export interface PagerInfo {
   onGoPage: (dirPath: string, page: number) => void
 }
 
+export interface FilterBarInfo {
+  dirPath: string
+  active: DirFilterKey | null
+  loading: boolean
+  total: number | null
+  onSelect: (dirPath: string, key: DirFilterKey | 'all') => void
+}
+
 export interface TuluoGroupData extends Record<string, unknown> {
   label: string
   count: number
@@ -91,7 +101,7 @@ export interface TuluoGroupData extends Record<string, unknown> {
 
 export type TuluoFlowNode = Node<
   TuluoNodeData,
-  'tuluoRoot' | 'tuluoNode' | 'versionStack' | 'canvasNote' | 'tuluoPager'
+  'tuluoRoot' | 'tuluoNode' | 'versionStack' | 'canvasNote' | 'tuluoPager' | 'tuluoFilter'
 >
 
 export type TuluoGroupFlowNode = Node<TuluoGroupData, 'versionGroup'>
@@ -328,6 +338,61 @@ export function PagerNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element
   )
 }
 
+export function FolderFilterNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
+  const bar = data.filterBar
+  if (!bar) return <div />
+  const { dirPath, active, loading, total, onSelect } = bar
+  return (
+    <div
+      className={`canvas-folder-filter nodrag nopan ${active ? 'has-filter' : ''} ${
+        loading ? 'is-loading' : ''
+      }`}
+      role="toolbar"
+      aria-label="按文件类型筛选当前文件夹"
+      title={
+        active
+          ? `当前筛选：${DIR_FILTER_LABELS[active]}${total !== null ? ` · ${total} 项` : ''}，再次点击取消`
+          : '按文件类型筛选这个文件夹'
+      }
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+    >
+      <span className="folder-filter-label">
+        {active ? `筛选 · ${DIR_FILTER_LABELS[active]}` : '筛选'}
+      </span>
+      <div className="folder-filter-icons">
+        {DIR_FILTER_OPTIONS.map(({ id, label, Icon }) => {
+          const selected = active === id
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`folder-filter-btn ${selected ? 'active' : ''}`}
+              aria-label={label}
+              aria-pressed={selected}
+              title={selected ? `${label}（点击取消筛选）` : label}
+              disabled={loading}
+              onClick={(event) => {
+                event.stopPropagation()
+                onSelect(dirPath, selected ? 'all' : id)
+              }}
+            >
+              <Icon size={13.5} strokeWidth={1.9} />
+            </button>
+          )
+        })}
+      </div>
+      {loading ? (
+        <Loader2 size={12.5} className="folder-filter-spinner animate-spin" />
+      ) : active ? (
+        <span className="folder-filter-count">{total ?? 0} 项</span>
+      ) : null}
+    </div>
+  )
+}
+
 function RootNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const { node, selected, overview, openAddMenu } = data
   const dragTarget = useContext(DragTargetContext)
@@ -454,6 +519,7 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
     missingReference,
     summary,
     searchMatch,
+    filtered,
     quickAction,
     openAddMenu
   } = data
@@ -607,19 +673,10 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
         ) : null}
 
         {meta?.note ? <StickyNote size={10.5} className="flex-none text-amber/80" /> : null}
-        {meta?.tags?.length ? (
-          <span
-            className="node-tag-indicator"
-            title={`标签：${meta.tags.join('、')}`}
-            aria-label={`标签：${meta.tags.join('、')}`}
-          >
-            <Tag size={10.5} />
-          </span>
-        ) : null}
         {dateLabel ? <span className="node-date">{dateLabel}</span> : null}
         {isFolder && count !== null ? (
-          <span className={`node-count ${count === 0 && expanded ? 'empty' : ''}`}>
-            {count === 0 && expanded ? '空' : count}
+          <span className={`node-count ${count === 0 && expanded && !filtered ? 'empty' : ''}`}>
+            {count === 0 && expanded && !filtered ? '空' : count}
           </span>
         ) : null}
 
@@ -694,6 +751,7 @@ function sameEntryProps(
     a.missingReference === b.missingReference &&
     a.summary === b.summary &&
     a.searchMatch === b.searchMatch &&
+    a.filtered === b.filtered &&
     a.manageStack === b.manageStack &&
     a.quickAction === b.quickAction &&
     a.openAddMenu === b.openAddMenu

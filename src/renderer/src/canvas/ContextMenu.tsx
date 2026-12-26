@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   Archive,
   ArrowUpRight,
+  Bookmark,
   ChevronRight,
   Copy,
   Eye,
@@ -15,7 +16,6 @@ import {
   MoveRight,
   Pencil,
   StickyNote,
-  Tag,
   Trash2
 } from 'lucide-react'
 import type { FileNode, ShellVerb } from '@shared/types'
@@ -52,6 +52,8 @@ export function CanvasContextMenu({
   const setNodeMeta = useAppStore((s) => s.setNodeMeta)
   const markFinalVersion = useAppStore((s) => s.markFinalVersion)
   const previewFile = useAppStore((s) => s.previewFile)
+  const addBookmarks = useAppStore((s) => s.addBookmarks)
+  const removeBookmark = useAppStore((s) => s.removeBookmark)
   const setFocusDir = useAppStore((s) => s.setFocusDir)
   const expandDirectory = useAppStore((s) => s.expandDirectory)
   const notify = useAppStore((s) => s.notify)
@@ -227,13 +229,20 @@ export function CanvasContextMenu({
       </button>
       <button
         className="context-item"
-        title="给这个文件或文件夹添加标签，便于在底部标签栏快速定位"
+        title="书签显示在底部栏：单击跳转定位到该文件夹或文件，双击直接打开"
         onClick={() => {
-          window.dispatchEvent(new CustomEvent('tuluo:edit-tags', { detail: { nodes: [node] } }))
+          if (projectData?.bookmarks?.some((bookmark) => bookmark.path === node.path)) {
+            removeBookmark(node.path)
+          } else {
+            addBookmarks([node])
+          }
           onClose()
         }}
       >
-        <Tag size={13.5} /> {meta?.tags?.length ? '编辑标签…' : '添加标签…'}
+        <Bookmark size={13.5} />{' '}
+        {projectData?.bookmarks?.some((bookmark) => bookmark.path === node.path)
+          ? '移除书签'
+          : '添加书签'}
       </button>
 
       <div className="context-sep" />

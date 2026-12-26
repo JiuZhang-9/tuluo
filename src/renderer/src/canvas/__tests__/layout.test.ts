@@ -6,6 +6,9 @@ import {
   FILE_HEIGHT,
   H_GAP,
   NODE_WIDTH,
+  FILTER_GAP,
+  FILTER_HEIGHT,
+  FILTER_WIDTH,
   PAGER_GAP,
   PAGER_HEIGHT,
   PAGER_WIDTH,
@@ -189,5 +192,50 @@ describe('buildLayout', () => {
       { [folder.path]: { page: 0, totalPages: 15, total: 150 } }
     )
     expect(collapsed.pagers).toHaveLength(0)
+  })
+
+  it('places a filter bar under each expanded folder and below its paginator', () => {
+    const root = file('root', '', true)
+    const folder = file('folder', root.path, true)
+    const collapsedFolder = file('collapsed', root.path, true)
+    const children = Array.from({ length: 10 }, (_, index) =>
+      file(`file-${index}.txt`, root.path)
+    )
+    children.push(collapsedFolder)
+    const layout = buildLayout(
+      root,
+      { [root.path]: children },
+      { [root.path]: true },
+      {},
+      false,
+      { [root.path]: { page: 0, totalPages: 2, total: 12 } },
+      { [root.path]: { key: 'doc', loading: false, total: 12 } }
+    )
+    const rootFilter = layout.filters.find((bar) => bar.dirPath === root.path)
+    expect(rootFilter).toBeDefined()
+    if (!rootFilter) return
+    expect(rootFilter.width).toBe(FILTER_WIDTH)
+    expect(rootFilter.height).toBe(FILTER_HEIGHT)
+    expect(rootFilter.x).toBe(ROOT_WIDTH + H_GAP)
+    expect(rootFilter.active).toBe('doc')
+    expect(rootFilter.total).toBe(12)
+    const pager = layout.pagers.find((item) => item.dirPath === root.path)
+    expect(pager).toBeDefined()
+    if (!pager) return
+    expect(rootFilter.y).toBe(pager.y + PAGER_HEIGHT + FILTER_GAP)
+
+    const emptyFolder = file('empty', root.path, true)
+    const withEmpty = buildLayout(
+      root,
+      { [root.path]: [emptyFolder, folder], [folder.path]: [] },
+      { [root.path]: true, [emptyFolder.path]: true, [folder.path]: true },
+      {}
+    )
+    expect(withEmpty.filters.map((bar) => bar.dirPath).sort()).toEqual(
+      [emptyFolder.path, root.path, folder.path].sort()
+    )
+    const emptyBar = withEmpty.filters.find((bar) => bar.dirPath === emptyFolder.path)
+    expect(emptyBar?.active).toBeNull()
+    expect(emptyBar?.total).toBeNull()
   })
 })

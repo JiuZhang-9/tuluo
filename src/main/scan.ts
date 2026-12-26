@@ -84,11 +84,24 @@ export async function scanDirectory(
   })
 
   const page = usable.slice(offset, offset + limit)
-  const nodes = (await Promise.all(page.map((entry) => toNode(normalized, entry)))).filter(
+  const pageEntries = Array.isArray(options.kinds) && options.kinds.length > 0
+    ? usable
+        .filter(
+          (entry) => !entry.isDirectory() && options.kinds!.includes(classify(entry.name, false))
+        )
+        .slice(offset, offset + limit)
+    : page
+  const nodes = (await Promise.all(pageEntries.map((entry) => toNode(normalized, entry)))).filter(
     (node): node is FileNode => node !== null
   )
 
-  const total = usable.length
+  const matchedTotal =
+    Array.isArray(options.kinds) && options.kinds.length > 0
+      ? usable.filter(
+          (entry) => !entry.isDirectory() && options.kinds!.includes(classify(entry.name, false))
+        ).length
+      : usable.length
+  const total = matchedTotal
   return {
     dirPath: normalized,
     children: nodes,
@@ -96,7 +109,7 @@ export async function scanDirectory(
     total,
     offset,
     limit,
-    hasMore: offset + page.length < total
+    hasMore: offset + pageEntries.length < total
   }
 }
 

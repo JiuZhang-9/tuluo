@@ -10,6 +10,9 @@ export const V_GAP = 10
 export const PAGER_WIDTH = 344
 export const PAGER_HEIGHT = 36
 export const PAGER_GAP = 10
+export const FILTER_WIDTH = 344
+export const FILTER_HEIGHT = 36
+export const FILTER_GAP = 10
 
 export interface LayoutNode {
   node: FileNode
@@ -49,11 +52,29 @@ export interface LayoutPager {
   loading: boolean
 }
 
+export interface FilterBarState {
+  key?: string | null
+  loading?: boolean
+  total?: number
+}
+
+export interface LayoutFilterBar {
+  dirPath: string
+  x: number
+  y: number
+  width: number
+  height: number
+  active: string | null
+  loading: boolean
+  total: number | null
+}
+
 export interface TreeLayout {
   nodes: LayoutNode[]
   edges: LayoutEdge[]
   byPath: Map<string, LayoutNode>
   pagers: LayoutPager[]
+  filters: LayoutFilterBar[]
 }
 
 function heightOf(node: FileNode, rootPath: string, compactRoot: boolean): number {
@@ -76,23 +97,26 @@ export function buildLayout(
   expandedDirs: Record<string, true>,
   loadingDirs: Record<string, true>,
   compactRoot = false,
-  pagerByDir: Record<string, PagerState> = {}
+  pagerByDir: Record<string, PagerState> = {},
+  filterByDir: Record<string, FilterBarState> = {}
 ): TreeLayout {
   const nodes: LayoutNode[] = []
   const edges: LayoutEdge[] = []
   const pagers: LayoutPager[] = []
+  const filters: LayoutFilterBar[] = []
   const byPath = new Map<string, LayoutNode>()
   const heights = new Map<string, number>()
 
+  const isExpandedDir = (node: FileNode): boolean =>
+    node.isDirectory && (node.path === root.path || Boolean(expandedDirs[node.path]))
+
   const childrenOf = (node: FileNode): FileNode[] => {
-    if (!node.isDirectory) return []
-    if (node.path !== root.path && !expandedDirs[node.path]) return []
+    if (!isExpandedDir(node)) return []
     return childrenByDir[node.path] ?? []
   }
 
   const pagerOf = (node: FileNode): PagerState | null => {
-    if (!node.isDirectory) return null
-    if (node.path !== root.path && !expandedDirs[node.path]) return null
+    if (!isExpandedDir(node)) return null
     const pager = pagerByDir[node.path]
     if (!pager || pager.totalPages <= 1) return null
     return pager
@@ -103,13 +127,19 @@ export function buildLayout(
     return PAGER_GAP + PAGER_HEIGHT
   }
 
+  const filterHeightOf = (node: FileNode): number => {
+    if (!isExpandedDir(node)) return 0
+    return FILTER_GAP + FILTER_HEIGHT
+  }
+
   const childrenHeight = (node: FileNode): number => {
+    if (!isExpandedDir(node)) return 0
     const children = childrenOf(node)
-    if (children.length === 0) return 0
     return (
       children.reduce((sum, child) => sum + measure(child), 0) +
-      V_GAP * (children.length - 1) +
-      pagerHeightOf(node)
+      (children.length > 0 ? V_GAP * (children.length - 1) : 0) +
+      pagerHeightOf(node) +
+      filterHeightOf(node)
     )
   }
 
@@ -130,12 +160,27 @@ export function buildLayout(
 
     if (children.length === 0) {
       centerY = top + block / 2
+      if (isExpandedDir(node)) {
+        const filterTop = top + block / 2 - FILTER_HEIGHT / 2
+        const filter = filterByDir[node.path]
+        filters.push({
+          dirPath: node.path,
+          x: xOfDepth(depth + 1),
+          y: filterTop,
+          width: FILTER_WIDTH,
+          height: FILTER_HEIGHT,
+          active: filter?.key ?? null,
+          loading: Boolean(filter?.loading),
+          total: filter?.total ?? null
+        })
+      }
     } else {
       const pureChildrenHeight =
         children.reduce((sum, child) => sum + measure(child), 0) +
         V_GAP * (children.length - 1)
       const pagerHeight = pagerHeightOf(node)
-      const contentHeight = pureChildrenHeight + pagerHeight
+      const filterHeight = filterHeightOf(node)
+      const contentHeight = pureChildrenHeight + pagerHeight + filterHeight
       const cursorTop = top + (block - contentHeight) / 2
       let cursor = cursorTop
       const centers: number[] = []
@@ -158,6 +203,17 @@ export function buildLayout(
           loading: Boolean(pager.loading)
         })
       }
+      const filter = filterByDir[node.path]
+      filters.push({
+        dirPath: node.path,
+        x: xOfDepth(depth + 1),
+        y: cursor - V_GAP + pagerHeight + FILTER_GAP,
+        width: FILTER_WIDTH,
+        height: FILTER_HEIGHT,
+        active: filter?.key ?? null,
+        loading: Boolean(filter?.loading),
+        total: filter?.total ?? null
+      })
       centerY = (centers[0] + centers[centers.length - 1]) / 2
     }
 
@@ -188,5 +244,5 @@ export function buildLayout(
   }
 
   place(root, 0, 0)
-  return { nodes, edges, byPath, pagers }
+  return { nodes, edges, byPath, pagers, filters }
 }

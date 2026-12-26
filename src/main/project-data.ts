@@ -73,6 +73,27 @@ function sanitize(raw: unknown): ProjectData {
     contacts: asArray<ProjectData['contacts'][number]>(value.contacts).slice(0, 1000),
     references: asArray<ProjectData['references'][number]>(value.references).slice(0, 5000),
     notes: asArray<ProjectData['notes'][number]>(value.notes).slice(0, 1000),
+    bookmarks: asArray<ProjectData['bookmarks'][number]>(value.bookmarks)
+      .filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          typeof item.path === 'string' &&
+          item.path.length > 0
+      )
+      .slice(0, 500)
+      .map((item) => ({
+        id: typeof item.id === 'string' && item.id ? item.id : item.path,
+        path: item.path,
+        name: typeof item.name === 'string' ? item.name : item.path,
+        parentPath: typeof item.parentPath === 'string' ? item.parentPath : '',
+        isDirectory: item.isDirectory === true,
+        kind: (typeof item.kind === 'string' ? item.kind : 'other') as import('@shared/types').NodeKind,
+        ext: typeof item.ext === 'string' ? item.ext : '',
+        size: typeof item.size === 'number' ? item.size : 0,
+        mtimeMs: typeof item.mtimeMs === 'number' ? item.mtimeMs : 0,
+        createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now()
+      })),
     updatedAt: typeof value.updatedAt === 'number' ? value.updatedAt : Date.now()
   }
 }

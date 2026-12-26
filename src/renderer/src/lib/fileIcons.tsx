@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import {
+  AppWindow,
   File,
   FileArchive,
   FileAudio,
@@ -34,6 +35,7 @@ const META: Record<NodeKind, KindMeta> = {
   code: { label: '代码', color: 'var(--branch-4)', Icon: FileCode2 },
   archive: { label: '压缩包', color: '#e0b15e', Icon: FileArchive },
   cad: { label: 'CAD 图纸', color: 'var(--accent-2)', Icon: PenTool },
+  app: { label: '应用程序', color: 'var(--accent)', Icon: AppWindow },
   other: { label: '文件', color: 'var(--text-muted)', Icon: File }
 }
 

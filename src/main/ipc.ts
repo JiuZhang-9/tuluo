@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import path from 'node:path'
-import type { AppClientSettings, CreateItemKind, ProjectData, ProjectPatch } from '@shared/types'
+import type { AppClientSettings, CreateItemKind, NodeKind, ProjectData, ProjectPatch } from '@shared/types'
 import { isPathInside, normalizePath } from './files'
 import { MAX_SCAN_PAGE, scanDirectory, scanFolderInfo, searchProject } from './scan'
 import {
@@ -207,7 +207,7 @@ export function registerIpc(): void {
       _event,
       projectId: string,
       dirPath: string,
-      options?: { offset?: number; limit?: number }
+      options?: { offset?: number; limit?: number; kinds?: NodeKind[] }
     ) => {
       const project = await requireProject(projectId)
       if (typeof dirPath !== 'string') throw new Error('参数无效')
@@ -223,7 +223,10 @@ export function registerIpc(): void {
         typeof options?.limit === 'number' && Number.isFinite(options.limit)
           ? Math.max(1, Math.floor(options.limit))
           : undefined
-      const result = await scanDirectory(target, { offset, limit })
+      const kinds = Array.isArray(options?.kinds)
+        ? (options!.kinds.filter((kind): kind is NodeKind => typeof kind === 'string').slice(0, 20))
+        : undefined
+      const result = await scanDirectory(target, { offset, limit, kinds })
       ensureDirectoryWatch(projectId, target)
       return result
     }

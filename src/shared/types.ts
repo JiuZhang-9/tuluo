@@ -13,6 +13,7 @@ export type NodeKind =
   | 'code'
   | 'archive'
   | 'cad'
+  | 'app'
   | 'other'
 
 export interface FileNode {
@@ -79,6 +80,8 @@ export interface AppInfo {
 export interface ScanOptions {
   offset?: number
   limit?: number
+  /** When set, only files whose kind is in this list are returned (folders are excluded). */
+  kinds?: NodeKind[]
 }
 
 export interface ScanResult {
@@ -259,6 +262,19 @@ export interface MapPoint {
   lng: number
 }
 
+export interface Bookmark {
+  id: string
+  path: string
+  name: string
+  parentPath: string
+  isDirectory: boolean
+  kind: NodeKind
+  ext: string
+  size: number
+  mtimeMs: number
+  createdAt: number
+}
+
 export interface ProjectData {
   version: 1
   nodeMeta: Record<string, NodeMeta>
@@ -270,6 +286,7 @@ export interface ProjectData {
   contacts: ProjectContact[]
   references: ReferenceLink[]
   notes: CanvasNote[]
+  bookmarks: Bookmark[]
   updatedAt: number
 }
 
@@ -285,6 +302,7 @@ export function emptyProjectData(): ProjectData {
     contacts: [],
     references: [],
     notes: [],
+    bookmarks: [],
     updatedAt: Date.now()
   }
 }
