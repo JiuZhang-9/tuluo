@@ -26,9 +26,9 @@ function monthLabel(date: Date): string {
 }
 
 function barColor(task: Task): string {
-  if (task.status === 'done') return '#3ddc97'
-  if (task.status === 'doing') return '#6ea8fe'
-  return '#f0b86e'
+  if (task.status === 'done') return 'var(--success)'
+  if (task.status === 'doing') return 'var(--accent)'
+  return 'var(--warning)'
 }
 
 export function TimelinePanel(): React.JSX.Element {
@@ -219,13 +219,13 @@ export function TimelinePanel(): React.JSX.Element {
 
           <div className="mt-4 flex flex-wrap items-center gap-4 text-[10px] text-dim">
             <span className="flex items-center gap-1.5">
-              <i className="h-2 w-2 rounded-full" style={{ background: '#f0b86e' }} /> 待办
+              <i className="h-2 w-2 rounded-full" style={{ background: 'var(--warning)' }} /> 待办
             </span>
             <span className="flex items-center gap-1.5">
-              <i className="h-2 w-2 rounded-full" style={{ background: '#6ea8fe' }} /> 进行中
+              <i className="h-2 w-2 rounded-full" style={{ background: 'var(--accent-2)' }} /> 进行中
             </span>
             <span className="flex items-center gap-1.5">
-              <i className="h-2 w-2 rounded-full" style={{ background: '#3ddc97' }} /> 已完成
+              <i className="h-2 w-2 rounded-full" style={{ background: 'var(--success)' }} /> 已完成
             </span>
             <span className="ml-auto">超出 18 个月范围的任务会按边缘截断显示</span>
           </div>

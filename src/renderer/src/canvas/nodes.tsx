@@ -157,7 +157,7 @@ export function VersionGroupNode({ data }: NodeProps<TuluoGroupFlowNode>): React
 function VersionStackNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const { stack, selected, branchColor } = data
   const dragTarget = useContext(DragTargetContext)
-  const accent = branchColor ?? '#6ea8fe'
+  const accent = branchColor ?? 'var(--accent-2)'
   if (!stack) return <div />
   const dropActive = dragTarget === stack.id
 
@@ -165,7 +165,7 @@ function VersionStackNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.El
     <div
       className={`node-card version-stack ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''} ${data.searchMatch ? 'search-match' : ''}`}
       title={`${stack.label} · ${stack.count} 个版本\n${stack.members.map((member) => member.node.name).join('\n')}`}
-      style={{ borderColor: `${accent}33` }}
+      style={{ borderColor: `color-mix(in srgb, ${accent} 32%, var(--node-border))` }}
     >
       <span className="node-accent" style={{ background: accent }} />
       <Layers size={14.5} className="flex-none" style={{ color: accent }} />
@@ -295,7 +295,8 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const dropActive = node.isDirectory && dragTarget === node.path
 
   const isFolder = node.isDirectory
-  const accent = meta?.color ?? (isFocusRoot ? '#3ddc97' : branchColor)
+  const accent = meta?.color ?? (isFocusRoot ? 'var(--accent)' : branchColor ?? 'var(--branch-1)')
+  const customAccent = meta?.color || isFocusRoot
   const count = childCount ?? null
 
   const runQuick = (action: NodeQuickAction, event: ReactMouseEvent): void => {
@@ -313,10 +314,12 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
         className={`node-card ${isFolder ? 'folder' : ''} ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''} ${isFocusRoot ? 'focus-root' : ''} ${searchMatch ? 'search-match' : ''}`}
         title={meta?.note ? `${node.name}\n备注：${meta.note}` : node.path}
         style={
-          accent ? { borderColor: `${accent}${meta?.color ? '66' : '2e'}` } : undefined
+          customAccent
+            ? { borderColor: `color-mix(in srgb, ${accent} 58%, var(--node-border))` }
+            : undefined
         }
       >
-        {accent ? <span className="node-accent" style={{ background: accent }} /> : null}
+        {customAccent ? <span className="node-accent" style={{ background: accent }} /> : null}
 
         {isFolder ? (
           <button
@@ -351,7 +354,7 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
             kind={node.kind}
             size={isFolder ? 14.5 : 14}
             className="flex-none"
-            color={isFolder ? accent : undefined}
+            color={isFolder ? (customAccent ? accent : undefined) : meta?.color}
           />
         )}
 
@@ -368,7 +371,7 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
         {missingReference ? (
           <span
             className="version-badge"
-            style={{ borderColor: 'rgba(255,123,138,.4)', color: '#ff9aa5' }}
+            style={{ borderColor: 'color-mix(in srgb, var(--danger) 40%, transparent)', color: 'var(--danger)' }}
             title="原文件已不存在"
           >
             失效
@@ -378,7 +381,7 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
         {changedSinceDelivery ? (
           <span
             className="version-badge"
-            style={{ borderColor: 'rgba(240,184,110,.35)', color: '#f0b86e' }}
+            style={{ borderColor: 'color-mix(in srgb, var(--warning) 40%, transparent)', color: 'var(--warning)' }}
             title="交付后又修改过"
           >
             改

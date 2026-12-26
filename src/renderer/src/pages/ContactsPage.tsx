@@ -7,7 +7,7 @@ import { useContactsStore } from '../stores/contacts'
 import { useAppStore } from '../store'
 import { errorText } from '../lib/format'
 
-const COLORS = ['#6ea8fe', '#3ddc97', '#f0b86e', '#c792ea', '#ff7b8a', '#5ee0d8', '#facc15']
+const COLORS = ['var(--accent)', 'var(--success)', 'var(--warning)', 'var(--accent-2)', 'var(--danger)', 'var(--branch-4)', 'var(--branch-5)']
 
 function initials(name: string): string {
   return name.trim().slice(0, 2) || '人'
@@ -239,7 +239,7 @@ export function ContactsPage(): React.JSX.Element {
           </div>
         ) : (
           <table className="w-full border-collapse text-left">
-            <thead className="sticky top-0 z-10 bg-[#12161e]/95 backdrop-blur">
+            <thead className="sticky top-0 z-10 bg-panel/95">
               <tr className="text-[10px] text-dim">
                 {['姓名', '单位', '手机', '微信 / 邮箱', '标签', ''].map((label) => (
                   <th key={label} className="border-b border-white/[0.06] px-4 py-2.5 font-normal">

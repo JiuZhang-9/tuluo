@@ -22,7 +22,7 @@ import { MenuSurface } from '../components/MenuSurface'
 import { NODE_CONTEXT_ACTIONS } from './nodeContextActions'
 import type { NodeDialogType } from './NodeDialogs'
 
-const COLORS = ['#3ddc97', '#6ea8fe', '#f0b86e', '#c792ea', '#ff7b8a', '#5ee0d8']
+const COLORS = ['#2c55d9', '#2379ae', '#157f70', '#9c6e0c', '#b94e30', '#7a5b82']
 
 export function CanvasContextMenu({
   node,

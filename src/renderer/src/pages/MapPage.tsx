@@ -18,7 +18,7 @@ import type { VectorFile } from '@shared/types'
 import { errorText, formatDate } from '../lib/format'
 import { useAppStore } from '../store'
 
-const LAYER_COLORS = ['#3ddc97', '#6ea8fe', '#f0b86e', '#c792ea', '#ff7b8a', '#5ee0d8']
+const LAYER_COLORS = ['#2c55d9', '#2379ae', '#157f70', '#9c6e0c', '#b94e30', '#7a5b82']
 
 interface MapLayer {
   id: string
@@ -347,6 +347,7 @@ export function MapPage(): React.JSX.Element {
           >
             <TileLayer
               key={baseLayer}
+              className={baseLayer === 'satellite' ? 'map-tile-satellite' : 'map-tile-vector'}
               url={
                 baseLayer === 'satellite'
                   ? 'https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}'
@@ -376,9 +377,9 @@ export function MapPage(): React.JSX.Element {
                 center={[point.lat, point.lng]}
                 radius={7}
                 pathOptions={{
-                  color: '#0e1116',
+                  color: '#ffffff',
                   weight: 2,
-                  fillColor: '#3ddc97',
+                  fillColor: '#2c55d9',
                   fillOpacity: 1
                 }}
               >

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Background,
-  BackgroundVariant,
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
@@ -24,7 +22,7 @@ import { buildVersionMap } from '../lib/versions'
 import { buildVersionStacks, type VersionStackView } from '../lib/versionStacks'
 import { metaForNode } from '../lib/nodeMeta'
 import { topLevelNodes } from '../lib/selection'
-import { hasOpenOverlay } from '../lib/overlay'
+import { runCommand, useCommandHandler } from '../lib/keymap'
 import { BatchBar } from './BatchBar'
 import { CanvasContextMenu } from './ContextMenu'
 import { NodeDialogs, type NodeDialogState, type NodeDialogType } from './NodeDialogs'
@@ -42,7 +40,7 @@ import {
   type TuluoFlowNode,
   type TuluoNodeData
 } from './nodes'
-import { ConfirmDialog, Modal, PromptDialog } from '../components/Dialog'
+import { ConfirmDialog, PromptDialog } from '../components/Dialog'
 import {
   SMOOTH_FIT_DURATION,
   SMOOTH_FOCUS_DURATION,
@@ -89,14 +87,11 @@ function kindMatches(kind: FileNode['kind'], filter: KindFilter): boolean {
 }
 
 const BRANCH_COLORS = [
-  '#f0b86e',
-  '#6ea8fe',
-  '#3ddc97',
-  '#c084fc',
-  '#f87171',
-  '#2dd4bf',
-  '#facc15',
-  '#fb923c'
+  'var(--branch-1)',
+  'var(--branch-2)',
+  'var(--branch-3)',
+  'var(--branch-4)',
+  'var(--branch-5)'
 ]
 
 function branchColorForIndex(index: number): string {
@@ -164,7 +159,7 @@ function isUnderPath(child: string, parent: string): boolean {
   return child.startsWith(`${parent}${separator}`)
 }
 
-function CanvasControls({ onHelp }: { onHelp: () => void }): React.JSX.Element {
+function CanvasControls(): React.JSX.Element {
   const { zoomIn, zoomOut, fitView } = useReactFlow()
   const [zoom, setZoom] = useState(1)
 
@@ -176,7 +171,7 @@ function CanvasControls({ onHelp }: { onHelp: () => void }): React.JSX.Element {
     <div className="canvas-controls">
       <button
         className="icon-btn"
-        title="缩小"
+        title="缩小 (Ctrl+-)"
         onClick={() => void zoomOut(smoothViewportOptions(SMOOTH_ZOOM_DURATION))}
       >
         <Minus size={14} />
@@ -184,18 +179,18 @@ function CanvasControls({ onHelp }: { onHelp: () => void }): React.JSX.Element {
       <span className="canvas-zoom-label">{Math.round(zoom * 100)}%</span>
       <button
         className="icon-btn"
-        title="放大"
+        title="放大 (Ctrl+=)"
         onClick={() => void zoomIn(smoothViewportOptions(SMOOTH_ZOOM_DURATION))}
       >
         <Plus size={14} />
       </button>
       <div className="mx-0.5 h-4 w-px bg-white/10" />
-      <button className="icon-btn" title="快捷键" onClick={onHelp}>
+      <button className="icon-btn" title="快捷键与操作帮助 (F1)" onClick={() => runCommand('global.help')}>
         <CircleHelp size={13.5} />
       </button>
       <button
         className="icon-btn"
-        title="适应画布"
+        title="适应画布 (Shift+1)"
         onClick={() => void fitView({ padding: 0.2, ...smoothViewportOptions(260) })}
       >
         <Maximize2 size={13.5} />
@@ -262,7 +257,6 @@ function CanvasInner(): React.JSX.Element {
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [newFolderParent, setNewFolderParent] = useState<string | null>(null)
   const [dragSourceNode, setDragSourceNode] = useState<FileNode | null>(null)
-  const [helpOpen, setHelpOpen] = useState(false)
   const [stackView, setStackView] = useState<VersionStackView | null>(null)
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [referenceStatus, setReferenceStatus] = useState<
@@ -593,7 +587,7 @@ function CanvasInner(): React.JSX.Element {
     topChildren.forEach((child, index) => indexByPath.set(child.path, index))
     for (const item of layout.nodes) {
       if (item.node.path === basePath) {
-        map.set(item.node.path, '#3ddc97')
+        map.set(item.node.path, 'var(--accent-2)')
         continue
       }
       const stack = versionStacks.stackById.get(item.node.path)
@@ -623,7 +617,7 @@ function CanvasInner(): React.JSX.Element {
       const realNode = stack?.representative ?? reference?.targetNode ?? item.node
       const version = versionMap.get(item.node.path)
       const isProjectRoot = item.node.path === rootNode.path && !focusDir
-      const branchColor = branchColorMap.get(item.node.path) ?? '#6ea8fe'
+      const branchColor = branchColorMap.get(item.node.path) ?? 'var(--accent-2)'
       const selected = stack
         ? stack.members.some((member) => selectedPaths.includes(member.node.path))
         : reference
@@ -862,7 +856,7 @@ function CanvasInner(): React.JSX.Element {
     if (!layout || !rootNode) return []
     return layout.edges.map((edge) => {
       const active = selectedChain.has(edge.source) && selectedChain.has(edge.target)
-      const color = branchColorMap.get(edge.target) ?? '#6ea8fe'
+      const color = branchColorMap.get(edge.target) ?? 'var(--accent-2)'
       return {
         id: edge.id,
         source: edge.source,
@@ -871,8 +865,10 @@ function CanvasInner(): React.JSX.Element {
         targetHandle: 'l',
         type: 'default',
         style: {
-          stroke: active ? `${color}cc` : `${color}52`,
-          strokeWidth: active ? 2 : 1.3
+          stroke: color,
+          strokeWidth: active ? 2 : 1.4,
+          strokeOpacity: active ? 1 : 0.55,
+          strokeLinecap: 'round'
         }
       }
     })
@@ -1320,148 +1316,83 @@ function CanvasInner(): React.JSX.Element {
     cancelAutoFit
   ])
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing) return
-      if (hasOpenOverlay()) return
-      const target = event.target as HTMLElement | null
-      const tag = target?.tagName
-      const typing =
-        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable)
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-        event.preventDefault()
-        const input = document.getElementById('project-search-input') as HTMLInputElement | null
-        input?.focus()
-        input?.select()
-        return
-      }
-      if (typing || helpOpen) return
-      if (event.key === '?') {
-        event.preventDefault()
-        setHelpOpen(true)
-        return
-      }
-      if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'f') {
-        event.preventDefault()
-        focusSelectionOrAll()
-        return
-      }
-      if (event.ctrlKey || event.metaKey) {
-        const key = event.key.toLowerCase()
-        if (event.shiftKey && key === 'n') {
-          event.preventDefault()
-          setNewFolderParent(focusRoot?.path ?? rootNode?.path ?? null)
-          setNewFolderOpen(true)
-          return
-        }
-        if (key === '0') {
-          event.preventDefault()
-          cancelAutoFit()
-          void zoomTo(1, smoothViewportOptions(SMOOTH_ZOOM_DURATION))
-          return
-        }
-        if (key === '=' || key === '+') {
-          event.preventDefault()
-          cancelAutoFit()
-          void zoomIn(smoothViewportOptions(SMOOTH_ZOOM_DURATION))
-          return
-        }
-        if (key === '-') {
-          event.preventDefault()
-          cancelAutoFit()
-          void zoomOut(smoothViewportOptions(SMOOTH_ZOOM_DURATION))
-          return
-        }
-        return
-      }
-      if (event.altKey) {
-        if (event.key === 'ArrowLeft' && focusDir) {
-          event.preventDefault()
-          focusUp()
-        }
-        return
-      }
-      if (event.key === 'F5') {
-        event.preventDefault()
-        if (currentProjectId) {
-          void (async () => {
-            const ok = await refreshProject()
-            if (ok) notify('success', '项目已刷新')
-          })()
-        }
-        return
-      }
-
-      if (event.key === 'Enter' && selectedPath) {
-        event.preventDefault()
-        const stackId = versionStacks.stackByMember.get(selectedPath)
-        const reference = referenceEntries.get(selectedPath)
-        const stack = stackId ? versionStacks.stackById.get(stackId) : undefined
-        if (stack) {
-          void window.tuluo.openFile(stack.representative.path).catch((error: unknown) => {
-            notify('error', error instanceof Error ? error.message : '打开文件失败')
-          })
-          return
-        }
-        if (reference) {
-          void window.tuluo.openFile(reference.reference.targetPath).catch((error: unknown) => {
-            notify('error', error instanceof Error ? error.message : '打开文件失败')
-          })
-          return
-        }
-        const node = layout?.byPath.get(selectedPath)?.node
-        if (!node) return
-        if (node.isDirectory) {
-          void (async () => {
-            await expandDirectory(node.path)
-            setFocusDir(node.path)
-          })()
-        } else {
-          void window.tuluo.openFile(node.path).catch((error: unknown) => {
-            notify('error', error instanceof Error ? error.message : '打开文件失败')
-          })
-        }
-        return
-      }
-
-      const step = event.shiftKey ? 260 : 90
-      let dx = 0
-      let dy = 0
-      if (event.key === 'ArrowLeft') dx = step
-      else if (event.key === 'ArrowRight') dx = -step
-      else if (event.key === 'ArrowUp') dy = step
-      else if (event.key === 'ArrowDown') dy = -step
-      else return
-      event.preventDefault()
+  const panViewport = useCallback(
+    (dx: number, dy: number, step = 90) => {
       cancelAutoFit()
       const viewport = getViewport()
-      void setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy }, { duration: 0 })
+      void setViewport(
+        { ...viewport, x: viewport.x + dx * step, y: viewport.y + dy * step },
+        { duration: 0 }
+      )
+    },
+    [cancelAutoFit, getViewport, setViewport]
+  )
+
+  useCommandHandler('project.open', () => {
+    if (!selectedPath) return
+    const stackId = versionStacks.stackByMember.get(selectedPath)
+    const reference = referenceEntries.get(selectedPath)
+    const stack = stackId ? versionStacks.stackById.get(stackId) : undefined
+    if (stack) {
+      void window.tuluo.openFile(stack.representative.path).catch((error: unknown) => {
+        notify('error', error instanceof Error ? error.message : '打开文件失败')
+      })
+      return
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [
-    helpOpen,
-    selectedPath,
-    versionStacks,
-    referenceEntries,
-    layout,
-    expandDirectory,
-    setFocusDir,
-    getViewport,
-    setViewport,
-    zoomIn,
-    zoomOut,
-    zoomTo,
-    focusRoot,
-    rootNode,
-    focusDir,
-    focusUp,
-    currentProjectId,
-    refreshProject,
-    notify,
-    cancelAutoFit,
-    focusSelectionOrAll
-  ])
+    if (reference) {
+      void window.tuluo.openFile(reference.reference.targetPath).catch((error: unknown) => {
+        notify('error', error instanceof Error ? error.message : '打开文件失败')
+      })
+      return
+    }
+    const node = layout?.byPath.get(selectedPath)?.node
+    if (!node) return
+    if (node.isDirectory) {
+      void (async () => {
+        await expandDirectory(node.path)
+        setFocusDir(node.path)
+      })()
+    } else {
+      void window.tuluo.openFile(node.path).catch((error: unknown) => {
+        notify('error', error instanceof Error ? error.message : '打开文件失败')
+      })
+    }
+  })
+
+  useCommandHandler('project.newFolder', () => {
+    setNewFolderParent(focusRoot?.path ?? rootNode?.path ?? null)
+    setNewFolderOpen(true)
+  })
+
+  useCommandHandler('project.focus', () => {
+    focusSelectionOrAll()
+  })
+
+  useCommandHandler('canvas.fit', () => {
+    cancelAutoFit()
+    initialFitDoneRef.current = true
+    void fitView({ padding: 0.2, ...smoothViewportOptions(260) })
+  })
+
+  useCommandHandler('canvas.zoomIn', () => {
+    cancelAutoFit()
+    void zoomIn(smoothViewportOptions(SMOOTH_ZOOM_DURATION))
+  })
+
+  useCommandHandler('canvas.zoomOut', () => {
+    cancelAutoFit()
+    void zoomOut(smoothViewportOptions(SMOOTH_ZOOM_DURATION))
+  })
+
+  useCommandHandler('canvas.zoomReset', () => {
+    cancelAutoFit()
+    void zoomTo(1, smoothViewportOptions(SMOOTH_ZOOM_DURATION))
+  })
+
+  useCommandHandler('canvas.panLeft', (event) => panViewport(1, 0, event?.shiftKey ? 260 : 90))
+  useCommandHandler('canvas.panRight', (event) => panViewport(-1, 0, event?.shiftKey ? 260 : 90))
+  useCommandHandler('canvas.panUp', (event) => panViewport(0, 1, event?.shiftKey ? 260 : 90))
+  useCommandHandler('canvas.panDown', (event) => panViewport(0, -1, event?.shiftKey ? 260 : 90))
 
   const expandOneLevel = useCallback(() => {
     if (!layout) return
@@ -1550,7 +1481,6 @@ function CanvasInner(): React.JSX.Element {
             proOptions={{ hideAttribution: true }}
             className="fade-in"
           >
-            <Background variant={BackgroundVariant.Dots} gap={26} size={1.1} color="#2a3242" />
             {layout.nodes.length > 2 && layout.nodes.length <= 800 ? (
               <MiniMap
                 pannable
@@ -1563,7 +1493,7 @@ function CanvasInner(): React.JSX.Element {
                 style={{ right: 14, bottom: 56, width: 150, height: 96 }}
               />
             ) : null}
-            <CanvasControls onHelp={() => setHelpOpen(true)} />
+            <CanvasControls />
           </ReactFlow>
         </div>
       </DragTargetContext.Provider>
@@ -1684,52 +1614,6 @@ function CanvasInner(): React.JSX.Element {
       <NodeDialogs dialog={nodeDialog} onClose={() => setNodeDialog(null)} />
       <NodeInfoModal node={infoNode} onClose={() => setInfoNode(null)} />
       <VersionStackDialog stack={stackView} onClose={() => setStackView(null)} />
-      <Modal
-        open={helpOpen}
-        title="画布快捷键"
-        width={560}
-        onClose={() => setHelpOpen(false)}
-      >
-        <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
-          {[
-            ['单击节点', '预览文件 / 选中文件夹'],
-            ['双击文件', '用系统应用打开'],
-            ['双击文件夹', '进入这一层'],
-            ['Enter', '打开选中文件 / 进入选中文件夹'],
-            ['F', '聚焦选中节点；未选中时聚焦全部节点'],
-            ['空格', '预览选中的文件'],
-            ['左键拖空白', '框选（拖动时实时高亮）'],
-            ['Ctrl / Cmd + 单击', '增加或取消选择'],
-            ['Shift + 单击', '从当前节点连选到点击处'],
-            ['Ctrl + A', '全选可见节点'],
-            ['Esc', '取消框选 / 清空选择 / 返回上一层'],
-            ['中键拖动', '平移画布'],
-            ['空格 + 左键拖动', '平移画布'],
-            ['滚轮', '缩放画布'],
-            ['方向键', '平移画布（Shift 加速）'],
-            ['拖动节点到文件夹', '移动节点，松手后确认'],
-            ['Alt + 拖动文件', '改为引用到目标文件夹，原文件不动'],
-            ['节点悬浮按钮', '文件夹新建子文件夹；文件预览；更多菜单'],
-            ['右键节点 / 空白', '节点菜单 / 画布菜单（含展开一层、收起全部）'],
-            ['Ctrl + Z / Ctrl + Y', '撤销 / 重做'],
-            ['Ctrl + F', '聚焦项目搜索框'],
-            ['Ctrl + Shift + N', '在当前层新建文件夹'],
-            ['F5', '刷新项目目录'],
-            ['Ctrl + 0 / + / -', '重置 / 放大 / 缩小'],
-            ['Alt + ←', '返回上一级目录'],
-            ['Ctrl + K', '命令面板'],
-            ['Ctrl + Space', '全局搜索']
-          ].map(([keys, action]) => (
-            <div
-              key={keys}
-              className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2"
-            >
-              <span className="text-[10.5px] text-text">{keys}</span>
-              <span className="text-right text-[10px] text-dim">{action}</span>
-            </div>
-          ))}
-        </div>
-      </Modal>
       {canvasMenu ? (
         <MenuSurface x={canvasMenu.x} y={canvasMenu.y} onClose={() => setCanvasMenu(null)}>
           <button
@@ -1964,9 +1848,6 @@ function CanvasInner(): React.JSX.Element {
           setNoteEditing(null)
         }}
       />
-      <div className="pointer-events-none absolute bottom-4 left-4 z-10 text-[10.5px] text-dim">
-        左键框选 · Ctrl/Shift 多选 · F 聚焦选中/全部 · 中键或空格拖动平移 · ? 查看全部快捷键
-      </div>
       {overview.folders + overview.files === 0 ? (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
           <div className="rounded-xl border border-white/10 bg-panel/85 px-5 py-3 text-[12px] text-muted shadow-xl">

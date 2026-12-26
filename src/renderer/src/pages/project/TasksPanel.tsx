@@ -4,19 +4,20 @@ import type { Task, TaskPriority, TaskStatus } from '@shared/types'
 import { ConfirmDialog, Modal } from '../../components/Dialog'
 import { SkeletonRows } from '../../components/Skeleton'
 import { errorText, todayISO } from '../../lib/format'
+import { useCommandHandler } from '../../lib/keymap'
 import { useAppStore } from '../../store'
 
 const COLUMNS: Array<{ status: TaskStatus; title: string; tone: string }> = [
-  { status: 'todo', title: '待办', tone: '#8a91a3' },
-  { status: 'doing', title: '进行中', tone: '#6ea8fe' },
-  { status: 'done', title: '已完成', tone: '#3ddc97' }
+  { status: 'todo', title: '待办', tone: 'var(--text-muted)' },
+  { status: 'doing', title: '进行中', tone: 'var(--accent-2)' },
+  { status: 'done', title: '已完成', tone: 'var(--success)' }
 ]
 
 const PRIORITY_LABEL: Record<TaskPriority, string> = { high: '高', medium: '中', low: '低' }
 const PRIORITY_COLOR: Record<TaskPriority, string> = {
-  high: '#ff7b8a',
-  medium: '#f0b86e',
-  low: '#8a91a3'
+  high: 'var(--danger)',
+  medium: 'var(--warning)',
+  low: 'var(--text-muted)'
 }
 
 const STATUS_LABEL: Record<TaskStatus, string> = {
@@ -205,6 +206,11 @@ export function TasksPanel(): React.JSX.Element {
   const [deleting, setDeleting] = useState<Task | null>(null)
   const [dropStatus, setDropStatus] = useState<TaskStatus | null>(null)
 
+  useCommandHandler('tasks.new', () => {
+    setEditing(null)
+    setEditorOpen(true)
+  })
+
   const tasks = projectData?.tasks ?? []
 
   const grouped = useMemo(() => {
@@ -351,7 +357,17 @@ export function TasksPanel(): React.JSX.Element {
                   <div
                     key={task.id}
                     className="task-card group"
+                    role="button"
+                    tabIndex={0}
                     draggable
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        setEditing(task)
+                        setEditorOpen(true)
+                      }
+                    }}
                     onDragStart={(event) => {
                       event.dataTransfer.setData('text/tuluo-task', task.id)
                       event.dataTransfer.effectAllowed = 'move'
@@ -371,7 +387,9 @@ export function TasksPanel(): React.JSX.Element {
                         {task.title}
                       </div>
                       <button
-                        className="icon-btn h-5 w-5 flex-none opacity-0 transition-opacity group-hover:opacity-100"
+                        className="icon-btn h-5 w-5 flex-none opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                        aria-label={`删除任务 ${task.title}`}
+                        title="删除任务"
                         onClick={(event) => {
                           event.stopPropagation()
                           setDeleting(task)

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FileNode } from '@shared/types'
 import { metaForNode } from '../lib/nodeMeta'
+import { useCommandHandler } from '../lib/keymap'
 import { topLevelNodes } from '../lib/selection'
-import { hasOpenOverlay } from '../lib/overlay'
 import { useAppStore } from '../store'
 import { ConfirmDialog, PromptDialog } from './Dialog'
 
@@ -23,16 +23,17 @@ function flatten(
 }
 
 export function ProjectShortcuts(): React.JSX.Element {
-  const projectTab = useAppStore((s) => s.projectTab)
   const rootNode = useAppStore((s) => s.rootNode)
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const expandedDirs = useAppStore((s) => s.expandedDirs)
   const selectedPaths = useAppStore((s) => s.selectedPaths)
   const projectData = useAppStore((s) => s.projectData)
-  const selectAllVisible = useAppStore((s) => s.selectAllVisible)
+  const previewNode = useAppStore((s) => s.previewNode)
   const previewFile = useAppStore((s) => s.previewFile)
+  const closePreview = useAppStore((s) => s.closePreview)
   const trashNodes = useAppStore((s) => s.trashNodes)
   const renameNodeTo = useAppStore((s) => s.renameNodeTo)
+  const duplicateNode = useAppStore((s) => s.duplicateNode)
   const setNodeMeta = useAppStore((s) => s.setNodeMeta)
   const [renameTarget, setRenameTarget] = useState<FileNode | null>(null)
   const [noteTarget, setNoteTarget] = useState<FileNode | null>(null)
@@ -48,55 +49,31 @@ export function ProjectShortcuts(): React.JSX.Element {
     )
   }, [rootNode, childrenByDir, expandedDirs, selectedPaths])
 
-  useEffect(() => {
-    if (projectTab !== 'canvas') return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing) return
-      const target = event.target as HTMLElement | null
-      const tag = target?.tagName
-      const typing =
-        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable)
-      if (typing || hasOpenOverlay()) return
-      if (event.ctrlKey || event.metaKey) {
-        if (event.key.toLowerCase() === 'a') {
-          event.preventDefault()
-          window.dispatchEvent(new CustomEvent('tuluo:select-all-visible'))
-        }
-        return
-      }
-      if (event.key === 'Delete') {
-        if (selectedNodes.length === 0) return
-        event.preventDefault()
-        setDeleteOpen(true)
-        return
-      }
-      if (event.key === 'F2') {
-        if (selectedNodes.length !== 1) return
-        event.preventDefault()
-        setRenameTarget(selectedNodes[0])
-        return
-      }
-      if (event.code === 'Space') {
-        const file = selectedNodes.find((node) => !node.isDirectory)
-        if (!file) return
-        event.preventDefault()
-        previewFile(file, { keepSelection: true })
-        return
-      }
-      if (event.key.toLowerCase() === 'n') {
-        if (selectedNodes.length !== 1) return
-        event.preventDefault()
-        setNoteTarget(selectedNodes[0])
-        return
-      }
+  useCommandHandler('project.rename', () => {
+    if (selectedNodes.length === 1) setRenameTarget(selectedNodes[0])
+  })
+
+  useCommandHandler('project.delete', () => {
+    if (selectedNodes.length > 0) setDeleteOpen(true)
+  })
+
+  useCommandHandler('project.note', () => {
+    if (selectedNodes.length === 1) setNoteTarget(selectedNodes[0])
+  })
+
+  useCommandHandler('project.preview', () => {
+    if (previewNode) {
+      closePreview()
+      return
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [
-    projectTab,
-    selectedNodes,
-    previewFile
-  ])
+    const file = selectedNodes.find((node) => !node.isDirectory)
+    if (file) previewFile(file, { keepSelection: true })
+  })
+
+  useCommandHandler('project.duplicate', () => {
+    const target = selectedNodes[0]
+    if (target) void duplicateNode(target)
+  })
 
   const note = noteTarget
     ? (projectData ? metaForNode(projectData.nodeMeta, noteTarget) : undefined)?.note

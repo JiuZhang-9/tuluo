@@ -22,19 +22,19 @@ interface KindMeta {
 }
 
 const META: Record<NodeKind, KindMeta> = {
-  folder: { label: '文件夹', color: '#f0b86e', Icon: Folder },
-  image: { label: '图片', color: '#ff7b8a', Icon: FileImage },
-  video: { label: '视频', color: '#c792ea', Icon: FileVideo },
-  audio: { label: '音频', color: '#5ee0d8', Icon: FileAudio },
+  folder: { label: '文件夹', color: 'var(--warning)', Icon: Folder },
+  image: { label: '图片', color: 'var(--danger)', Icon: FileImage },
+  video: { label: '视频', color: 'var(--accent-2)', Icon: FileVideo },
+  audio: { label: '音频', color: 'var(--branch-4)', Icon: FileAudio },
   pdf: { label: 'PDF', color: '#ff6b6b', Icon: FileText },
-  word: { label: '文档', color: '#6ea8fe', Icon: FileText },
-  excel: { label: '表格', color: '#3ddc97', Icon: FileSpreadsheet },
-  ppt: { label: '演示', color: '#f0b86e', Icon: Presentation },
+  word: { label: '文档', color: 'var(--accent)', Icon: FileText },
+  excel: { label: '表格', color: 'var(--success)', Icon: FileSpreadsheet },
+  ppt: { label: '演示', color: 'var(--warning)', Icon: Presentation },
   text: { label: '文本', color: '#9aa2b3', Icon: FileText },
-  code: { label: '代码', color: '#5ee0d8', Icon: FileCode2 },
+  code: { label: '代码', color: 'var(--branch-4)', Icon: FileCode2 },
   archive: { label: '压缩包', color: '#e0b15e', Icon: FileArchive },
-  cad: { label: 'CAD 图纸', color: '#c792ea', Icon: PenTool },
-  other: { label: '文件', color: '#8a91a3', Icon: File }
+  cad: { label: 'CAD 图纸', color: 'var(--accent-2)', Icon: PenTool },
+  other: { label: '文件', color: 'var(--text-muted)', Icon: File }
 }
 
 export function kindMeta(kind: NodeKind): KindMeta {

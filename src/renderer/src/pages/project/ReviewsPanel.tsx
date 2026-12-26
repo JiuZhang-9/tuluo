@@ -4,20 +4,21 @@ import type { Review, ReviewStatus } from '@shared/types'
 import { ConfirmDialog, Modal } from '../../components/Dialog'
 import { SkeletonRows } from '../../components/Skeleton'
 import { errorText, todayISO } from '../../lib/format'
+import { useCommandHandler } from '../../lib/keymap'
 import { useAppStore } from '../../store'
 import { useContactsStore } from '../../stores/contacts'
 
 const STATUS: Record<ReviewStatus, { label: string; color: string }> = {
-  pending: { label: '待审', color: '#f0b86e' },
-  passed: { label: '通过', color: '#3ddc97' },
-  rejected: { label: '退回', color: '#ff7b8a' }
+  pending: { label: '待审', color: 'var(--warning)' },
+  passed: { label: '通过', color: 'var(--success)' },
+  rejected: { label: '退回', color: 'var(--danger)' }
 }
 
 const RESULTS: Record<NonNullable<Review['result']>, { label: string; color: string }> = {
-  pending: { label: '待审', color: '#f0b86e' },
-  passed: { label: '通过', color: '#3ddc97' },
-  'passed-with-changes': { label: '修改后通过', color: '#6ea8fe' },
-  rejected: { label: '退回', color: '#ff7b8a' }
+  pending: { label: '待审', color: 'var(--warning)' },
+  passed: { label: '通过', color: 'var(--success)' },
+  'passed-with-changes': { label: '修改后通过', color: 'var(--accent)' },
+  rejected: { label: '退回', color: 'var(--danger)' }
 }
 
 function ReviewEditor({
@@ -151,10 +152,10 @@ function ReviewEditor({
           <div className="flex flex-wrap gap-1.5">
             {(
               [
-                ['pending', '待审', '#f0b86e'],
-                ['passed', '通过', '#3ddc97'],
-                ['passed-with-changes', '修改后通过', '#6ea8fe'],
-                ['rejected', '退回', '#ff7b8a']
+                ['pending', '待审', 'var(--warning)'],
+                ['passed', '通过', 'var(--success)'],
+                ['passed-with-changes', '修改后通过', 'var(--accent)'],
+                ['rejected', '退回', 'var(--danger)']
               ] as const
             ).map(([key, label, color]) => (
               <button
@@ -221,6 +222,11 @@ export function ReviewsPanel(): React.JSX.Element {
   const [editorOpen, setEditorOpen] = useState(false)
   const [editing, setEditing] = useState<Review | null>(null)
   const [deleting, setDeleting] = useState<Review | null>(null)
+
+  useCommandHandler('reviews.new', () => {
+    setEditing(null)
+    setEditorOpen(true)
+  })
 
   const reviews = projectData?.reviews ?? []
   const counts = {
@@ -313,6 +319,16 @@ export function ReviewsPanel(): React.JSX.Element {
                 <div
                   key={review.id}
                   className="group flex cursor-pointer items-start gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-4 py-3 transition-colors hover:border-white/15 hover:bg-white/[0.04]"
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      setEditing(review)
+                      setEditorOpen(true)
+                    }
+                  }}
                   onClick={() => {
                     setEditing(review)
                     setEditorOpen(true)
@@ -370,7 +386,9 @@ export function ReviewsPanel(): React.JSX.Element {
                     ) : null}
                   </div>
                   <button
-                    className="icon-btn h-6 w-6 flex-none opacity-0 transition-opacity group-hover:opacity-100"
+                    className="icon-btn h-6 w-6 flex-none opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                    aria-label={`删除审查记录 ${review.title}`}
+                    title="删除审查记录"
                     onClick={(event) => {
                       event.stopPropagation()
                       setDeleting(review)

@@ -21,6 +21,7 @@ import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { ConfirmDialog, Modal } from '../components/Dialog'
 import { formatRelative } from '../lib/format'
+import { useCommandHandler } from '../lib/keymap'
 import { useKnowledgeStore } from '../stores/knowledge'
 import { useAppStore } from '../store'
 
@@ -99,18 +100,6 @@ export function KnowledgePage(): React.JSX.Element {
     }, 1500)
     return () => clearTimeout(timer)
   }, [dirty, title, content, current?.id, saveNow])
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing) return
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-        event.preventDefault()
-        void saveNow()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [saveNow])
 
   useEffect(() => {
     return () => {
@@ -232,6 +221,27 @@ export function KnowledgePage(): React.JSX.Element {
     })()
   }
 
+  useCommandHandler('knowledge.save', () => {
+    if (currentRef.current) void saveNow()
+  })
+
+  useCommandHandler('knowledge.newPage', () => {
+    create(null)
+  })
+
+  useCommandHandler('knowledge.find', () => {
+    const input = document.getElementById('knowledge-search-input') as HTMLInputElement | null
+    input?.focus()
+    input?.select()
+  })
+
+  useCommandHandler('knowledge.mode.edit', () => setMode('edit'))
+  useCommandHandler('knowledge.mode.split', () => setMode('split'))
+  useCommandHandler('knowledge.mode.preview', () => setMode('preview'))
+  useCommandHandler('knowledge.history', () => {
+    if (currentRef.current) setHistoryOpen(true)
+  })
+
   return (
     <div className="flex h-full min-h-0">
       <aside className="flex w-[264px] flex-none flex-col border-r border-white/[0.06]">
@@ -239,6 +249,7 @@ export function KnowledgePage(): React.JSX.Element {
           <div className="relative flex-1">
             <Search size={13.5} className="absolute left-3 top-1/2 -translate-y-1/2 text-dim" />
             <input
+              id="knowledge-search-input"
               className="input h-8 w-full pl-8 text-[11.5px]"
               value={query}
               placeholder="搜索页面…"
@@ -407,7 +418,7 @@ export function KnowledgePage(): React.JSX.Element {
             <div className="flex min-h-0 flex-1">
               <textarea
                 ref={textareaRef}
-                className={`knowledge-editor h-full min-w-0 flex-1 resize-none border-0 bg-transparent p-5 font-mono text-[12px] leading-relaxed text-[#c7cedc] outline-none ${
+                className={`knowledge-editor h-full min-w-0 flex-1 resize-none border-0 bg-transparent p-5 font-mono text-[12px] leading-relaxed text-text outline-none ${
                   mode === 'preview' ? 'hidden' : ''
                 }`}
                 value={content}

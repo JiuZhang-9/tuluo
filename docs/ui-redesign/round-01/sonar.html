@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>声呐 Sonar · 图络项目画布</title>
+<style>
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("assets/fonts/jetbrains-mono-latin.woff2") format("woff2");
+    font-weight: 400 600;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  :root {
+    --bg: #0e1114;
+    --rail: #12161a;
+    --panel: #161b20;
+    --overlay: #1c232a;
+    --hover: #1a2026;
+    --canvas: #0c0f12;
+    --node: #171d22;
+    --node-2: #1b2228;
+    --line-1: #252d34;
+    --line-2: #323c45;
+    --line-3: #61717f;
+    --text-1: #e8edf0;
+    --text-2: #a8b3bc;
+    --text-3: #84919d;
+    --accent: #f26b3a;
+    --accent-hover: #ff7b4a;
+    --accent-pressed: #d9592c;
+    --on-accent: #101316;
+    --accent-2: #5e97c7;
+    --selected-bg: #1e262e;
+    --success: #52a88a;
+    --warning: #d9a441;
+    --danger: #e05b5b;
+    --info: #6ca6d9;
+    --font-ui: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1440px; height: 900px; overflow: hidden; background: var(--bg); }
+  body { font-family: var(--font-ui); color: var(--text-1); -webkit-font-smoothing: antialiased; }
+  svg { display: block; }
+
+  .app { width: 1440px; height: 900px; display: flex; flex-direction: column; background: var(--bg); }
+  .mono { font-family: var(--font-mono); }
+
+  /* top command bar */
+  .cmdbar {
+    height: 40px;
+    flex: 0 0 40px;
+    background: var(--rail);
+    border-bottom: 1px solid var(--line-1);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px 0 14px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-1);
+    letter-spacing: .02em;
+  }
+  .brand-mark {
+    width: 16px; height: 16px;
+    display: grid; grid-template-columns: 4px 4px 4px; gap: 2px; align-items: end;
+  }
+  .brand-mark i { display: block; border-radius: 1px; background: var(--accent); }
+  .brand-mark i:nth-child(1) { height: 7px; }
+  .brand-mark i:nth-child(2) { height: 12px; }
+  .brand-mark i:nth-child(3) { height: 16px; }
+  .cmd-sep { width: 1px; height: 18px; background: var(--line-2); }
+  .cmd-path { display: flex; align-items: center; gap: 7px; font-size: 12.5px; white-space: nowrap; }
+  .cmd-path b { font-weight: 500; color: var(--text-1); }
+  .cmd-path .slash { color: var(--line-3); }
+  .cmd-path span { color: var(--text-2); }
+
+  .cmd-readouts { margin-left: auto; display: flex; align-items: center; gap: 14px; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
+  .cmd-readouts .live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .cmd-readouts .live i { width: 5px; height: 5px; border-radius: 50%; background: var(--success); }
+  .cmd-kbd {
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 9px;
+    background: var(--accent);
+    color: var(--on-accent);
+    border-radius: 3px;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .cmd-kbd kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    padding: 2px 4px;
+    border-radius: 2px;
+    background: rgba(16, 19, 22, .14);
+    color: var(--on-accent);
+  }
+
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 48px 1fr; }
+
+  /* left rail */
+  .rail {
+    background: var(--rail);
+    border-right: 1px solid var(--line-1);
+    padding: 9px 0 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .rail-btn {
+    width: 34px; height: 34px;
+    display: grid; place-items: center;
+    border-radius: 4px;
+    color: var(--text-3);
+    position: relative;
+  }
+  .rail-btn.active { background: var(--selected-bg); color: var(--accent); }
+  .rail-sep { width: 20px; height: 1px; background: var(--line-1); margin: 5px 0; }
+  .rail-spacer { flex: 1; }
+
+  .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+
+  /* view bar */
+  .viewbar {
+    height: 44px;
+    flex: 0 0 44px;
+    background: #101418;
+    border-bottom: 1px solid var(--line-1);
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .tab {
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 10px;
+    border-radius: 3px;
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .tab em { font-style: normal; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); line-height: 1; }
+  .tab.active { background: var(--selected-bg); color: var(--accent); font-weight: 500; }
+  .tab.active em { color: #f7a17e; }
+  .viewbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .ghost {
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 9px;
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+    color: var(--text-2);
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .ghost kbd {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--text-3);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    padding: 1px 4px;
+    line-height: 1.4;
+  }
+
+  .work { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  /* canvas */
+  .canvas {
+    position: relative;
+    min-width: 0;
+    flex: 0 0 516px;
+    height: 516px;
+    overflow: hidden;
+    background-color: var(--canvas);
+    background-image: radial-gradient(circle, rgba(134, 153, 168, .22) 1px, transparent 1px);
+    background-size: 16px 16px;
+    background-position: 6px 6px;
+  }
+  .canvas-head { position: absolute; left: 22px; top: 16px; z-index: 5; }
+  .canvas-head h1 { margin: 0; font-size: 20px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; color: var(--text-1); }
+  .canvas-head p { margin: 4px 0 0; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+  .canvas-tools {
+    position: absolute;
+    right: 20px; top: 17px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    height: 28px;
+    padding: 0 4px;
+    border: 1px solid var(--line-1);
+    border-radius: 3px;
+    background: rgba(16, 20, 24, .92);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-3);
+  }
+  .canvas-tools span { height: 22px; min-width: 24px; display: inline-grid; place-items: center; padding: 0 4px; }
+  .canvas-tools .sep { width: 1px; min-width: 1px; height: 14px; background: var(--line-1); padding: 0; }
+  .canvas-tools kbd { font-family: var(--font-mono); font-size: 9px; color: var(--text-3); padding: 1px 3px; border: 1px solid var(--line-2); border-radius: 2px; margin-left: 3px; }
+
+  .edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+  .node {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--node);
+    border: 1px solid var(--line-2);
+    border-radius: 5px;
+    color: var(--text-1);
+    z-index: 2;
+  }
+  .node .ico { color: var(--text-3); flex: 0 0 auto; }
+  .node .name { font-size: 12px; font-weight: 500; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .node .num { margin-left: auto; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); line-height: 1; }
+
+  .node-root {
+    left: 80px; top: 227px;
+    width: 244px; height: 62px;
+    padding: 0 12px 0 10px;
+    border-color: var(--line-3);
+    border-radius: 6px;
+    background: #151b20;
+    gap: 9px;
+  }
+  .root-mark {
+    width: 32px; height: 32px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    display: grid; place-items: center;
+    color: var(--accent-2);
+    background: #11161a;
+    flex: 0 0 32px;
+  }
+  .root-text { min-width: 0; }
+  .root-name { font-size: 14px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; white-space: nowrap; }
+  .root-meta { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-top: 2px; line-height: 1.3; }
+
+  .dot-port {
+    position: absolute;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    left: -3.5px; top: 50%;
+    transform: translateY(-50%);
+  }
+  .dot-port.right { left: auto; right: -3.5px; }
+
+  .node-branch {
+    left: 500px;
+    width: 220px; height: 38px;
+    padding: 0 10px 0 9px;
+    gap: 7px;
+  }
+  .node-branch .ico { color: var(--text-3); }
+  .b1 { top: 95px; }
+  .b2 { top: 167px; }
+  .b3 { top: 239px; }
+  .b4 { top: 311px; }
+  .b5 { top: 383px; }
+  .b1 .dot-port.left { background: #e07a5f; }
+  .b2 .dot-port.left { background: #e0b04a; }
+  .b3 .dot-port.left { background: #8fae7a; }
+  .b4 .dot-port.left { background: #4fa6a6; }
+  .b5 .dot-port.left { background: #6e93d6; }
+
+  .node-file {
+    left: 880px;
+    width: 240px; height: 36px;
+    padding: 0 10px 0 9px;
+    gap: 7px;
+    border-radius: 4px;
+  }
+  .node-file .ext {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    line-height: 1;
+    color: var(--text-3);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    padding: 3px 4px 2px;
+    flex: 0 0 auto;
+  }
+  .f1 { top: 54px; }
+  .f2 { top: 96px; }
+  .f3 { top: 138px; }
+  .node-file.selected { background: var(--selected-bg); border-color: #3c4854; }
+  .node-file.selected .name { color: #fff; }
+  .node-file.selected .status { font-family: var(--font-mono); font-size: 9.5px; color: var(--success); margin-left: auto; }
+  .corner {
+    position: absolute;
+    width: 7px; height: 7px;
+    border: 0 solid var(--accent);
+    pointer-events: none;
+  }
+  .corner.tl { left: -3px; top: -3px; border-left-width: 2px; border-top-width: 2px; }
+  .corner.tr { right: -3px; top: -3px; border-right-width: 2px; border-top-width: 2px; }
+  .corner.bl { left: -3px; bottom: -3px; border-left-width: 2px; border-bottom-width: 2px; }
+  .corner.br { right: -3px; bottom: -3px; border-right-width: 2px; border-bottom-width: 2px; }
+
+  /* signal strip */
+  .signals {
+    position: absolute;
+    left: 20px; bottom: 20px;
+    width: 566px;
+    height: 78px;
+    z-index: 5;
+    background: rgba(16, 20, 24, .96);
+    border: 1px solid var(--line-1);
+    border-radius: 4px;
+    padding: 9px 12px 10px;
+  }
+  .signals-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+  .signals-head b { font-size: 10.5px; font-weight: 500; color: var(--text-3); letter-spacing: .04em; }
+  .signals-head span { font-family: var(--font-mono); font-size: 9.5px; color: var(--line-3); }
+  .signal-list { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0; }
+  .signal { padding: 0 12px; border-left: 1px solid var(--line-1); min-width: 0; }
+  .signal:first-child { padding-left: 0; border-left: 0; }
+  .signal .time { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); display: flex; align-items: center; gap: 5px; margin-bottom: 2px; }
+  .signal .time i { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+  .signal.s2 .time i { background: var(--accent-2); }
+  .signal.s3 .time i { background: var(--danger); }
+  .signal .what { font-size: 10.5px; line-height: 1.4; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .minimap {
+    position: absolute;
+    right: 20px; bottom: 20px;
+    width: 152px; height: 86px;
+    z-index: 5;
+    background: #101418;
+    border: 1px solid var(--line-1);
+    border-radius: 4px;
+    padding: 8px;
+  }
+  .minimap svg { width: 100%; height: 100%; }
+
+  /* inspector */
+  .inspector {
+    min-width: 0;
+    background: var(--panel);
+    border-left: 1px solid var(--line-1);
+    padding: 14px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .insp-kicker { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-3); margin-bottom: 8px; }
+  .insp-kicker kbd { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); border: 1px solid var(--line-2); border-radius: 2px; padding: 2px 5px; }
+  .insp-title { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; color: var(--text-1); }
+  .insp-path { margin-top: 4px; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tags { display: flex; align-items: center; gap: 7px; margin-top: 9px; }
+  .tag { height: 21px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 2px; font-size: 10.5px; line-height: 1; border: 1px solid var(--line-2); color: var(--text-2); background: #12161a; }
+  .tag.ok { color: var(--success); border-color: #2e5d50; }
+  .tag.mono { font-family: var(--font-mono); font-size: 9.5px; }
+
+  .facts {
+    display: grid;
+    grid-template-columns: .9fr 1fr 1.1fr;
+    gap: 0;
+    margin-top: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line-1);
+    border-bottom: 1px solid var(--line-1);
+  }
+  .fact { padding: 0 10px; border-left: 1px solid var(--line-1); min-width: 0; }
+  .fact:first-child { padding-left: 0; border-left: 0; }
+  .fact .k { font-size: 10px; color: var(--text-3); line-height: 1.3; margin-bottom: 2px; }
+  .fact .v { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-1); white-space: nowrap; }
+
+  .preview {
+    margin-top: 11px;
+    border: 1px solid var(--line-1);
+    border-radius: 4px;
+    background: #101418;
+    padding: 9px;
+    min-height: 0;
+  }
+  .paper {
+    background: #f7f4ec;
+    color: #1b1d1b;
+    border-radius: 2px;
+    padding: 14px 14px 11px;
+    height: 296px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, .28);
+  }
+  .paper .doc-title { font-size: 16px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; }
+  .paper .doc-sub { margin-top: 2px; padding-bottom: 8px; border-bottom: 1px solid #d9d4c7; font-size: 9.5px; color: #676155; }
+  .paper .sec { padding-top: 7px; }
+  .paper .sec h4 { margin: 0 0 2px; font-size: 10.5px; line-height: 1.4; font-weight: 600; }
+  .paper .sec p { margin: 0; font-size: 9.5px; line-height: 1.6; color: #4f4b42; }
+  .paper .foot { margin-top: auto; padding-top: 6px; display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 8.5px; color: #6a6255; }
+
+  .readings { margin-top: 11px; border-top: 1px solid var(--line-1); padding-top: 10px; display: grid; gap: 9px; }
+  .reading { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
+  .reading .r-label { font-size: 10.5px; color: var(--text-3); }
+  .reading .r-value { font-family: var(--font-mono); font-size: 10px; color: var(--text-1); }
+  .ticks { grid-column: 1 / -1; display: flex; gap: 3px; height: 8px; align-items: stretch; }
+  .ticks i { flex: 1; background: var(--line-2); border-radius: 1px; }
+  .ticks i.blue { background: var(--accent-2); }
+  .ticks i.orange { background: var(--accent); }
+  .mcp-line {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid var(--line-1);
+    font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3);
+  }
+  .mcp-line .online { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-family: var(--font-ui); font-size: 10.5px; }
+  .mcp-line .online i { width: 5px; height: 5px; border-radius: 50%; background: var(--success); }
+
+  .actions { margin-top: auto; padding-top: 12px; display: flex; gap: 8px; }
+  .primary-btn {
+    flex: 1;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 3px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .primary-btn kbd {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 500;
+    padding: 2px 5px;
+    border-radius: 2px;
+    background: rgba(16, 19, 22, .14);
+    color: var(--on-accent);
+  }
+  .secondary-btn {
+    width: 38px; height: 38px;
+    display: grid; place-items: center;
+    border: 1px solid var(--line-3);
+    border-radius: 3px;
+    color: var(--text-2);
+    background: #11161a;
+  }
+  /* bottom control deck */
+  .dock {
+    flex: 0 0 300px;
+    height: 300px;
+    background: var(--panel);
+    border-top: 1px solid var(--line-1);
+    display: grid;
+    grid-template-columns: 264px 420px 1fr;
+    min-height: 0;
+  }
+  .dock-col { min-width: 0; min-height: 0; padding: 14px 16px; display: flex; flex-direction: column; }
+  .dock-col + .dock-col { border-left: 1px solid var(--line-1); }
+  .dock-col.id { padding-left: 18px; }
+  .dock-col.preview-col { padding: 12px 14px; }
+  .dock-col.readout-col { padding: 14px 20px; }
+  .dock .insp-kicker { margin-bottom: 7px; }
+  .dock .insp-title { font-size: 17px; }
+  .dock .tags { margin-top: 8px; }
+  .dock .facts { margin-top: 10px; padding: 9px 0; grid-template-columns: .8fr 1fr 1.15fr; }
+  .dock .facts .fact .v { font-size: 10px; }
+  .dock .actions { margin-top: auto; padding-top: 12px; }
+  .dock .primary-btn { height: 36px; }
+  .dock .secondary-btn { height: 36px; width: 36px; }
+
+  .dock-preview-frame {
+    flex: 1;
+    min-height: 0;
+    border: 1px solid var(--line-1);
+    border-radius: 4px;
+    background: #101418;
+    padding: 8px;
+    display: flex;
+  }
+  .dock-preview-frame .paper {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 14px 16px 10px;
+  }
+  .dock-preview-frame .paper .doc-title { font-size: 17px; }
+  .dock-preview-frame .paper .doc-sub { margin-top: 2px; padding-bottom: 7px; font-size: 9.5px; }
+  .dock-preview-frame .paper .sec { padding-top: 6px; }
+  .dock-preview-frame .paper .sec h4 { font-size: 10.5px; margin-bottom: 1px; }
+  .dock-preview-frame .paper .sec p { font-size: 10px; line-height: 1.62; }
+  .dock-preview-frame .paper .foot { padding-top: 5px; font-size: 8px; }
+
+  .deck-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+  .deck-head b { font-size: 10.5px; font-weight: 500; color: var(--text-3); letter-spacing: .04em; }
+  .deck-head span { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); }
+  .read-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .read-grid .reading { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; }
+  .read-grid .r-label { font-size: 11px; color: var(--text-3); }
+  .read-grid .r-value { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-1); white-space: nowrap; }
+  .read-grid .ticks { display: flex; gap: 3px; height: 8px; grid-column: 1 / -1; }
+  .read-grid .ticks i { flex: 1; background: var(--line-2); border-radius: 1px; }
+  .read-grid .ticks i.blue { background: var(--accent-2); }
+  .read-grid .ticks i.orange { background: var(--accent); }
+
+  .deck-mcp {
+    margin-top: 12px;
+    padding-top: 9px;
+    border-top: 1px solid var(--line-1);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .deck-mcp .online { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-ui); font-size: 10.5px; color: var(--text-2); }
+  .deck-mcp .online i { width: 5px; height: 5px; border-radius: 50%; background: var(--success); }
+  .deck-activity { margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--line-1); }
+  .deck-activity .da-head { font-size: 10.5px; color: var(--text-3); letter-spacing: .04em; margin-bottom: 7px; }
+  .deck-activity .signal-list { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .deck-activity .signal { padding: 0 12px; }
+  .deck-activity .signal:first-child { padding-left: 0; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="cmdbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      图络
+    </div>
+    <span class="cmd-sep"></span>
+    <div class="cmd-path">
+      <b>滨河公园更新设计</b>
+      <span class="slash">/</span>
+      <span>画布</span>
+    </div>
+
+    <div class="cmd-readouts">
+      <span>条目 24</span>
+      <span>同步 14:32</span>
+      <span class="live"><i></i>MCP 在线</span>
+      <span class="cmd-kbd"><kbd>Ctrl K</kbd> 命令</span>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="rail" aria-label="主导航">
+      <span class="rail-btn" title="工作台" aria-label="工作台">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2.4" y="2.4" width="5.2" height="5.2" rx=".6"/><rect x="10.4" y="2.4" width="5.2" height="5.2" rx=".6"/><rect x="2.4" y="10.4" width="5.2" height="5.2" rx=".6"/><rect x="10.4" y="10.4" width="5.2" height="5.2" rx=".6"/></svg>
+      </span>
+      <span class="rail-btn active" title="项目" aria-label="项目">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.3 5.4c0-.6.5-1.1 1.1-1.1h3l1.5 1.6h6.1c.6 0 1.1.5 1.1 1.1v5.6c0 .6-.5 1.1-1.1 1.1H3.4c-.6 0-1.1-.5-1.1-1.1V5.4Z"/></svg>
+      </span>
+      <span class="rail-btn" title="全局搜索" aria-label="全局搜索">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7.8" cy="7.8" r="4.6"/><path d="m11.3 11.3 3.5 3.5"/></svg>
+      </span>
+      <span class="rail-sep"></span>
+      <span class="rail-btn" title="资料库" aria-label="资料库">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3.4 3.4h4V14.6h-4zM9 3.4h5.6V14.6H9z"/></svg>
+      </span>
+      <span class="rail-btn" title="知识库" aria-label="知识库">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.7 4.2c2-.5 3.8-.2 6.3 1.1 2.5-1.3 4.3-1.6 6.3-1.1v9.9c-2-.5-3.8-.2-6.3 1.1-2.5-1.3-4.3-1.6-6.3-1.1V4.2Z"/><path d="M9 5.3v9.9"/></svg>
+      </span>
+      <span class="rail-btn" title="项目地图" aria-label="项目地图">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="m2.5 4.4 4.4-1.4 4.2 1.4 4.4-1.4v10.6l-4.4 1.4-4.2-1.4-4.4 1.4V4.4ZM6.9 3v10.6M11.1 4.4v10.6"/></svg>
+      </span>
+      <span class="rail-btn" title="通讯录" aria-label="通讯录">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="9" cy="6.9" r="2.5"/><path d="M4.4 14.5c.6-2.3 2.4-3.5 4.6-3.5s4 1.2 4.6 3.5"/></svg>
+      </span>
+      <span class="rail-btn" title="智能体" aria-label="智能体">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="3.5" y="5.5" width="11" height="8.4" rx="1.6"/><path d="M9 2.8v2.7M6.9 9.4h.01M11.1 9.4h.01" stroke-linecap="round"/><path d="M2.4 9.4v2M15.6 9.4v2" stroke-linecap="round"/></svg>
+      </span>
+      <span class="rail-spacer"></span>
+      <span class="rail-btn" title="设置 Ctrl+," aria-label="设置">
+        <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><circle cx="9" cy="9" r="2.3"/><path d="M9 2.4v1.4M9 14.2v1.4M15.6 9h-1.4M3.8 9H2.4M13.7 4.3l-1 1M5.3 12.7l-1 1M13.7 13.7l-1-1M5.3 5.3l-1-1"/></svg>
+      </span>
+    </aside>
+
+    <div class="main">
+      <div class="viewbar">
+        <span class="tab active">画布</span>
+        <span class="tab">任务 <em>4</em></span>
+        <span class="tab">审查 <em>3</em></span>
+        <span class="tab">时间线</span>
+        <span class="tab">信息</span>
+        <div class="viewbar-right">
+          <span class="ghost">全部类型
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="m3 4.5 3 3 3-3"/></svg>
+          </span>
+          <span class="ghost">＋ 新建 <kbd>N</kbd></span>
+        </div>
+      </div>
+
+      <div class="work">
+        <section class="canvas" aria-label="项目画布">
+          <div class="canvas-head">
+            <h1>滨河公园更新设计</h1>
+            <p>D:\项目\2026\滨河公园更新设计 · 24 个条目</p>
+          </div>
+
+          <div class="canvas-tools" aria-label="画布视图控制">
+            <span>−</span>
+            <span>100%</span>
+            <span>＋</span>
+            <span class="sep"></span>
+            <span>适应 <kbd>Shift 1</kbd></span>
+          </div>
+
+          <svg class="edges" viewBox="0 0 1392 516" aria-hidden="true">
+            <!-- root to branches, orthogonal with 6px elbows -->
+            <path d="M324 258 H412 Q418 258 418 252 V120 Q418 114 424 114 H500" fill="none" stroke="#5e97c7" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M324 258 H412 Q418 258 418 252 V192 Q418 186 424 186 H500" fill="none" stroke="#323c45" stroke-width="1.25"/>
+            <path d="M324 258 H500" fill="none" stroke="#323c45" stroke-width="1.25"/>
+            <path d="M324 258 H412 Q418 258 418 264 V324 Q418 330 424 330 H500" fill="none" stroke="#323c45" stroke-width="1.25"/>
+            <path d="M324 258 H412 Q418 258 418 264 V396 Q418 402 424 402 H500" fill="none" stroke="#323c45" stroke-width="1.25"/>
+            <!-- branch 01 to files -->
+            <path d="M720 114 H788 Q794 114 794 108 V78 Q794 72 800 72 H880" fill="none" stroke="#f26b3a" stroke-width="1.6"/>
+            <path d="M720 114 H880" fill="none" stroke="#323c45" stroke-width="1.25"/>
+            <path d="M720 114 H788 Q794 114 794 120 V150 Q794 156 800 156 H880" fill="none" stroke="#323c45" stroke-width="1.25"/>
+          </svg>
+
+          <!-- root -->
+          <div class="node node-root">
+            <span class="root-mark" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.3 5.4c0-.6.5-1.1 1.1-1.1h3l1.5 1.6h6.1c.6 0 1.1.5 1.1 1.1v5.6c0 .6-.5 1.1-1.1 1.1H3.4c-.6 0-1.1-.5-1.1-1.1V5.4Z"/></svg>
+            </span>
+            <div class="root-text">
+              <div class="root-name">滨河公园更新设计</div>
+              <div class="root-meta">24 条目 · 5 分支 · 2026.12</div>
+            </div>
+            <span class="dot-port right" style="background:#5e97c7"></span>
+          </div>
+
+          <!-- branches -->
+          <div class="node node-branch b1">
+            <span class="dot-port left"></span>
+            <span class="ico" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M2 4.5c0-.6.4-1 1-1h2.8l1.4 1.5h4.8c.6 0 1 .4 1 1v4.8c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.5Z"/></svg>
+            </span>
+            <span class="name">01 汇报材料</span>
+            <span class="num">7</span>
+          </div>
+          <div class="node node-branch b2">
+            <span class="dot-port left"></span>
+            <span class="ico" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M2 4.5c0-.6.4-1 1-1h2.8l1.4 1.5h4.8c.6 0 1 .4 1 1v4.8c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.5Z"/></svg>
+            </span>
+            <span class="name">02 现状调研</span>
+            <span class="num">5</span>
+          </div>
+          <div class="node node-branch b3">
+            <span class="dot-port left"></span>
+            <span class="ico" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M2 4.5c0-.6.4-1 1-1h2.8l1.4 1.5h4.8c.6 0 1 .4 1 1v4.8c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.5Z"/></svg>
+            </span>
+            <span class="name">03 方案图</span>
+            <span class="num">6</span>
+          </div>
+          <div class="node node-branch b4">
+            <span class="dot-port left"></span>
+            <span class="ico" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M2 4.5c0-.6.4-1 1-1h2.8l1.4 1.5h4.8c.6 0 1 .4 1 1v4.8c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.5Z"/></svg>
+            </span>
+            <span class="name">04 审查意见</span>
+            <span class="num">4</span>
+          </div>
+          <div class="node node-branch b5">
+            <span class="dot-port left"></span>
+            <span class="ico" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M2 4.5c0-.6.4-1 1-1h2.8l1.4 1.5h4.8c.6 0 1 .4 1 1v4.8c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.5Z"/></svg>
+            </span>
+            <span class="name">05 交付</span>
+            <span class="num">2</span>
+          </div>
+
+          <!-- files -->
+          <div class="node node-file f1 selected">
+            <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+            <span class="ext">DOCX</span>
+            <span class="name">汇报稿 v3.docx</span>
+            <span class="status">定稿</span>
+          </div>
+          <div class="node node-file f2">
+            <span class="ext">DOCX</span>
+            <span class="name">汇报稿 v2.docx</span>
+          </div>
+          <div class="node node-file f3">
+            <span class="ext">PPTX</span>
+            <span class="name">汇报PPT.pptx</span>
+          </div>
+
+        </section>
+
+        <section class="dock" aria-label="检查与控制台">
+          <div class="dock-col id">
+            <div class="insp-kicker"><span>选中文件</span><kbd>P</kbd></div>
+            <h2 class="insp-title">汇报稿 v3.docx</h2>
+            <div class="insp-path">01 汇报材料\汇报稿 v3.docx</div>
+            <div class="tags">
+              <span class="tag ok">定稿</span>
+              <span class="tag mono">版本 3 / 3</span>
+            </div>
+
+            <div class="facts">
+              <div class="fact"><div class="k">类型</div><div class="v">DOCX</div></div>
+              <div class="fact"><div class="k">大小</div><div class="v">2.4 MB</div></div>
+              <div class="fact"><div class="k">修改</div><div class="v">今天 14:32</div></div>
+            </div>
+
+            <div class="actions">
+              <span class="primary-btn">打开文件 <kbd>Enter</kbd></span>
+              <span class="secondary-btn" aria-label="在文件夹中显示">
+                <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2.3 5.4c0-.6.5-1.1 1.1-1.1h3l1.5 1.6h6.1c.6 0 1.1.5 1.1 1.1v5.6c0 .6-.5 1.1-1.1 1.1H3.4c-.6 0-1.1-.5-1.1-1.1V5.4Z"/></svg>
+              </span>
+            </div>
+          </div>
+
+          <div class="dock-col preview-col">
+            <div class="dock-preview-frame">
+              <div class="paper">
+                <div class="doc-title">滨河公园更新设计</div>
+                <div class="doc-sub">方案汇报 · 2026.12</div>
+                <div class="sec">
+                  <h4>一、项目定位</h4>
+                  <p>以滨水慢行系统串联三个片区，形成连续、开放的公共岸线。</p>
+                </div>
+                <div class="sec">
+                  <h4>二、现状问题</h4>
+                  <p>东入口人车混行；中段驳岸缺少停留节点；夜间照明不足。</p>
+                </div>
+                <div class="sec">
+                  <h4>三、更新策略</h4>
+                  <p>东入口改为次要人行口，主入口西移，并增设雨水花园。</p>
+                </div>
+                <div class="sec">
+                  <h4>四、分期实施</h4>
+                  <p>一期完成西段慢行道与入口广场，二期贯通中段栈桥。</p>
+                </div>
+                <div class="foot"><span>DOCX · 2.4 MB</span><span>14:32</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="dock-col readout-col">
+            <div class="deck-head"><b>读数与状态</b><span>同步于 14:32</span></div>
+            <div class="read-grid">
+              <div class="reading">
+                <span class="r-label">审查进度</span><span class="r-value">2 / 3 通过 · 1 待核</span>
+                <div class="ticks"><i class="blue"></i><i class="blue"></i><i class="blue"></i><i class="blue"></i><i class="blue"></i><i class="blue"></i><i class="blue"></i><i class="blue"></i><i></i><i></i><i></i><i></i></div>
+              </div>
+              <div class="reading">
+                <span class="r-label">任务</span><span class="r-value">4 进行中 · 1 逾期</span>
+                <div class="ticks"><i class="blue"></i><i class="blue"></i><i class="blue"></i><i class="blue"></i><i class="orange"></i><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+            </div>
+
+            <div class="deck-mcp">
+              <span>MCP 127.0.0.1:3921</span>
+              <span class="online"><i></i>在线</span>
+              <span>条目 24 · 5 分支</span>
+            </div>
+
+            <div class="deck-activity">
+              <div class="da-head">最近活动</div>
+              <div class="signal-list">
+                <div class="signal s1">
+                  <div class="time"><i></i>14:32</div>
+                  <div class="what">汇报稿 v3.docx 标记为定稿</div>
+                </div>
+                <div class="signal s2">
+                  <div class="time"><i></i>13:10</div>
+                  <div class="what">审查记录-12.18.md 待核</div>
+                </div>
+                <div class="signal s3">
+                  <div class="time"><i></i>09:24</div>
+                  <div class="what">任务「补充现状照片」已逾期</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

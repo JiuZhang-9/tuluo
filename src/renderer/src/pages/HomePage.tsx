@@ -202,28 +202,28 @@ export function HomePage(): React.JSX.Element {
                   value: projects.length,
                   hint: `最近打开 ${recent[0]?.name ?? '—'}`,
                   Icon: FolderKanban,
-                  color: '#6ea8fe'
+                  color: 'var(--accent)'
                 },
                 {
                   label: '待办',
                   value: summary.todo.length,
                   hint: `逾期 ${summary.overdue.length} 项`,
                   Icon: ListTodo,
-                  color: '#f0b86e'
+                  color: 'var(--warning)'
                 },
                 {
                   label: '待审',
                   value: summary.pendingReviews.length,
                   hint: `累计审查 ${summary.reviews.length} 条`,
                   Icon: ClipboardCheck,
-                  color: '#c792ea'
+                  color: 'var(--accent-2)'
                 },
                 {
                   label: '交付记录',
                   value: summary.deliveries,
                   hint: '打包交付自动留痕',
                   Icon: CheckCircle2,
-                  color: '#3ddc97'
+                  color: 'var(--success)'
                 }
               ].map(({ label, value, hint, Icon, color }) => (
                 <div key={label} className="card relative p-4">

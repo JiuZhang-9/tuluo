@@ -71,7 +71,7 @@ export function XlsxViewer({ filePath }: { filePath: string }): React.JSX.Elemen
         </div>
       ) : null}
       <div
-        className="xlsx-body max-h-full w-full overflow-auto rounded-lg bg-white p-1 text-black"
+        className="xlsx-body max-h-full w-full overflow-auto rounded-lg bg-[#ffffff] p-1 text-[#1c212b]"
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </div>

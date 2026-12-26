@@ -18,12 +18,12 @@ const TYPE_LABEL: Record<LibraryType, string> = {
 }
 
 const TYPE_COLOR: Record<LibraryType, string> = {
-  standard: '#6ea8fe',
-  template: '#f0b86e',
-  data: '#3ddc97',
-  image: '#ff7b8a',
-  case: '#c792ea',
-  other: '#8a91a3'
+  standard: 'var(--accent)',
+  template: 'var(--warning)',
+  data: 'var(--success)',
+  image: 'var(--danger)',
+  case: 'var(--accent-2)',
+  other: 'var(--text-muted)'
 }
 
 function kindForPath(filePath: string | undefined): NodeKind {
@@ -253,9 +253,9 @@ export function LibraryPage(): React.JSX.Element {
   }, [items])
 
   const STATUS_LABEL: Record<NonNullable<LibraryItem['status']>, { label: string; color: string }> = {
-    active: { label: '在用', color: '#3ddc97' },
-    replaced: { label: '被替代', color: '#f0b86e' },
-    stopped: { label: '已停止', color: '#ff7b8a' }
+    active: { label: '在用', color: 'var(--success)' },
+    replaced: { label: '被替代', color: 'var(--warning)' },
+    stopped: { label: '已停止', color: 'var(--danger)' }
   }
 
   return (
@@ -350,7 +350,7 @@ export function LibraryPage(): React.JSX.Element {
             </div>
           ) : (
             <table className="w-full border-collapse text-left">
-              <thead className="sticky top-0 z-10 bg-[#12161e]/95 backdrop-blur">
+              <thead className="sticky top-0 z-10 bg-panel/95">
                 <tr className="text-[10px] text-dim">
                   {['资料', '类型 / 分类', '状态', '更新时间', ''].map((label) => (
                     <th key={label} className="border-b border-white/[0.06] px-4 py-2.5 font-normal">

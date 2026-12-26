@@ -45,14 +45,14 @@ export function Toast(): React.JSX.Element | null {
         const Icon =
           toast.kind === 'error' ? AlertCircle : toast.kind === 'success' ? CheckCircle2 : Info
         const color =
-          toast.kind === 'error' ? '#ff7b8a' : toast.kind === 'success' ? '#3ddc97' : '#6ea8fe'
+          toast.kind === 'error' ? 'var(--danger)' : toast.kind === 'success' ? 'var(--success)' : 'var(--accent)'
         return (
           <div
             key={toast.id}
             className={`toast ${toast.kind} ${toast.closing ? 'is-closing' : ''}`}
           >
             <Icon size={15} style={{ color }} />
-            <span className="text-[#d5d9e3]">{toast.text}</span>
+            <span className="text-text">{toast.text}</span>
             <button
               className="ml-1 grid h-5 w-5 place-items-center rounded text-dim transition-colors hover:bg-white/8 hover:text-text"
               title="关闭提示"

@@ -1,6 +1,7 @@
 """Generate the TuLuo app icon from scratch (no external image libraries).
 
-Outputs build/icon.png (512x512) and build/icon.ico (16..256).
+New flat mark (2026 redesign): cobalt tile + white three-node graph + highlighter center.
+Outputs build/icon.png (1024x1024) and build/icon.ico (16..256).
 Run: python scripts/make_icon.py
 """
 
@@ -34,127 +35,80 @@ def seg_dist(px, py, ax, ay, bx, by):
     wy = py - ay
     denom = vx * vx + vy * vy
     t = 0.0 if denom == 0 else max(0.0, min(1.0, (wx * vx + wy * vy) / denom))
-    dx = px - (ax + vx * t)
-    dy = py - (ay + vy * t)
-    return math.hypot(dx, dy)
+    return math.hypot(px - (ax + vx * t), py - (ay + vy * t))
 
 
 def main():
     S = BASE
     buf = bytearray(S * S * 4)
+    left, top, right, bottom = 40, 40, S - 40, S - 40
+    radius = S * 0.215
+    bg = (44, 85, 217)
+    white = (255, 253, 247)
+    marker = (242, 214, 75)
 
-    left, top, right, bottom = 16, 16, S - 16, S - 16
-    radius = S * 0.225
-
-    # Background rounded square with a vertical gradient and a soft teal glow.
-    for y in range(S):
-        t = y / (S - 1)
-        top_color = (30, 41, 54)
-        bottom_color = (14, 20, 27)
-        base = tuple(int(top_color[i] * (1 - t) + bottom_color[i] * t) for i in range(3))
-        for x in range(S):
-            if not rounded_rect_inside(x, y, left, top, right, bottom, radius):
-                continue
-            glow = math.exp(-(((x - S * 0.28) ** 2 + (y - S * 0.22) ** 2) / (2 * (S * 0.28) ** 2)))
-            glow = min(1.0, glow * 0.55)
-            color = blend(base, (61, 220, 151), glow * 0.20)
-            edge = min(x - left, y - top, right - x, bottom - y)
-            border_alpha = 0.0
-            if edge < 4:
-                border_alpha = 0.0
-            idx = (y * S + x) * 4
-            buf[idx] = color[0]
-            buf[idx + 1] = color[1]
-            buf[idx + 2] = color[2]
-            buf[idx + 3] = 255
-
-    # Faint inner border.
     for y in range(S):
         for x in range(S):
             if not rounded_rect_inside(x, y, left, top, right, bottom, radius):
                 continue
-            inside_inner = rounded_rect_inside(x, y, left + 6, top + 6, right - 6, bottom - 6, radius - 6)
-            if inside_inner:
-                continue
             idx = (y * S + x) * 4
-            color = blend((buf[idx], buf[idx + 1], buf[idx + 2]), (127, 240, 191), 0.22)
-            buf[idx], buf[idx + 1], buf[idx + 2] = color
+            buf[idx], buf[idx + 1], buf[idx + 2], buf[idx + 3] = bg[0], bg[1], bg[2], 255
+
+    def fill_pixels(x0, x1, y0, y1, color, alpha=1.0, inside=None):
+        for y in range(max(0, int(y0)), min(S, int(y1))):
+            for x in range(max(0, int(x0)), min(S, int(x1))):
+                if inside is not None and not inside(x + 0.5, y + 0.5):
+                    continue
+                idx = (y * S + x) * 4
+                cov = alpha * (inside.cov(x + 0.5, y + 0.5) if inside is not None and hasattr(inside, "cov") else 1.0)
+                if cov <= 0:
+                    continue
+                c = blend((buf[idx], buf[idx + 1], buf[idx + 2]), color, min(1.0, cov))
+                buf[idx], buf[idx + 1], buf[idx + 2] = c
+                buf[idx + 3] = 255
 
     def draw_line(ax, ay, bx, by, width, color, alpha=1.0):
         pad = width + 2
-        x0 = max(0, int(min(ax, bx) - pad))
-        x1 = min(S, int(max(ax, bx) + pad))
-        y0 = max(0, int(min(ay, by) - pad))
-        y1 = min(S, int(max(ay, by) + pad))
-        for y in range(y0, y1):
-            for x in range(x0, x1):
+        for y in range(max(0, int(min(ay, by) - pad)), min(S, int(max(ay, by) + pad))):
+            for x in range(max(0, int(min(ax, bx) - pad)), min(S, int(max(ax, bx) + pad))):
                 d = seg_dist(x + 0.5, y + 0.5, ax, ay, bx, by)
                 if d > width / 2:
                     continue
-                idx = (y * S + x) * 4
                 cov = min(1.0, (width / 2 - d) + 0.6) * alpha
-                blended = blend((buf[idx], buf[idx + 1], buf[idx + 2]), color, cov)
-                buf[idx], buf[idx + 1], buf[idx + 2] = blended
-                if buf[idx + 3] == 0:
-                    buf[idx + 3] = 255
-
-    def draw_circle(cx, cy, r, color, alpha=1.0, ring=None, ring_width=0.0):
-        pad = r + 3
-        x0 = max(0, int(cx - pad))
-        x1 = min(S, int(cx + pad))
-        y0 = max(0, int(cy - pad))
-        y1 = min(S, int(cy + pad))
-        for y in range(y0, y1):
-            for x in range(x0, x1):
-                d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
-                if ring is not None:
-                    if abs(d - r) > ring_width / 2:
-                        continue
-                    fill = ring
-                else:
-                    if d > r:
-                        continue
-                    fill = color
                 idx = (y * S + x) * 4
-                cov = min(1.0, (r - d if ring is None else ring_width / 2 - abs(d - r)) + 0.6)
-                cov *= alpha
-                blended = blend((buf[idx], buf[idx + 1], buf[idx + 2]), fill, cov)
-                buf[idx], buf[idx + 1], buf[idx + 2] = blended
-                if buf[idx + 3] == 0:
-                    buf[idx + 3] = 255
+                c = blend((buf[idx], buf[idx + 1], buf[idx + 2]), color, min(1.0, cov))
+                buf[idx], buf[idx + 1], buf[idx + 2] = c
+                buf[idx + 3] = 255
 
-    teal = (61, 220, 151)
-    mint = (127, 240, 191)
-    blue = (110, 168, 254)
-    violet = (199, 146, 234)
-    rose = (255, 123, 138)
+    def draw_circle(cx, cy, r, color, alpha=1.0):
+        pad = r + 2
+        for y in range(max(0, int(cy - pad)), min(S, int(cy + pad))):
+            for x in range(max(0, int(cx - pad)), min(S, int(cx + pad))):
+                d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
+                if d > r:
+                    continue
+                cov = min(1.0, (r - d) + 0.6) * alpha
+                idx = (y * S + x) * 4
+                c = blend((buf[idx], buf[idx + 1], buf[idx + 2]), color, min(1.0, cov))
+                buf[idx], buf[idx + 1], buf[idx + 2] = c
+                buf[idx + 3] = 255
 
-    cx, cy = S * 0.335, S * 0.55
-    hub_x = S * 0.475
-    top_x, top_y = S * 0.715, S * 0.315
-    mid_x, mid_y = S * 0.735, S * 0.55
-    bot_x, bot_y = S * 0.715, S * 0.785
-    up_x, up_y = S * 0.49, S * 0.33
-    down_x, down_y = S * 0.49, S * 0.77
+    k = S * 0.029
+    cx, cy = S * 0.5, S * 0.5
+    lx, ly = cx - 7 * k, cy
+    tx, ty = cx + 7 * k, cy - 5.2 * k
+    bx, by = cx + 7 * k, cy + 5.2 * k
+    line_w = S * 0.032
 
-    line_w = S * 0.024
-    draw_line(cx, cy, hub_x, cy, line_w, mint)
-    draw_line(hub_x, cy, top_x, top_y, line_w, teal, 0.95)
-    draw_line(hub_x, cy, mid_x, mid_y, line_w, teal, 0.85)
-    draw_line(hub_x, cy, bot_x, bot_y, line_w, teal, 0.95)
-    draw_line(hub_x, cy, up_x, up_y, line_w, blue, 0.75)
-    draw_line(hub_x, cy, down_x, down_y, line_w, rose, 0.65)
+    draw_line(lx, ly, cx, cy, line_w, white)
+    draw_line(cx, cy, tx, ty, line_w, white)
+    draw_line(cx, cy, bx, by, line_w, white)
 
-    draw_circle(cx, cy, S * 0.082, teal)
-    draw_circle(cx, cy, S * 0.082, None, 1.0, ring=mint, ring_width=S * 0.012)
-    draw_circle(hub_x, cy, S * 0.043, (14, 26, 22), ring=mint, ring_width=S * 0.011)
-    draw_circle(top_x, top_y, S * 0.055, blue)
-    draw_circle(mid_x, mid_y, S * 0.055, teal)
-    draw_circle(bot_x, bot_y, S * 0.055, violet)
-    draw_circle(up_x, up_y, S * 0.038, mint, 0.95)
-    draw_circle(down_x, down_y, S * 0.038, rose, 0.9)
+    draw_circle(lx, ly, S * 0.066, white)
+    draw_circle(cx, cy, S * 0.062, marker)
+    draw_circle(tx, ty, S * 0.066, white)
+    draw_circle(bx, by, S * 0.066, white)
 
-    # Downsample 1024 -> 512 with a 2x2 box filter.
     def resize(sw, sh, dw, dh):
         out = bytearray(dw * dh * 4)
         for dy in range(dh):
@@ -187,7 +141,7 @@ def main():
         stride = width * 4
         for y in range(height):
             raw.append(0)
-            raw.extend(rgba[y * stride:(y + 1) * stride])
+            raw.extend(rgba[y * stride : (y + 1) * stride])
 
         def chunk(tag, data):
             payload = tag + data
@@ -206,10 +160,7 @@ def main():
     sizes = [16, 24, 32, 48, 64, 128, 256]
     images = []
     for size in sizes:
-        if size == OUT_SIZE:
-            data = base_img
-        else:
-            data = resize(OUT_SIZE, OUT_SIZE, size, size)
+        data = base_img if size == OUT_SIZE else resize(OUT_SIZE, OUT_SIZE, size, size)
         images.append((size, png_bytes(size, size, data)))
 
     header = struct.pack("<HHH", 0, 1, len(images))

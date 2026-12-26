@@ -18,9 +18,42 @@ import {
 import type { SyncStatus } from '@shared/types'
 import { ConfirmDialog } from '../components/Dialog'
 import { formatDate } from '../lib/format'
+import { useAppearance, type ThemeChoice } from '../stores/appearance'
 import { useAppStore } from '../store'
 
 const REPO_URL = 'https://github.com/JiuZhang-9/tuluo'
+
+const THEME_OPTIONS: Array<{
+  id: ThemeChoice
+  name: string
+  desc: string
+  colors: string[]
+}> = [
+  {
+    id: 'system',
+    name: '跟随系统',
+    desc: '浅色用白模，深色用声呐',
+    colors: ['#e9eef2', '#2c55d9', '#0e1114', '#f26b3a']
+  },
+  {
+    id: 'maquette',
+    name: '白模 Maquette',
+    desc: '冷白、群青主操作、荧光笔黄',
+    colors: ['#e9eef2', '#ffffff', '#2c55d9', '#f2d64b']
+  },
+  {
+    id: 'sonar',
+    name: '声呐 Sonar',
+    desc: '石墨黑、信号橙、冷钢蓝',
+    colors: ['#0e1114', '#161b20', '#f26b3a', '#5e97c7']
+  },
+  {
+    id: 'folio',
+    name: '案卷 Folio',
+    desc: '暖纸、墨蓝、朱砂、宋体标题',
+    colors: ['#efebe2', '#fffdf7', '#214b63', '#b9462c']
+  }
+]
 
 function Section({
   title,
@@ -32,10 +65,10 @@ function Section({
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <section className="card overflow-hidden">
-      <div className="border-b border-white/[0.06] px-5 py-4">
-        <div className="text-[12.5px] font-medium text-text">{title}</div>
-        {description ? <div className="mt-1 text-[11px] text-dim">{description}</div> : null}
+    <section className="card settings-card overflow-hidden">
+      <div className="border-b border-line px-5 py-4">
+        <div className="text-[13px] font-semibold text-text">{title}</div>
+        {description ? <div className="mt-1 text-[11.5px] leading-relaxed text-dim">{description}</div> : null}
       </div>
       <div className="px-5 py-4">{children}</div>
     </section>
@@ -64,6 +97,12 @@ export function SettingsPage(): React.JSX.Element {
   const canvasAutoFocus = useAppStore((s) => s.canvasAutoFocus)
   const setCanvasAutoFocus = useAppStore((s) => s.setCanvasAutoFocus)
   const notify = useAppStore((s) => s.notify)
+  const theme = useAppearance((s) => s.theme)
+  const dock = useAppearance((s) => s.dock)
+  const canvasView = useAppearance((s) => s.canvasView)
+  const setTheme = useAppearance((s) => s.setTheme)
+  const setDock = useAppearance((s) => s.setDock)
+  const setCanvasView = useAppearance((s) => s.setCanvasView)
   const [opening, setOpening] = useState(false)
   const [sync, setSync] = useState<SyncStatus | null>(null)
   const [syncPassword, setSyncPassword] = useState('')
@@ -209,11 +248,118 @@ export function SettingsPage(): React.JSX.Element {
 
   return (
     <div className="scroll-area h-full">
-      <div className="mx-auto w-full max-w-[860px] px-8 py-9">
-        <h1 className="text-[22px] font-semibold tracking-tight text-text">设置</h1>
-        <p className="mt-1.5 text-[12px] text-muted">版本、更新、数据位置和后续路线。</p>
+      <div className="mx-auto w-full max-w-[920px] px-8 py-8">
+        <div className="page-head-modern">
+          <div>
+            <h1>设置</h1>
+            <p>外观主题、详情栏位置、画布交互、数据位置与加密同步。</p>
+          </div>
+        </div>
 
-        <div className="mt-7 flex flex-col gap-4">
+        <div className="flex flex-col gap-4">
+          <Section title="外观主题" description="三套配色共用同一套布局与组件；跟随系统在浅色时用白模、深色时用声呐，案卷为独立主题。">
+            <div className="theme-grid">
+              {THEME_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className="theme-option"
+                  aria-pressed={theme === option.id}
+                  onClick={() => setTheme(option.id)}
+                >
+                  <span className="opt-colors" aria-hidden="true">
+                    {option.colors.map((color) => (
+                      <span key={color} style={{ background: color }} />
+                    ))}
+                  </span>
+                  <span className="opt-name-row">
+                    <span className="opt-name">{option.name}</span>
+                    <span className="opt-check" aria-hidden="true" />
+                  </span>
+                  <span className="opt-desc">{option.desc}</span>
+                </button>
+              ))}
+            </div>
+          </Section>
+
+          <Section title="布局与画布" description="详情栏位置与画布视图独立于主题，任意主题都可以自由搭配。">
+            <div className="setting-list">
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">详情栏位置</div>
+                  <div className="setting-desc">
+                    底部详情栏列出文件信息、预览和读数状态；右侧检查卡让画布纵向更完整。
+                  </div>
+                </div>
+                <div className="seg" role="group" aria-label="详情栏位置">
+                  <button type="button" aria-pressed={dock === 'bottom'} onClick={() => setDock('bottom')}>
+                    底部
+                  </button>
+                  <button type="button" aria-pressed={dock === 'right'} onClick={() => setDock('right')}>
+                    右侧
+                  </button>
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">画布视图</div>
+                  <div className="setting-desc">
+                    导图是默认视图；文件树是画布的另一种视图，两者共享项目目录、选区与预览。也可以在画布上方切换。
+                  </div>
+                </div>
+                <div className="seg" role="group" aria-label="画布视图">
+                  <button type="button" aria-pressed={canvasView === 'map'} onClick={() => setCanvasView('map')}>
+                    导图
+                  </button>
+                  <button type="button" aria-pressed={canvasView === 'tree'} onClick={() => setCanvasView('tree')}>
+                    文件树
+                  </button>
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">展开 / 收起文件夹时自动聚焦画布</div>
+                  <div className="setting-desc">
+                    打开或收起节点后，画布会平滑缩放到合适视野；关闭后保持当前视野不动，需要时可按 F 聚焦选中节点或整体画布。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={canvasAutoFocus}
+                  aria-label="展开/收起文件夹时自动聚焦画布"
+                  className="app-switch"
+                  onClick={() => setCanvasAutoFocus(!canvasAutoFocus)}
+                >
+                  <span />
+                </button>
+              </div>
+            </div>
+          </Section>
+
+          <Section title="快捷键" description="所有快捷键集中在同一套注册表里，命令面板与帮助面板同步展示。">
+            <div className="setting-list">
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">常用入口</div>
+                  <div className="setting-desc">
+                    命令面板 <kbd>Ctrl+K</kbd> · 快捷键帮助 <kbd>F1</kbd> · 全局搜索 <kbd>Ctrl+Shift+F</kbd> · 打开设置 <kbd>Ctrl+,</kbd>
+                  </div>
+                </div>
+              </div>
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">项目与画布</div>
+                  <div className="setting-desc">
+                    标签 <kbd>Ctrl+1…5</kbd> · 预览开关 <kbd>P</kbd> · 重命名 <kbd>F2</kbd> · 删除 <kbd>Delete</kbd> · 新建文件夹 <kbd>Ctrl+N</kbd> · 返回上一层 <kbd>Alt+←</kbd> · 适应画布 <kbd>Shift+1</kbd>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Section>
+
           <Section title="关于图络" description="以思维导图管理项目与资料，本地优先，文件留在原处。">
             <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-[11.5px]">
               <div>
@@ -266,33 +412,6 @@ export function SettingsPage(): React.JSX.Element {
                   </button>
                 ) : null}
               </div>
-            </div>
-          </Section>
-
-          <Section title="画布与交互" description="控制画布视野和节点交互行为。">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <div className="text-[12px] text-text">展开/收起文件夹时自动聚焦画布</div>
-                <div className="mt-1 text-[10.5px] leading-relaxed text-dim">
-                  打开或收起节点后，画布会平滑缩放到合适视野；关闭后保持当前视野不动，需要时可按 F 聚焦选中节点或整体画布。
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={canvasAutoFocus}
-                aria-label="展开/收起文件夹时自动聚焦画布"
-                className={`relative h-[18px] w-[34px] flex-none rounded-full border transition-colors ${
-                  canvasAutoFocus ? 'border-accent/50 bg-accent/35' : 'border-white/10 bg-white/[0.06]'
-                }`}
-                onClick={() => setCanvasAutoFocus(!canvasAutoFocus)}
-              >
-                <span
-                  className={`absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full transition-all ${
-                    canvasAutoFocus ? 'left-[17px] bg-accent' : 'left-[3px] bg-muted'
-                  }`}
-                />
-              </button>
             </div>
           </Section>
 

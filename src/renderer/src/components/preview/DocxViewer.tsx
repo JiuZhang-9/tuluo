@@ -59,7 +59,7 @@ export function DocxViewer({ filePath }: { filePath: string }): React.JSX.Elemen
       ) : null}
       <div
         ref={bodyRef}
-        className="docx-body w-full overflow-x-auto rounded-lg bg-white text-black"
+        className="docx-body w-full overflow-x-auto rounded-lg bg-[#ffffff] text-[#1c212b]"
         style={{ display: loading || error ? 'none' : 'block' }}
       />
     </div>

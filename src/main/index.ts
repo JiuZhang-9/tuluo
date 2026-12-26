@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, shell } from 'electron'
+import { app, BrowserWindow, Menu, nativeTheme, shell } from 'electron'
 import path from 'node:path'
 import { registerFileProtocol, registerFileScheme } from './protocol'
 import { registerIpc } from './ipc'
@@ -28,7 +28,7 @@ function createWindow(): BrowserWindow {
     minHeight: 680,
     show: false,
     frame: false,
-    backgroundColor: '#0e1116',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1114' : '#e9eef2',
     title: '图络',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

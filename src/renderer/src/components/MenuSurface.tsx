@@ -40,6 +40,17 @@ export function MenuSurface({
   })
 
   useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const first =
+      ref.current?.querySelector<HTMLElement>('.context-item:not(:disabled), .color-dot:not(:disabled)') ??
+      ref.current
+    first?.focus({ preventScroll: true })
+    return () => {
+      if (previous && document.contains(previous)) previous.focus({ preventScroll: true })
+    }
+  }, [])
+
+  useEffect(() => {
     const onDown = (event: MouseEvent): void => {
       if (!ref.current?.contains(event.target as Node)) onClose()
     }

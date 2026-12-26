@@ -123,7 +123,9 @@ export function SearchBox(): React.JSX.Element {
           id="project-search-input"
           className="input w-full pl-8.5 pr-8"
           value={text}
-          placeholder="搜索项目里的文件…"
+          placeholder="搜索项目文件… (Ctrl+F)"
+          title="搜索项目里的文件 · Ctrl+K 打开命令面板"
+          aria-label="搜索项目文件"
           spellCheck={false}
           onChange={(event) => schedule(event.target.value)}
           onFocus={() => {

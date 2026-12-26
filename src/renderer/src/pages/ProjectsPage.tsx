@@ -36,22 +36,22 @@ export function ProjectsPage(): React.JSX.Element {
 
   return (
     <div className="scroll-area h-full">
-      <div className="mx-auto w-full max-w-[1120px] px-8 py-9">
-        <div className="flex items-end justify-between gap-6">
+      <div className="mx-auto w-full max-w-[1120px] px-8 py-8">
+        <div className="page-head-modern">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-tight text-text">项目</h1>
-            <p className="mt-1.5 text-[12px] text-muted">
-              共 {projects.length} 个项目。添加文件夹即可开始，原目录结构不会被修改。
-            </p>
+            <h1>项目</h1>
+            <p>共 {projects.length} 个项目。添加文件夹即可开始，原目录结构不会被修改。</p>
           </div>
-          <button className="btn btn-primary" onClick={() => void createProject()}>
-            <Plus size={15} strokeWidth={2.2} />
-            新建项目
-          </button>
-          <button className="btn" onClick={() => setImportOpen(true)}>
-            <Upload size={14} />
-            导入数据包
-          </button>
+          <div className="page-head-actions">
+            <button className="btn" onClick={() => setImportOpen(true)}>
+              <Upload size={14} />
+              导入数据包
+            </button>
+            <button className="btn btn-primary" onClick={() => void createProject()}>
+              <Plus size={15} strokeWidth={2.2} />
+              新建项目
+            </button>
+          </div>
         </div>
 
         {projects.length === 0 ? (

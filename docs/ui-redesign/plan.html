@@ -1,0 +1,1143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图络 TuLuo · UI 重设计与快捷键体系方案</title>
+<style>
+  :root {
+    --bg: #efeee9;
+    --paper: #fbfaf6;
+    --paper-2: #f4f3ee;
+    --ink: #1d211e;
+    --ink-2: #444b45;
+    --ink-3: #6a716a;
+    --line: #d9d7ce;
+    --line-2: #c4c2b8;
+    --plan-accent: #244b5a;
+    --plan-accent-soft: #e2ecef;
+    --warn: #946616;
+    --warn-bg: #f6eedb;
+    --rec: #214b63;
+    --rec-bg: #e4ecf0;
+    --radius: 10px;
+    --sans: "Microsoft YaHei UI", "Noto Sans SC", "PingFang SC", "Segoe UI", sans-serif;
+    --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+    --mono: "IBM Plex Mono", "Cascadia Mono", "Consolas", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--plan-accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, .mono { font-family: var(--mono); font-size: .92em; }
+  h1, h2, h3, h4, p, ul, ol { margin-top: 0; }
+  h2 {
+    font-size: 26px;
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    margin: 0 0 8px;
+  }
+  h3 { font-size: 17px; line-height: 1.45; font-weight: 600; margin: 0 0 8px; }
+  h4 { font-size: 13px; line-height: 1.5; font-weight: 600; margin: 0 0 6px; color: var(--ink-2); }
+  .wrap { width: min(1120px, calc(100% - 48px)); margin: 0 auto; }
+
+  /* Top masthead */
+  .masthead {
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+    padding: 54px 0 34px;
+  }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    margin-bottom: 14px;
+  }
+  .masthead h1 {
+    font-family: var(--serif);
+    font-size: clamp(34px, 5vw, 54px);
+    line-height: 1.16;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    margin: 0 0 18px;
+    max-width: 900px;
+  }
+  .lede {
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--ink-2);
+    max-width: 760px;
+    margin-bottom: 24px;
+  }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+  .meta-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--paper-2);
+    font-size: 12px;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .meta-chip strong { color: var(--ink); font-weight: 600; margin-right: 4px; }
+
+  /* Nav */
+  .toc {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(251, 250, 246, .97);
+    border-bottom: 1px solid var(--line);
+  }
+  .toc-inner {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 56px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .toc-inner::-webkit-scrollbar { display: none; }
+  .toc a {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 4px;
+    color: var(--ink-2);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .toc a:hover { background: var(--paper-2); color: var(--ink); text-decoration: none; }
+  .toc .brand {
+    font-family: var(--serif);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+    margin-right: 12px;
+    padding-right: 16px;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .toc .brand:hover { background: transparent; }
+
+  main { padding: 34px 0 80px; }
+  section { padding: 38px 0 12px; border-top: 1px solid var(--line); }
+  section:first-child { border-top: 0; padding-top: 8px; }
+  .section-head { margin-bottom: 22px; }
+  .section-kicker {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: .06em;
+    color: var(--ink-3);
+    margin-bottom: 6px;
+  }
+  .section-sub { color: var(--ink-2); max-width: 820px; margin-bottom: 0; }
+
+  .callout {
+    background: var(--paper);
+    border: 1px solid var(--line-2);
+    border-left: 3px solid var(--plan-accent);
+    border-radius: 6px;
+    padding: 16px 18px;
+    margin: 18px 0;
+  }
+  .callout.warn { border-left-color: var(--warn); background: var(--warn-bg); border-color: #dfd2b6; }
+  .callout p:last-child { margin-bottom: 0; }
+  .callout strong { font-weight: 600; }
+
+  /* Generic cards */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .card > :last-child { margin-bottom: 0; }
+  .card h3 { margin-bottom: 10px; }
+  .stat {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 14px 0 22px;
+  }
+  .stat-item {
+    flex: 1 1 150px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .stat-num {
+    font-family: var(--mono);
+    font-size: 24px;
+    line-height: 1.1;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: 4px;
+  }
+  .stat-label { font-size: 12px; color: var(--ink-3); }
+
+  ul.clean, ol.clean { margin: 0; padding-left: 1.25em; }
+  ul.clean li, ol.clean li { margin-bottom: 6px; }
+  ul.clean li:last-child, ol.clean li:last-child { margin-bottom: 0; }
+  .tight li { margin-bottom: 4px; }
+  .muted { color: var(--ink-3); }
+  .small { font-size: 12px; line-height: 1.65; }
+
+  .p0-list { counter-reset: p0; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .p0-list li {
+    position: relative;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 14px 12px 44px;
+  }
+  .p0-list li::before {
+    counter-increment: p0;
+    content: counter(p0);
+    position: absolute;
+    left: 14px;
+    top: 13px;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    background: #1e1d19;
+    color: #fffdf7;
+    font-family: var(--mono);
+    font-size: 11px;
+    display: grid;
+    place-items: center;
+  }
+  .p0-list strong { font-weight: 600; }
+
+  /* Direction cards */
+  .dir-list { display: grid; gap: 22px; }
+  .dir-card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .dir-top {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .dir-visual {
+    flex: 0 0 46%;
+    min-width: 0;
+    padding: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dir-info { flex: 1 1 54%; min-width: 0; padding: 24px 26px 26px; }
+  .dir-maquette .dir-visual { background: #e9eef2; }
+  .dir-sonar .dir-visual { background: #101418; }
+  .dir-folio .dir-visual { background: #e8e3d8; }
+
+  .dir-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 8px; }
+  .dir-title-wrap { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .dir-letter {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    width: 22px;
+    height: 22px;
+    display: inline-grid;
+    place-items: center;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    color: var(--ink-2);
+  }
+  .dir-head h3 { font-size: 22px; line-height: 1.25; margin: 0; }
+  .dir-tag { color: var(--ink-3); font-size: 13px; margin: 0 0 12px; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .badge.rec { color: var(--rec); background: var(--rec-bg); border: 1px solid #b9d0d9; }
+  .badge.alt { color: var(--ink-2); background: var(--paper-2); border: 1px solid var(--line-2); }
+  .badge.risk { color: #7a3c24; background: #f5e4dd; border: 1px solid #dfc2b6; }
+
+  .spec-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+  .spec-list li { margin: 0; }
+  .spec-list b { font-weight: 600; color: var(--ink); }
+
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .swatch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 7px 3px 3px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--paper-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .swatch i { display: block; width: 18px; height: 18px; border-radius: 3px; border: 1px solid rgba(0,0,0,.16); }
+
+  .dir-bottom { padding: 18px 26px 22px; display: grid; grid-template-columns: 1.1fr .9fr; gap: 22px; }
+  .dir-bottom h4 { margin-bottom: 6px; }
+  .dir-bottom p { margin-bottom: 0; color: var(--ink-2); font-size: 13px; }
+
+  /* Mock previews */
+  .mock {
+    width: 100%;
+    max-width: 440px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid rgba(0,0,0,.16);
+    line-height: 1.2;
+    user-select: none;
+    box-shadow: 0 12px 30px rgba(30, 34, 30, .12);
+  }
+  .mock-title {
+    height: 22px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+    font-size: 7px;
+    letter-spacing: .02em;
+  }
+  .mock-title .dots { margin-left: auto; display: flex; gap: 3px; }
+  .mock-title .dots span { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .35; }
+  .mock-main { display: grid; min-height: 176px; }
+  .mock-rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 8px; }
+  .mock-rail span { width: 14px; height: 14px; border-radius: 3px; }
+  .mock-rail span.on { box-shadow: inset 0 0 0 1.5px currentColor; }
+  .mock-side { padding: 8px 6px; font-size: 6.5px; }
+  .mock-side .row { display: flex; align-items: center; gap: 4px; height: 15px; border-radius: 3px; padding: 0 4px; margin-bottom: 2px; }
+  .mock-side .row.on { font-weight: 700; }
+  .mock-side .row i { width: 5px; height: 5px; border-radius: 1px; flex: 0 0 auto; }
+  .mock-canvas { position: relative; overflow: hidden; padding: 16px 10px; }
+  .mock-canvas .heading { font-size: 7px; font-weight: 700; margin-bottom: 2px; }
+  .mock-canvas .sub { font-size: 5.5px; opacity: .6; margin-bottom: 10px; }
+  .mnode {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 6.5px;
+    white-space: nowrap;
+  }
+  .mnode .tick { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto; }
+  .mock-insp { padding: 8px 7px; font-size: 6px; }
+  .mock-insp .line { height: 4px; border-radius: 2px; margin-bottom: 4px; opacity: .35; }
+  .mock-insp .line.w60 { width: 60%; }
+  .mock-insp .line.w80 { width: 80%; }
+  .mock-insp .line.w45 { width: 45%; }
+  .mock-insp .lbl { font-size: 5px; opacity: .55; margin: 7px 0 3px; letter-spacing: .04em; }
+
+  /* Maquette mock */
+  .mock-maquette { background: #e9eef2; color: #17212a; border-color: #c6d0d8; }
+  .mock-maquette .mock-title { background: #f4f7f9; border-bottom: 1px solid #dee5ea; color: #4e5d6a; }
+  .mock-maquette .mock-main { grid-template-columns: 26px 68px 1fr 74px; }
+  .mock-maquette .mock-rail { background: #f4f7f9; border-right: 1px solid #dee5ea; color: #738391; }
+  .mock-maquette .mock-rail span { background: #e3eaf0; }
+  .mock-maquette .mock-rail span:first-child { background: #2c55d9; }
+  .mock-maquette .mock-rail span.on { background: #fff; color: #2c55d9; }
+  .mock-maquette .mock-side { background: #fff; border-right: 1px solid #dee5ea; color: #4e5d6a; }
+  .mock-maquette .mock-side .row.on { background: #eef4ff; color: #17212a; }
+  .mock-maquette .mock-side .row i { background: #becbd6; }
+  .mock-maquette .mock-canvas {
+    background: #f6f8fa;
+    background-image: radial-gradient(circle, rgba(138,153,166,.3) 1px, transparent 1px);
+    background-size: 12px 12px;
+  }
+  .mock-maquette .mnode {
+    background: #fff;
+    border: 1px solid #d5dfe6;
+    color: #17212a;
+    box-shadow: 0 1px 2px rgba(23,33,42,.07);
+  }
+  .mock-maquette .mnode.selected { border: 1.5px solid #2c55d9; box-shadow: 0 6px 12px rgba(23,33,42,.12); transform: translateY(-1px); }
+  .mock-maquette .mnode .tick { background: #2c55d9; }
+  .mock-maquette .mnode.n1 { left: 10px; top: 52px; }
+  .mock-maquette .mnode.n2 { left: 96px; top: 34px; }
+  .mock-maquette .mnode.n3 { left: 100px; top: 68px; }
+  .mock-maquette .mnode.n4 { left: 186px; top: 51px; opacity: .9; }
+  .mock-maquette .mock-insp { background: #fff; border-left: 1px solid #dee5ea; }
+  .mock-maquette .mock-insp .line { background: #9baebb; }
+  .mock-maquette .mock-insp .accent { height: 16px; border-radius: 4px; background: #2c55d9; margin-top: 8px; }
+  .mock-maquette .mock-tray {
+    height: 26px;
+    background: #fff;
+    border-top: 1px solid #dee5ea;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 5.5px;
+    color: #4e5d6a;
+  }
+  .mock-maquette .chip { display: inline-flex; align-items: center; gap: 3px; height: 16px; border: 1px solid #d5dfe6; border-radius: 3px; padding: 0 4px; background: #fbfcfe; }
+  .mock-maquette .chip i { width: 8px; height: 8px; border-radius: 2px; background: #eef4ff; border: 1px solid #2c55d9; }
+  .mock-maquette .hl { background: #f2d64b; padding: 0 1px; color: #2a2408; }
+
+  /* Sonar mock */
+  .mock-sonar { background: #0e1114; color: #e8edf0; border-color: #323c45; box-shadow: 0 14px 34px rgba(0,0,0,.45); }
+  .mock-sonar .mock-title { background: #12161a; border-bottom: 1px solid #252d34; color: #84919d; }
+  .mock-sonar .mock-cmd {
+    height: 20px;
+    background: #161b20;
+    border-bottom: 1px solid #252d34;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 7px;
+    font-size: 5.5px;
+    color: #a8b3bc;
+  }
+  .mock-sonar .cmd-kbd { margin-left: auto; font-family: var(--mono); font-size: 5px; color: #101316; background: #f26b3a; padding: 2px 4px; border-radius: 2px; font-weight: 700; }
+  .mock-sonar .mock-main { grid-template-columns: 24px 1fr 74px; }
+  .mock-sonar .mock-rail { background: #12161a; border-right: 1px solid #252d34; color: #84919d; }
+  .mock-sonar .mock-rail span { background: #1e262e; }
+  .mock-sonar .mock-rail span:first-child { background: #f26b3a; }
+  .mock-sonar .mock-rail span.on { background: #161b20; color: #f26b3a; box-shadow: inset 2px 0 0 #f26b3a; border-radius: 2px; }
+  .mock-sonar .mock-canvas {
+    background: #0c0f12;
+    background-image: radial-gradient(circle, rgba(134,153,168,.2) 1px, transparent 1px);
+    background-size: 12px 12px;
+  }
+  .mock-sonar .mnode {
+    background: #171d22;
+    border: 1px solid #323c45;
+    color: #e8edf0;
+  }
+  .mock-sonar .mnode .tick { background: #5e97c7; border-radius: 50%; width: 6px; height: 6px; }
+  .mock-sonar .mnode.selected { background: #1e262e; border-color: #3a4652; color: #fff; }
+  .mock-sonar .mnode.selected::before, .mock-sonar .mnode.selected::after {
+    content: "";
+    position: absolute;
+    width: 6px; height: 6px;
+    border: 1.5px solid #f26b3a;
+  }
+  .mock-sonar .mnode.selected::before { left: -3px; top: -3px; border-right: 0; border-bottom: 0; }
+  .mock-sonar .mnode.selected::after { right: -3px; bottom: -3px; border-left: 0; border-top: 0; }
+  .mock-sonar .mnode.n1 { left: 12px; top: 56px; }
+  .mock-sonar .mnode.n2 { left: 98px; top: 37px; }
+  .mock-sonar .mnode.n3 { left: 102px; top: 72px; }
+  .mock-sonar .mnode.n4 { left: 188px; top: 55px; opacity: .9; }
+  .mock-sonar .mock-insp { background: #161b20; border-left: 1px solid #252d34; }
+  .mock-sonar .mock-insp .line { background: #61717f; }
+  .mock-sonar .mock-insp .lbl { color: #d9a441; opacity: 1; }
+  .mock-sonar .gauge { display: flex; align-items: flex-end; gap: 2px; height: 14px; margin: 4px 0 6px; }
+  .mock-sonar .gauge i { width: 3px; height: 100%; background: #323c45; }
+  .mock-sonar .gauge i.on { background: #f26b3a; }
+  .mock-sonar .sonar-line { position: absolute; background: #323c45; }
+  .mock-sonar .sonar-line.l1 { left: 85px; top: 63px; width: 18px; height: 1px; }
+  .mock-sonar .sonar-line.l2 { left: 63px; top: 60px; width: 1px; height: 22px; }
+  .mock-sonar .sonar-line.l3 { left: 64px; top: 60px; width: 40px; height: 1px; }
+  .mock-sonar .sonar-line.l4 { left: 103px; top: 60px; width: 1px; height: 28px; }
+
+  /* Folio mock */
+  .mock-folio { background: #efebe2; color: #1e1d19; border-color: #c7bfb0; }
+  .mock-folio .mock-title { background: #e8e3d8; border-bottom: 1px solid #c7bfb0; color: #676155; font-family: var(--serif); }
+  .mock-folio .mock-main { grid-template-columns: 24px 1fr 72px; }
+  .mock-folio .mock-rail { background: #e8e3d8; border-right: 1px solid #c7bfb0; color: #676155; }
+  .mock-folio .mock-rail span { background: #dcd5c7; border-radius: 2px; }
+  .mock-folio .mock-rail span:first-child { background: #214b63; }
+  .mock-folio .mock-rail span.on { background: #faf8f1; box-shadow: inset 2px 0 0 #214b63; border-radius: 2px; }
+  .mock-folio .mock-canvas {
+    background: #f3efe5;
+    background-image: radial-gradient(circle, rgba(155,146,131,.34) 1px, transparent 1px);
+    background-size: 12px 12px;
+  }
+  .mock-folio .mock-canvas .heading { font-family: var(--serif); font-size: 8px; }
+  .mock-folio .mnode {
+    background: #fffdf7;
+    border: 1px solid #dcd5c7;
+    color: #1e1d19;
+    border-radius: 3px;
+  }
+  .mock-folio .mnode .tick { background: #b9462c; border-radius: 1px; }
+  .mock-folio .mnode.selected { border: 1.5px solid #214b63; box-shadow: 2px 2px 0 #c7bfb0; background: #fffaf0; }
+  .mock-folio .mnode.n1 { left: 12px; top: 56px; }
+  .mock-folio .mnode.n2 { left: 98px; top: 37px; }
+  .mock-folio .mnode.n3 { left: 102px; top: 72px; }
+  .mock-folio .mnode.n4 { left: 188px; top: 55px; opacity: .9; }
+  .mock-folio .folio-line { position: absolute; background: #8f8574; opacity: .7; }
+  .mock-folio .folio-line.l1 { left: 85px; top: 63px; width: 18px; height: 1px; }
+  .mock-folio .folio-line.l2 { left: 63px; top: 66px; width: 1px; height: 20px; }
+  .mock-folio .folio-line.l3 { left: 64px; top: 63px; width: 40px; height: 1px; }
+  .mock-folio .mock-insp { background: #faf8f1; border-left: 1px solid #c7bfb0; }
+  .mock-folio .mock-insp .line { background: #a59c8c; }
+  .mock-folio .stamp {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 2px 4px;
+    border: 1px solid #b9462c;
+    color: #b9462c;
+    font-family: var(--serif);
+    font-size: 7px;
+    transform: rotate(-2deg);
+  }
+
+  .dir-pick {
+    margin-top: 24px;
+    background: #1e1d19;
+    color: #fffdf7;
+    border-radius: 10px;
+    padding: 22px 24px;
+    display: grid;
+    grid-template-columns: 1.3fr .7fr;
+    gap: 22px;
+  }
+  .dir-pick h3 { color: #fffdf7; margin-bottom: 6px; }
+  .dir-pick p { color: #d5d1c5; margin-bottom: 0; font-size: 13px; }
+  .dir-pick .pick-keys { display: grid; gap: 8px; align-content: center; }
+  .dir-pick .pick-keys span { display: block; border: 1px solid rgba(255,255,255,.22); border-radius: 5px; padding: 7px 10px; font-size: 12px; color: #f4f0e4; }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--paper-2); white-space: nowrap; }
+  td kbd, p kbd, li kbd, .kbd {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1;
+    display: inline-block;
+    padding: 4px 5px 3px;
+    border: 1px solid var(--line-2);
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    background: #fffdf8;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  td:first-child { white-space: nowrap; }
+
+  .group-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .group-box { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .group-box h4 { font-size: 13px; margin-bottom: 8px; }
+  .group-box ul { margin: 0; padding-left: 1.1em; color: var(--ink-2); font-size: 13px; }
+  .group-box li { margin-bottom: 3px; }
+
+  .fix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .fix-item { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 13px 15px; }
+  .fix-item h4 { color: var(--ink); margin-bottom: 4px; }
+  .fix-item p { margin: 0; font-size: 13px; color: var(--ink-2); }
+
+  /* Steps */
+  .steps { display: grid; gap: 10px; }
+  .step {
+    display: grid;
+    grid-template-columns: 34px 1fr auto;
+    gap: 14px;
+    align-items: start;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .step-no {
+    width: 28px; height: 28px;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: #1e1d19;
+    color: #fffdf7;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .step h4 { margin: 1px 0 3px; font-size: 14px; color: var(--ink); }
+  .step p { margin: 0; font-size: 13px; color: var(--ink-2); }
+  .step-tag { font-family: var(--mono); font-size: 11px; color: var(--ink-3); white-space: nowrap; padding-top: 3px; }
+
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 22px 0 46px;
+    color: var(--ink-3);
+    font-size: 12px;
+  }
+  footer p { margin: 0 0 4px; }
+  footer p:last-child { margin-bottom: 0; }
+
+  @media (max-width: 920px) {
+    .wrap { width: min(100% - 32px, 1120px); }
+    .dir-top { flex-direction: column; }
+    .dir-visual { flex-basis: auto; padding: 18px; }
+    .dir-bottom { grid-template-columns: 1fr; }
+    .dir-pick { grid-template-columns: 1fr; }
+    .grid-2, .grid-3, .fix-grid { grid-template-columns: 1fr; }
+    .group-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 600px) {
+    .group-grid { grid-template-columns: 1fr; }
+    .masthead { padding: 34px 0 24px; }
+    .step { grid-template-columns: 30px 1fr; }
+    .step-tag { grid-column: 2; padding-top: 0; }
+  }
+  @media print {
+    .toc { display: none; }
+    body { background: #fff; }
+    .dir-card, .card, .step, .fix-item, .table-wrap { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">图络 TuLuo · Design Proposal · 2026-12-26</div>
+    <h1>UI 重设计与<br>快捷键体系方案</h1>
+    <p class="lede">四路审计（视觉、页面 / 信息架构、快捷键与交互、三套视觉方向）已完成。这一版先把问题、方向、结构、快捷键和交付顺序一次讲清；<strong>尚未修改任何业务代码</strong>，方向由你拍板。</p>
+    <div class="callout" style="margin:16px 0 18px; background:#e4ecf0; border-left-color:#214b63; border-color:#b9d0d9;">
+      <p><strong>方向已定（2026-12-26）：</strong>白模骨架作为统一布局；白模（浅色）/ 声呐（深色）跟随系统，案卷为独立主题；详情栏底部默认、右侧可选；文件树作为画布视图切换。合并后的可交互高保真稿已生成：<a href="round-02/prototype.html">打开统一界面原型 →</a>（设置里可切主题、详情栏位置与画布视图，也可按 <code>Ctrl+,</code> 打开设置）。</p>
+    </div>
+    <div class="meta-row">
+      <span class="meta-chip"><strong>版本</strong> 1.10.0 现状</span>
+      <span class="meta-chip"><strong>依据</strong> 18 张界面截图 + 代码核对</span>
+      <span class="meta-chip"><strong>状态</strong> 方向待选</span>
+      <span class="meta-chip"><strong>范围</strong> 仅 Windows 桌面端</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="方案目录">
+  <div class="wrap toc-inner">
+    <a class="brand" href="#top">图络 · 方案</a>
+    <a href="#diagnosis">诊断</a>
+    <a href="#directions">三套视觉方向</a>
+    <a href="#structure">结构重排</a>
+    <a href="#shortcuts">快捷键体系</a>
+    <a href="#delivery">落地顺序</a>
+  </div>
+</nav>
+
+<main class="wrap" id="top">
+
+  <!-- ============ 1. 诊断 ============ -->
+  <section id="diagnosis">
+    <div class="section-head">
+      <div class="section-kicker">01 / DIAGNOSIS</div>
+      <h2>先说清楚：为什么不是“换个颜色”能解决</h2>
+      <p class="section-sub">表面是配色丑，底层是三件事叠在一起：颜色语义打架、界面没有主次、交互作用域失控。</p>
+    </div>
+
+    <div class="stat">
+      <div class="stat-item"><div class="stat-num">17</div><div class="stat-label">处 linear-gradient 渐变</div></div>
+      <div class="stat-item"><div class="stat-num">8</div><div class="stat-label">处 backdrop-filter 毛玻璃</div></div>
+      <div class="stat-item"><div class="stat-num">32</div><div class="stat-label">处 box-shadow 堆叠</div></div>
+      <div class="stat-item"><div class="stat-num">266</div><div class="stat-label">处 9–11px 小字</div></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>视觉病灶</h3>
+        <ul class="clean tight">
+          <li><strong>绿色语义过载</strong>：霓虹绿 <code>#3ddc97</code> 同时充当主按钮、选中、成功、开关、进度，任何重点都像同一种“正确”，反而没有重点。</li>
+          <li><strong>颜色太多</strong>：蓝紫描边 + 8 种分支色 + 13 种文件图标色 + 4 种 KPI 色，整体像通用 AI 暗黑仪表盘。</li>
+          <li><strong>小字低对比</strong>：灰字 <code>#626a7c</code> 在深色底上对比度约 3:1，长时阅读吃力。</li>
+          <li><strong>装饰压过内容</strong>：节点右侧 <code>+</code> 圆点盖住日期和计数；根节点叠了多层装饰；每个页面都重复一个同样大的绿色主按钮。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>为什么会显得“雷霆”</h3>
+        <p>近黑蓝底 + 蓝紫描边 + 高饱和绿 + 重渐变 + 发光阴影，是一套被大量 AI 模板用滥的组合。它的问题不是“暗色不能用”，而是<strong>所有元素都在争夺注意力</strong>：背景发光、按钮发光、选中发光、卡片描边发光，用户看不见真正该看的内容。</p>
+        <p>三套新方向都彻底移除：蓝紫渐变、霓虹绿、彩色发光、玻璃拟态。并且全部重新建立<strong>颜色语义</strong>：主强调只给主操作和选中，成功/警告/危险各自独立且必须配图标或文字，不用颜色单独表意。</p>
+      </div>
+    </div>
+
+    <h3 style="margin-top:26px">交互与结构 P0（截图与代码均已确认）</h3>
+    <ol class="p0-list">
+      <li><strong>文件类型筛选条泄漏到所有项目标签</strong>：它挂在项目页的标签行里，任务 / 审查 / 时间轴 / 信息页顶部都能看到，点它还在操作隐藏的画布。</li>
+      <li><strong>命令面板只在项目页存在</strong>：<code>Ctrl+K</code> 在其他页面完全无效；现有 14 条命令没有全局导航、打开设置、帮助；而且“给选中项写备注”不预填旧值，输入会直接覆盖原备注。</li>
+      <li><strong>隐藏画布仍在接收快捷键</strong>：任务页按 <code>F</code>、<code>?</code>、<code>Ctrl+F</code>、<code>Ctrl+Shift+N</code>、方向键、<code>Enter</code>，都会操作隐藏画布里的选中项。DOM 的 <code>inert</code> 挡不住 window 级的 keydown。</li>
+      <li><strong>快捷键互相打架</strong>：<code>Ctrl+Space</code> 与 Windows 中文输入法切换冲突；<code>Space</code> 既是“预览文件”又是“按住平移”；搜索框里按第二次 <code>Esc</code> 会误触返回上一级或清空选区；任务页按 <code>Esc</code> 会悄悄关掉隐藏的预览。</li>
+      <li><strong>预览没有显式入口</strong>：只能单击文件隐式打开；没有工具栏开关；关闭逻辑散落多处。</li>
+      <li><strong>骨架和组件不统一</strong>：进项目侧栏被强制缩成 50px 图标栏；各页页头高度、内容宽度、按钮层级都不一样；任务/审查行不可聚焦，删除按钮只在 hover 时出现。</li>
+      <li><strong>点名的具体毛病</strong>：地图亮白瓦片和界面割裂；知识库保存状态与标题逻辑混乱；资料库单击是编辑而不是打开；通讯录搜索不覆盖手机号和邮箱；智能体层级嵌套过深还有假“规划中”标签。</li>
+    </ol>
+
+    <div class="callout">
+      <p><strong>共同根因：</strong>没有统一设计令牌、没有单一快捷键注册表、没有统一命令服务。节点操作在快捷键、命令面板、右键菜单里各写一套，所以备注、新建文件夹、选区会逐渐漂移；样式靠零散覆盖，所以越改越乱。</p>
+    </div>
+  </section>
+
+  <!-- ============ 2. 三套方向 ============ -->
+  <section id="directions">
+    <div class="section-head">
+      <div class="section-kicker">02 / DIRECTIONS</div>
+      <h2>三套视觉方向</h2>
+      <p class="section-sub">三套都去掉蓝紫渐变、霓虹绿和发光。差异不在“换几个色号”，而是各自回答：<strong>图络里的项目，到底以什么形态出现？</strong></p>
+    </div>
+
+    <div class="dir-list">
+
+      <!-- A. Maquette -->
+      <article class="dir-card dir-maquette">
+        <div class="dir-top">
+          <div class="dir-visual">
+            <div class="mock mock-maquette" aria-hidden="true">
+              <div class="mock-title"><span>图络 TuLuo</span><span class="dots"><span></span><span></span><span></span></span></div>
+              <div class="mock-main">
+                <div class="mock-rail"><span></span><span class="on"></span><span></span><span></span><span></span></div>
+                <div class="mock-side">
+                  <div class="row on"><i></i><span class="hl">滨河公园</span></div>
+                  <div class="row"><i></i>01 汇报材料</div>
+                  <div class="row"><i></i>02 底图</div>
+                  <div class="row"><i></i>03 审查</div>
+                  <div class="row"><i></i>04 交付</div>
+                </div>
+                <div class="mock-canvas">
+                  <div class="heading">滨河公园</div>
+                  <div class="sub">项目画布 · 24 项 · 同步于 2 分钟前</div>
+                  <div class="mnode n1"><span class="tick"></span>01 汇报材料</div>
+                  <div class="mnode n2 selected"><span class="tick"></span><span class="hl">基地照片.png</span></div>
+                  <div class="mnode n3"><span class="tick"></span>文本笔记.md</div>
+                  <div class="mnode n4"><span class="tick"></span>PDF</div>
+                </div>
+                <div class="mock-insp">
+                  <div class="lbl">INSPECTOR</div>
+                  <div class="line w80"></div>
+                  <div class="line w60"></div>
+                  <div class="line w80"></div>
+                  <div class="line w45"></div>
+                  <div class="accent"></div>
+                </div>
+              </div>
+              <div class="mock-tray"><span>材料托盘</span><span class="chip"><i></i>A3 总平面.pdf</span><span class="chip"><i></i>基地照片.png</span><span class="chip"><i></i>汇报稿.docx</span></div>
+            </div>
+          </div>
+          <div class="dir-info">
+            <div class="dir-head">
+              <div class="dir-title-wrap"><span class="dir-letter">A</span><h3>白模 Maquette</h3></div>
+              <span class="badge rec">推荐</span>
+            </div>
+            <p class="dir-tag">日光白 · 群青 · 荧光笔黄</p>
+            <ul class="spec-list">
+              <li><b>第一感觉：</b>像把项目摊在日光充足的工作室大桌上，每个节点是一枚能拿起的白色模型块；轻、清、现代。</li>
+              <li><b>首屏：</b>56px 图标轨 + 240px 文件架 + 中央冷白画布 + 304px 检查器 + 底部材料托盘。工作台是白模项目板 + 待处理清单，不再铺四张 KPI 卡。</li>
+              <li><b>色与字：</b>底 <code>#E9EEF2</code>，面板 <code>#FFFFFF</code>，文字 <code>#17212A / #4E5D6A / #5C6B78</code>，主强调群青 <code>#2C55D9</code>，荧光笔黄 <code>#F2D64B</code> 只做高亮底色（配墨字 <code>#2A2408</code>）。中文 Noto Sans SC，拉丁 / 大数字 Space Grotesk，路径时间 DM Mono。</li>
+              <li><b>记忆点：</b>白模节点 + 彩色端口；选中节点上浮 2px 并加 2px 群青边；每屏最多一处荧光笔高亮带；底部材料托盘常驻，拖入文件时展开成接料台。</li>
+              <li><b>代价：</b>白底 + 蓝按钮的底子较常见，辨识度必须靠白模节点、材料托盘和高亮带纪律撑住；整题默认纯色，画布那层极淡日光渐变也可以直接取消，不影响方向。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="dir-bottom">
+          <div>
+            <h4>为什么放第一</h4>
+            <p>最贴你说的“现代、克制、专业”。白天看表格、文档、预览最稳；团队接受度最高；也最不像当前这套“雷霆 AI 模板”。如果觉得白底太亮，再转到声呐。</p>
+          </div>
+          <div>
+            <h4>色板</h4>
+            <div class="swatches">
+              <span class="swatch"><i style="background:#E9EEF2"></i>#E9EEF2</span>
+              <span class="swatch"><i style="background:#FFFFFF"></i>#FFFFFF</span>
+              <span class="swatch"><i style="background:#17212A"></i>#17212A</span>
+              <span class="swatch"><i style="background:#2C55D9"></i>#2C55D9</span>
+              <span class="swatch"><i style="background:#F2D64B"></i>#F2D64B</span>
+              <span class="swatch"><i style="background:#157C62"></i>#157C62</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- B. Sonar -->
+      <article class="dir-card dir-sonar">
+        <div class="dir-top">
+          <div class="dir-visual">
+            <div class="mock mock-sonar" aria-hidden="true">
+              <div class="mock-title"><span>图络 TuLuo</span><span class="dots"><span></span><span></span><span></span></span></div>
+              <div class="mock-cmd"><span>项目 / 滨河公园 / 画布</span><span class="cmd-kbd">Ctrl+K 命令</span></div>
+              <div class="mock-main">
+                <div class="mock-rail"><span></span><span class="on"></span><span></span><span></span><span></span></div>
+                <div class="mock-canvas">
+                  <div class="heading">滨河公园 · CANVAS</div>
+                  <div class="sub">24 NODES · SYNCED 02:00</div>
+                  <div class="sonar-line l1"></div><div class="sonar-line l2"></div><div class="sonar-line l3"></div><div class="sonar-line l4"></div>
+                  <div class="mnode n1"><span class="tick"></span>01 汇报材料</div>
+                  <div class="mnode n2 selected"><span class="tick"></span>基地照片.png</div>
+                  <div class="mnode n3"><span class="tick"></span>文本笔记.md</div>
+                  <div class="mnode n4"><span class="tick"></span>PDF</div>
+                </div>
+                <div class="mock-insp">
+                  <div class="lbl">READING</div>
+                  <div class="gauge"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div>
+                  <div class="lbl">STATUS</div>
+                  <div class="line w80"></div>
+                  <div class="line w60"></div>
+                  <div class="line w45"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="dir-info">
+            <div class="dir-head">
+              <div class="dir-title-wrap"><span class="dir-letter">B</span><h3>声呐 Sonar</h3></div>
+              <span class="badge alt">深色备选</span>
+            </div>
+            <p class="dir-tag">石墨黑 · 信号橙 · 冷钢蓝</p>
+            <ul class="spec-list">
+              <li><b>第一感觉：</b>坐在深夜的项目控制台前；文件是回声，任务、审查、智能体是持续被扫描到的信号。</li>
+              <li><b>首屏：</b>48px 图标轨 + 40px 命令条 + 全幅深色画布 + 304px 检查器；选中节点外侧四枚 7px 橙色角括号锁定，不加填色、不加发光；进度用 8–12 根刻度读数表达。</li>
+              <li><b>色与字：</b>底 <code>#0E1114</code>，面板 <code>#161B20</code>，画布 <code>#0C0F12</code>，文字 <code>#E8EDF0 / #A8B3BC / #84919D</code>，主强调橙 <code>#F26B3A</code>（按钮必须配墨字 <code>#101316</code>，不能白字），冷钢蓝 <code>#5E97C7</code>。Noto Sans SC + Inter + JetBrains Mono，全无衬线，页面题不超过 24px。</li>
+              <li><b>记忆点：</b>橙色角括号；刻度读数；橙底墨字的主操作块 + 顶置命令条；仅真实 MCP 调用发生时出现一次 700ms 信号短划，空闲时什么都不动。</li>
+              <li><b>代价：</b>全天读文档、知识库、审阅意见会比亮色累；橙色一旦面积超过画面 5% 就会像警报器 / HUD / 开发者工具。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="dir-bottom">
+          <div>
+            <h4>适合谁</h4>
+            <p>如果你明确希望“保留深色专业感”，或画布 / 时间轴 / 智能体占 80% 时间、键盘操作多，声呐是最强的深色答案。它不是当前暗色 UI 的延续，而是彻底换掉蓝紫霓虹的那套逻辑。</p>
+          </div>
+          <div>
+            <h4>色板</h4>
+            <div class="swatches">
+              <span class="swatch"><i style="background:#0E1114"></i>#0E1114</span>
+              <span class="swatch"><i style="background:#161B20"></i>#161B20</span>
+              <span class="swatch"><i style="background:#E8EDF0"></i>#E8EDF0</span>
+              <span class="swatch"><i style="background:#F26B3A"></i>#F26B3A</span>
+              <span class="swatch"><i style="background:#5E97C7"></i>#5E97C7</span>
+              <span class="swatch"><i style="background:#52A88A"></i>#52A88A</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- C. Folio -->
+      <article class="dir-card dir-folio">
+        <div class="dir-top">
+          <div class="dir-visual">
+            <div class="mock mock-folio" aria-hidden="true">
+              <div class="mock-title"><span>图络 · 滨河公园</span><span class="dots"><span></span><span></span><span></span></span></div>
+              <div class="mock-main">
+                <div class="mock-rail"><span></span><span class="on"></span><span></span><span></span><span></span></div>
+                <div class="mock-canvas">
+                  <div class="heading">滨河公园 · 案卷</div>
+                  <div class="sub">FOLIO 012 · 24 件材料</div>
+                  <div class="folio-line l1"></div><div class="folio-line l2"></div><div class="folio-line l3"></div>
+                  <div class="mnode n1"><span class="tick"></span>01 汇报材料</div>
+                  <div class="mnode n2 selected"><span class="tick"></span>基地照片.png</div>
+                  <div class="mnode n3"><span class="tick"></span>文本笔记.md</div>
+                  <div class="mnode n4"><span class="tick"></span>PDF</div>
+                </div>
+                <div class="mock-insp">
+                  <div class="lbl">纸签</div>
+                  <div class="line w80"></div>
+                  <div class="line w60"></div>
+                  <div class="line w80"></div>
+                  <div class="stamp">已核</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="dir-info">
+            <div class="dir-head">
+              <div class="dir-title-wrap"><span class="dir-letter">C</span><h3>案卷 Folio</h3></div>
+              <span class="badge risk">辨识度高 · 风险也高</span>
+            </div>
+            <p class="dir-tag">暖纸 · 墨蓝 · 朱砂</p>
+            <ul class="spec-list">
+              <li><b>第一感觉：</b>一本装订精良的现代工程案卷。纸签节点、细直角索引线、审阅通过用朱砂小圈 / 勾标记。</li>
+              <li><b>首屏：</b>暖白纸面全幅画布 + 24px 浅点阵，目录是覆盖式抽屉，右侧对页批注；工作台是纸面索引表，没有卡片网格；设置单列排版不套卡片。</li>
+              <li><b>色与字：</b>底 <code>#EFEBE2</code>，面板 <code>#FAF8F1</code>，纸签 <code>#FFFDF7</code>，文字 <code>#1E1D19 / #4F4B42 / #676155</code>，主强调墨蓝 <code>#214B63</code>，次强调朱砂 <code>#B9462C</code>。Noto Serif SC 只做标题，Noto Sans SC 做正文与操作，IBM Plex Mono 做数字与路径。</li>
+              <li><b>记忆点：</b>纸签节点选中时 2px 纸边偏移；直角索引线 + 起点空心圆点与两位索引号；审阅通过的朱砂“已核”小章；“活页页眉”替代面包屑与页面标题区。</li>
+              <li><b>代价：</b>必须内置中文宋体子集，否则 Windows 回退 SimSun 会直接显旧；暖纸很容易滑向“复古 / 文创 / 茶馆菜单”，和你说的“别显老”相冲。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="dir-bottom">
+          <div>
+            <h4>适合谁</h4>
+            <p>想要最强的“图络自己的样子”，且长时间读文档、审阅、归档的场景很多。它最不容易被误认成“另一个 AI 工具”，但执行门槛也最高，必须把宋体和纸面排版做到现代主义网格，而不是怀旧。</p>
+          </div>
+          <div>
+            <h4>色板</h4>
+            <div class="swatches">
+              <span class="swatch"><i style="background:#EFEBE2"></i>#EFEBE2</span>
+              <span class="swatch"><i style="background:#FAF8F1"></i>#FAF8F1</span>
+              <span class="swatch"><i style="background:#1E1D19"></i>#1E1D19</span>
+              <span class="swatch"><i style="background:#214B63"></i>#214B63</span>
+              <span class="swatch"><i style="background:#B9462C"></i>#B9462C</span>
+              <span class="swatch"><i style="background:#3D7455"></i>#3D7455</span>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div class="dir-pick">
+      <div>
+        <h3>轮到你了：选一个方向，或者三套都先看首屏</h3>
+        <p>下一步我可以：① 只按你选中的方向做完整页面；或 ② 把三套都做成 1440×900 首屏 HTML 对比页（同一份示例项目数据、各自独立的骨架与视觉，不接业务），你看着图挑。确定方向之前不动业务代码。</p>
+      </div>
+      <div class="pick-keys">
+        <span>A · 白模 Maquette（推荐）</span>
+        <span>B · 声呐 Sonar（深色）</span>
+        <span>C · 案卷 Folio（高辨识）</span>
+        <span>或：三版都做成 HTML 对比页</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 3. 结构重排 ============ -->
+  <section id="structure">
+    <div class="section-head">
+      <div class="section-kicker">03 / STRUCTURE</div>
+      <h2>信息架构与页面骨架一起重排</h2>
+      <p class="section-sub">视觉是表皮，顺手来自骨架。这一部分与方向无关，三套方向都会采用同一套信息架构。</p>
+    </div>
+
+    <div class="group-grid">
+      <div class="group-box">
+        <h4>工作</h4>
+        <ul><li>工作台</li><li>项目</li><li>全局搜索</li></ul>
+      </div>
+      <div class="group-box">
+        <h4>资料</h4>
+        <ul><li>资料库</li><li>知识库</li><li>项目地图</li><li>通讯录</li></ul>
+      </div>
+      <div class="group-box">
+        <h4>智能</h4>
+        <ul><li>智能体</li></ul>
+      </div>
+      <div class="group-box">
+        <h4>系统</h4>
+        <ul><li>回收站</li><li>设置</li></ul>
+      </div>
+    </div>
+    <p class="small muted" style="margin-top:10px">侧栏默认 232px，可手动折叠到约 56px 并记住状态；<strong>取消进入项目时强制缩成图标栏</strong>。顶部统一为全局面包屑 + 项目路径 + 搜索 / 命令 / 帮助入口，项目页不再叠三层页头。</p>
+
+    <div class="grid-2" style="margin-top:18px">
+      <div class="card">
+        <h3>项目页与画布</h3>
+        <ul class="clean tight">
+          <li>标签「画布 / 任务 / 审查 / 时间线 / 信息」使用 <code>role=tab</code>，支持 <code>Ctrl+1…5</code>。</li>
+          <li><strong>文件类型筛选只留在画布内</strong>，不再挂到项目页标签行。</li>
+          <li>预览改成显式开关（工具栏按钮 + <code>P</code>）+ 可拖宽并记忆宽度，不再只靠单击文件隐式打开。</li>
+          <li>节点 <code>+</code> 移到悬浮外侧留白，不压日期与计数；根节点去掉多余装饰层。</li>
+          <li>拖拽移动保留确认框；拖拽全程跟手；目标虚框与提示文字保留并统一视觉语言。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>统一组件与密度</h3>
+        <ul class="clean tight">
+          <li>所有页面共用一套：<code>PageHeader / PanelHeader / DataTable / EmptyState / StatusTag / SegmentedControl / Button / IconButton / Input</code>。</li>
+          <li>每个页面只有一个主按钮，其余降级为次按钮或文字按钮。</li>
+          <li>列表行高、表头、间距、圆角按选定方向卡统一；不再一页一个样。</li>
+          <li>加载显示骨架，不先闪“空 / 0”再跳成真实数据。</li>
+          <li>行可聚焦：<code>Enter</code> / <code>Space</code> 激活，悬停才出现的操作在键盘聚焦时也可见。</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 style="margin-top:24px">逐页修复重点</h3>
+    <div class="fix-grid">
+      <div class="fix-item"><h4>工作台</h4><p>删掉重复 CTA 和四张统计卡；主角改成“继续处理”和项目状态；统计数字只保留真实有意义的两三项。</p></div>
+      <div class="fix-item"><h4>项目列表</h4><p>主按钮和筛选对齐同一行；卡片和列表切换按方向卡统一；空状态给出下一步动作而不是空白大框。</p></div>
+      <div class="fix-item"><h4>资料库</h4><p>区分“单击打开详情 / 预览”和“编辑”，编辑走明确按钮；保存等待结果并在失败时保留输入。</p></div>
+      <div class="fix-item"><h4>知识库</h4><p>保存状态唯一、失败保留输入、切页自动保存不丢；补页面标题和保存成功反馈；历史弹窗打开时 <code>Ctrl+S</code> 不穿透。</p></div>
+      <div class="fix-item"><h4>任务板</h4><p>空列不再画占满整列的大虚线框；任务卡片可聚焦，<code>Enter</code> 编辑、<code>Delete</code> 删除；状态拖拽保留，并补键盘状态切换。</p></div>
+      <div class="fix-item"><h4>审查</h4><p>统一 status / result 两套状态模型；记录行可聚焦；阶段、结论、参与人清晰分区。</p></div>
+      <div class="fix-item"><h4>时间线</h4><p>补日期刻度和当前日期线；行标题显示日期而不是只能 hover 看；色条可聚焦并支持键盘 ±1 天 / ±7 天。</p></div>
+      <div class="fix-item"><h4>项目信息</h4><p>补页面标题，去掉三层重复信息；字段分组与编辑入口统一，危险操作与普通编辑分开。</p></div>
+      <div class="fix-item"><h4>项目地图</h4><p>底图跟随主题（浅灰 / 暗色瓦片），不再白得割裂；切图层不重新抢镜头；项目点位与列表联动。</p></div>
+      <div class="fix-item"><h4>通讯录</h4><p>搜索真正覆盖姓名、手机号、邮箱；行可键盘操作，电话/邮箱提供复制反馈。</p></div>
+      <div class="fix-item"><h4>智能体</h4><p>层级压平；删除假的“规划中”标签；写权限、端口、Token 等敏感项用明确区块与确认提示。</p></div>
+      <div class="fix-item"><h4>设置</h4><p>统一一套开关样式与分区标题；去掉层层嵌套卡片；新增“快捷键”分区（P0 列表、P1 自定义）。</p></div>
+      <div class="fix-item"><h4>全局搜索</h4><p>真正跨模块搜索；<code>↑↓ Home End</code> 选择、<code>Enter</code> 打开；有清除按钮；空状态不再三处重复提示。</p></div>
+      <div class="fix-item"><h4>回收站</h4><p>列表不再满宽浪费空间；恢复 / 彻底删除有清晰主次；批量操作与确认反馈统一。</p></div>
+      <div class="fix-item"><h4>命令面板</h4><p>提升到 App 根，任何页面可用；按组展示，每行右侧显示键位；禁用项显示原因而不是消失。</p></div>
+      <div class="fix-item"><h4>快捷键帮助</h4><p><code>F1</code> 全局可开；从注册表生成，按作用域分组并支持搜索；不再是 27 行平铺、鼠标手势混在键盘快捷键里。</p></div>
+    </div>
+  </section>
+
+  <!-- ============ 4. 快捷键 ============ -->
+  <section id="shortcuts">
+    <div class="section-head">
+      <div class="section-kicker">04 / SHORTCUTS</div>
+      <h2>快捷键体系：从散落监听改成单一注册表</h2>
+      <p class="section-sub">现在快捷键散在 5 个 window keydown 里，靠 defaultPrevented 和各处手写 typing 判断协作，所以才会泄漏、冲突、帮助和命令面板都对不上。下面既是目标键位，也是重构方案。</p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>新架构</h3>
+        <ul class="clean tight">
+          <li>新增 <code>src/renderer/src/keymap/</code>：每条命令只声明一次 <code>id / 标题 / 分组 / 键位 / 作用域 / 是否允许输入框 / 是否允许浮层 / when / run</code>。</li>
+          <li><code>App.tsx</code> 只挂一个 <code>KeymapProvider</code> 负责全局 keydown；画布只暴露 <code>fitView / zoomIn / zoomOut / focus / selectAll</code> 控制器，不再自己监听窗口。</li>
+          <li>作用域优先级：<code>overlay &gt; canvas/preview &gt; projectTab &gt; view &gt; global</code>；隐藏标签页里的命令全部按 <code>projectTab</code> 条件屏蔽。</li>
+          <li>焦点守卫：单键命令在焦点位于按钮、链接、输入框、标签页时不触发；忽略输入法 composing；切换类命令忽略长按重复；修掉 <code>Shift+N</code>、<code>Alt+N</code> 误触发。</li>
+          <li>帮助面板、命令面板、按钮 tooltip、<code>aria-keyshortcuts</code>、快捷键标签全部从注册表生成。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>统一命令服务</h3>
+        <ul class="clean tight">
+          <li>节点操作（重命名、备注、删除、移动、新建文件夹、副本、压缩、引用、属性）统一走一套命令实现，不再在快捷键 / 命令面板 / 右键菜单各写一份。</li>
+          <li>修掉“命令面板备注覆盖旧值”“新建文件夹父目录不一致”“引用节点 / 版本堆选中后快捷键无反应”。</li>
+          <li>处理中状态与提示统一：撤销/重做无可操作时给明确反馈，不静默。</li>
+          <li>设置页快捷键分区：P0 先做只读列表、冲突提示与恢复默认；P1 再做按键录制自定义，存 <code>tuluo.keymap.overrides.v1</code>，测试拦截重复键位与系统保留键。</li>
+          <li>明确不绑定：<code>Ctrl+Space</code>、<code>Win+*</code>、<code>Alt+Tab</code>、<code>Alt+F4</code>、<code>Ctrl+Shift+Esc</code>；<code>Ctrl+W</code> 也不绑，避免误关。</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 style="margin-top:24px">全局（任何视图）</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>键位</th><th>动作</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td>全局命令面板</td><td>任何页面可用；按组展示；每行显示键位；禁用项显示原因</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></td><td>全局搜索</td><td>取代 <code>Ctrl+Space</code>，避开中文输入法切换</td></tr>
+          <tr><td><kbd>F1</kbd> / <kbd>?</kbd></td><td>快捷键与操作帮助</td><td><code>F1</code> 全局可用；<code>?</code> 仅画布内作为别名</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>,</kbd></td><td>打开设置</td><td>Windows 应用通用约定</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd></td><td>折叠 / 展开侧栏</td><td>状态记忆，不再进项目强制缩图标栏</td></tr>
+          <tr><td><kbd>Alt</kbd>+<kbd>1</kbd> … <kbd>Alt</kbd>+<kbd>9</kbd></td><td>切换主视图</td><td>依次：工作台 / 项目 / 全局搜索 / 回收站 / 资料库 / 知识库 / 项目地图 / 通讯录 / 智能体</td></tr>
+          <tr><td><kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd></td><td>返回上一步 / 前进</td><td>画布聚焦层 → 上一级目录；项目根 → 项目列表；其他页 → 视图历史</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>撤销 / 重做</td><td>只在项目视图、非输入框、无浮层时生效；输入框内保持原生</td></tr>
+          <tr><td><kbd>F11</kbd></td><td>全屏 / 退出全屏</td><td>窗口级</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:24px">项目页 / 画布</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>键位</th><th>动作</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>5</kbd></td><td>切换项目标签</td><td>画布 / 任务 / 审查 / 时间线 / 信息</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>聚焦当前页搜索</td><td>按上下文：项目搜索 / 知识库搜索 / 资料库搜索</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>上下文新建</td><td>画布→新建文件夹；任务→新建任务；审查→新建记录；知识库→新建页面；<code>Ctrl+Shift+N</code> 保留为新建文件夹别名</td></tr>
+          <tr><td><kbd>F2</kbd> / <kbd>Delete</kbd></td><td>重命名 / 删除选中项</td><td>删除仍走确认框；任务 / 审查 / 知识库同名作用域</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd></td><td>移动到…</td><td>支持多选；补全纯键盘移动路径</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>创建副本</td><td>对应右键“创建副本”</td></tr>
+          <tr><td><kbd>N</kbd></td><td>给选中项添加 / 编辑备注</td><td>画布焦点限定；预填旧备注，不再覆盖</td></tr>
+          <tr><td><kbd>P</kbd> / <kbd>Esc</kbd></td><td>打开/关闭预览 / 逐层退出</td><td><code>Esc</code> 顺序：关闭最上层浮层 → 关闭预览 → 清空搜索 → 退出聚焦目录 → 清空选区</td></tr>
+          <tr><td><kbd>Enter</kbd> / <kbd>F</kbd> / <kbd>Shift</kbd>+<kbd>1</kbd></td><td>打开 / 聚焦选中或全部 / 适应画布</td><td>焦点在按钮或输入框时不触发</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>0</kbd>、<kbd>Ctrl</kbd>+<kbd>=</kbd>、<kbd>Ctrl</kbd>+<kbd>-</kbd></td><td>100% / 放大 / 缩小</td><td>保留现有能力</td></tr>
+          <tr><td>方向键、<kbd>Space</kbd>+左键拖动</td><td>平移画布</td><td><code>Space</code> 不再触发预览，冲突解除</td></tr>
+          <tr><td><kbd>F5</kbd></td><td>刷新项目</td><td>保留当前标签、展开状态、选区与预览</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:24px">知识库 / 任务 / 审查 / 时间线 / 浮层</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>作用域</th><th>键位</th><th>动作</th></tr></thead>
+        <tbody>
+          <tr><td>知识库</td><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>立即保存（带浮层守卫、成功 / 失败反馈；历史弹窗打开时不穿透）</td></tr>
+          <tr><td>知识库</td><td><kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></td><td>编辑 / 分栏 / 预览</td></tr>
+          <tr><td>知识库</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd></td><td>版本历史</td></tr>
+          <tr><td>任务 / 审查</td><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>编辑器 / 弹窗中保存</td></tr>
+          <tr><td>任务</td><td><kbd>Ctrl</kbd>+<kbd>←</kbd> / <kbd>Ctrl</kbd>+<kbd>→</kbd></td><td>在待办 / 进行中 / 已完成之间移动（P1）</td></tr>
+          <tr><td>时间线</td><td><kbd>←</kbd> / <kbd>→</kbd>、<kbd>Shift</kbd>+<kbd>←</kbd> / <kbd>→</kbd></td><td>色条日期 ±1 天 / ±7 天（P1）</td></tr>
+          <tr><td>菜单与列表</td><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd> <kbd>Esc</kbd></td><td>菜单打开即聚焦首项；<code>Esc</code> 关闭并恢复触发元素焦点</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout" style="margin-top:22px">
+      <p><strong>可发现性同时补上：</strong>新增 <code>&lt;Kbd&gt;</code> 组件与统一键位查询；按钮 tooltip、菜单项、标签页标题自动带键位，并同步 <code>aria-keyshortcuts</code>。画布底部只保留 2–3 个最高频提示（如 <code>F1 快捷键</code>、<code>Ctrl+K 命令</code>、<code>左键框选</code>），其余交给帮助与 tooltip，不再堆一行小字。</p>
+    </div>
+  </section>
+
+  <!-- ============ 5. 落地顺序 ============ -->
+  <section id="delivery">
+    <div class="section-head">
+      <div class="section-kicker">05 / DELIVERY</div>
+      <h2>落地顺序：先定方向，再三步走</h2>
+      <p class="section-sub">你说“先出方案再继续”，所以现在停在这里。确定方向后按下面顺序推进，每一步都有可见产物。</p>
+    </div>
+
+    <div class="steps">
+      <div class="step">
+        <div class="step-no">1</div>
+        <div>
+          <h4>你选方向</h4>
+          <p>A 白模 / B 声呐 / C 案卷；并决定只做选中方向，还是先把三套都做成首屏 HTML 对比页。若先对比：三张 1440×900、同一份示例项目数据、各自独立的骨架 / 字体 / 配色，不接业务，自检截图后交给你选。</p>
+        </div>
+        <span class="step-tag">你拍板</span>
+      </div>
+      <div class="step">
+        <div class="step-no">2</div>
+        <div>
+          <h4>选中方向的高保真 HTML 演示</h4>
+          <p>先做 3 张关键屏：工作台、项目画布（含预览与检查器）、设置（含快捷键分区），连同完整设计令牌与字体 / 图标规则一起交给你过目；确认后再写业务代码。</p>
+        </div>
+        <span class="step-tag">HTML 演示</span>
+      </div>
+      <div class="step">
+        <div class="step-no">3</div>
+        <div>
+          <h4>接入应用：地基</h4>
+          <p>设计令牌 / 字体 / 全局样式 → 应用外壳（侧栏分组与折叠、顶栏、过渡）→ 公共组件（页头、表格、空态、按钮、开关）→ 单一 <code>keymap</code> 注册表、浮层栈、统一命令服务 → 全局命令面板与帮助 → P0 泄漏与入口修复。</p>
+        </div>
+        <span class="step-tag">建议 1.11.0</span>
+      </div>
+      <div class="step">
+        <div class="step-no">4</div>
+        <div>
+          <h4>逐页清扫与视觉换装</h4>
+          <p>工作台、项目列表、项目画布 / 预览 / 五个标签、资料库、知识库、地图、通讯录、智能体、设置、搜索、回收站、命令面板、帮助逐页落地；任务 / 审查 / 时间线补键盘可达性；每页做改版前后截图对照。</p>
+        </div>
+        <span class="step-tag">建议 1.12.0</span>
+      </div>
+      <div class="step">
+        <div class="step-no">5</div>
+        <div>
+          <h4>验证与发版</h4>
+          <p>补 keymap 冲突 / 作用域 / 选区单测；跑 <code>npm run typecheck</code>、<code>npm run test</code>、<code>npm run build</code>；用 CDP 在 1440×900 抓改版前后对照图；走完整 <code>release:gh</code> 发版，更新 README 与 <code>docs/releases/vX.Y.Z.md</code>，验证安装版自动更新。</p>
+        </div>
+        <span class="step-tag">完整发版</span>
+      </div>
+    </div>
+
+    <div class="callout warn" style="margin-top:22px">
+      <p><strong>为什么建议拆两次发版：</strong>1.11.0 先把交互/快捷键地基和 P0 问题修掉，不依赖视觉方向，能立刻顺手；1.12.0 再把整套视觉换装铺开。这样每一步都能单独验证、单独回退，不会一次改太大导致回归。也可以合并为一次大版本，由你决定。</p>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>依据：现状截图 18 张，位于 <a href="../../.zcode/ui-audit/current/">.zcode/ui-audit/current/</a>（实际路径：<code>D:\Project\思维导图文件管理\.zcode\ui-audit\current\</code>；其中 <code>08-project-preview.png</code> 因目标文件被折叠未拍到预览面板，正式对比前重拍）。</p>
+    <p>本文件：<code>docs\ui-redesign\plan.html</code> · 本轮未改动任何业务代码 · 生成于 2026-12-26</p>
+  </div>
+</footer>
+
+</body>
+</html>

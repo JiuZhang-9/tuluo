@@ -1,284 +1,183 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Archive,
-  CalendarRange,
-  CheckSquare,
+  BookOpen,
   ClipboardCheck,
-  Info,
-  LayoutGrid,
+  Compass,
+  FolderKanban,
   ListTodo,
-  Pencil,
-  RefreshCw,
-  StickyNote,
-  Trash2,
-  XSquare
+  Navigation,
+  Network,
+  Palette
 } from 'lucide-react'
-import type { FileNode } from '@shared/types'
-import { errorText } from '../lib/format'
+import type { LucideIcon } from 'lucide-react'
+import {
+  COMMANDS,
+  commandDisabledReason,
+  commandEnabled,
+  commandKeysLabel,
+  commandSearchText,
+  runCommand,
+  useCommandHandler
+} from '../lib/keymap'
 import { hasOpenOverlay } from '../lib/overlay'
-import { useAppStore } from '../store'
-import { ConfirmDialog, Modal, PromptDialog } from './Dialog'
+import { Modal } from './Dialog'
 
-function flatten(
-  root: FileNode,
-  childrenByDir: Record<string, FileNode[]>,
-  expandedDirs: Record<string, true>
-): FileNode[] {
-  const result: FileNode[] = []
-  const walk = (node: FileNode): void => {
-    result.push(node)
-    if (!node.isDirectory) return
-    if (node.path !== root.path && !expandedDirs[node.path]) return
-    for (const child of childrenByDir[node.path] ?? []) walk(child)
-  }
-  walk(root)
-  return result
+const GROUP_ICONS: Record<string, LucideIcon> = {
+  全局: Compass,
+  导航: Navigation,
+  外观: Palette,
+  项目: FolderKanban,
+  画布: Network,
+  任务: ListTodo,
+  审查: ClipboardCheck,
+  知识库: BookOpen
 }
 
 export function CommandPalette(): React.JSX.Element {
-  const rootNode = useAppStore((s) => s.rootNode)
-  const childrenByDir = useAppStore((s) => s.childrenByDir)
-  const expandedDirs = useAppStore((s) => s.expandedDirs)
-  const selectedPaths = useAppStore((s) => s.selectedPaths)
-  const currentProjectId = useAppStore((s) => s.currentProjectId)
-  const setProjectTab = useAppStore((s) => s.setProjectTab)
-  const setView = useAppStore((s) => s.setView)
-  const selectAllVisible = useAppStore((s) => s.selectAllVisible)
-  const clearSelection = useAppStore((s) => s.clearSelection)
-  const refreshProject = useAppStore((s) => s.refreshProject)
-  const createFolderAt = useAppStore((s) => s.createFolderAt)
-  const renameNodeTo = useAppStore((s) => s.renameNodeTo)
-  const setNodeMeta = useAppStore((s) => s.setNodeMeta)
-  const trashNodes = useAppStore((s) => s.trashNodes)
-  const notify = useAppStore((s) => s.notify)
-
   const [open, setOpen] = useState(false)
-  const openRef = useRef(open)
-  openRef.current = open
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
-  const [renameTarget, setRenameTarget] = useState<FileNode | null>(null)
-  const [noteTarget, setNoteTarget] = useState<FileNode | null>(null)
-  const [folderOpen, setFolderOpen] = useState(false)
-  const [deleteOpen, setDeleteOpen] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
 
-  const selectedNodes = useMemo(() => {
-    if (!rootNode) return []
-    const selected = new Set(selectedPaths)
-    return flatten(rootNode, childrenByDir, expandedDirs).filter(
-      (node) => selected.has(node.path) && node.path !== rootNode.path
-    )
-  }, [rootNode, childrenByDir, expandedDirs, selectedPaths])
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing) return
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        if (hasOpenOverlay() && !openRef.current) return
-        event.preventDefault()
-        setOpen((value) => !value)
-        setQuery('')
-        setActiveIndex(0)
-      }
+  useCommandHandler('global.palette', () => {
+    if (open) {
+      setOpen(false)
+      return
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+    if (hasOpenOverlay()) return
+    setQuery('')
+    setActiveIndex(0)
+    setOpen(true)
+  })
 
-  const deliver = (): void => {
-    if (!currentProjectId || selectedNodes.length === 0) return
-    void (async () => {
-      try {
-        const record = await window.tuluo.createDelivery(
-          currentProjectId,
-          selectedNodes.map((node) => node.path),
-          {}
-        )
-        if (record) notify('success', '交付包已生成')
-      } catch (error) {
-        notify('error', `打包失败：${errorText(error)}`)
-      }
-    })()
-  }
+  const grouped = useMemo(() => {
+    const keyword = query.trim().toLowerCase()
+    const filtered = COMMANDS.filter((command) =>
+      keyword ? commandSearchText(command).includes(keyword) : true
+    )
+    const map = new Map<string, typeof COMMANDS>()
+    for (const command of filtered) {
+      const list = map.get(command.group) ?? []
+      list.push(command)
+      map.set(command.group, list)
+    }
+    return [...map.entries()]
+  }, [query])
 
-  const actions = useMemo(
-    () => [
-      {
-        label: '新建文件夹',
-        Icon: Archive,
-        enabled: Boolean(rootNode),
-        run: () => setFolderOpen(true)
-      },
-      {
-        label: '重命名选中项',
-        Icon: Pencil,
-        enabled: selectedNodes.length === 1,
-        run: () => setRenameTarget(selectedNodes[0])
-      },
-      {
-        label: '给选中项写备注',
-        Icon: StickyNote,
-        enabled: selectedNodes.length === 1,
-        run: () => setNoteTarget(selectedNodes[0])
-      },
-      {
-        label: '打包交付所选',
-        Icon: Archive,
-        enabled: selectedNodes.length > 0,
-        run: deliver
-      },
-      {
-        label: '删除所选到回收站',
-        Icon: Trash2,
-        enabled: selectedNodes.length > 0,
-        run: () => setDeleteOpen(true)
-      },
-      { label: '全选可见节点', Icon: CheckSquare, enabled: true, run: () => window.dispatchEvent(new CustomEvent('tuluo:select-all-visible')) },
-      { label: '取消选择', Icon: XSquare, enabled: true, run: clearSelection },
-      { label: '刷新项目', Icon: RefreshCw, enabled: Boolean(currentProjectId), run: () => {
-        void (async () => {
-          const ok = await refreshProject()
-          if (ok) notify('success', '项目已刷新')
-        })()
-      } },
-      { label: '打开回收站', Icon: Trash2, enabled: true, run: () => setView('trash') },
-      { label: '切换到画布', Icon: LayoutGrid, enabled: Boolean(currentProjectId), run: () => setProjectTab('canvas') },
-      { label: '切换到任务', Icon: ListTodo, enabled: Boolean(currentProjectId), run: () => setProjectTab('tasks') },
-      { label: '切换到审查', Icon: ClipboardCheck, enabled: Boolean(currentProjectId), run: () => setProjectTab('reviews') },
-      { label: '切换到时间轴', Icon: CalendarRange, enabled: Boolean(currentProjectId), run: () => setProjectTab('timeline') },
-      { label: '切换到项目信息', Icon: Info, enabled: Boolean(currentProjectId), run: () => setProjectTab('info') }
-    ],
-    [rootNode, selectedNodes, currentProjectId, selectAllVisible, clearSelection, refreshProject, setView, setProjectTab, notify]
-  )
-
-  const filtered = actions.filter(
-    (action) => action.enabled && action.label.toLowerCase().includes(query.trim().toLowerCase())
-  )
+  const flat = useMemo(() => grouped.flatMap(([, list]) => list), [grouped])
 
   useEffect(() => {
     setActiveIndex(0)
   }, [query, open])
 
   useEffect(() => {
-    setActiveIndex((index) => (filtered.length === 0 ? 0 : Math.min(index, filtered.length - 1)))
-  }, [filtered.length])
+    setActiveIndex((index) => (flat.length === 0 ? 0 : Math.min(index, flat.length - 1)))
+  }, [flat.length])
 
-  const run = (action: (typeof actions)[number]): void => {
-    if (!action.enabled) return
+  useEffect(() => {
+    if (!open) return
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 30)
+    return () => window.clearTimeout(timer)
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-command-index="${activeIndex}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [activeIndex, open])
+
+  const execute = (id: string): void => {
+    const before = open
+    if (!before) return
+    const command = COMMANDS.find((item) => item.id === id)
+    if (!command || !commandEnabled(command)) return
     setOpen(false)
-    action.run()
+    setQuery('')
+    window.setTimeout(() => runCommand(id), 0)
   }
 
+  const renderRow = (command: (typeof COMMANDS)[number], flatIndex: number): React.JSX.Element => {
+    const Icon = GROUP_ICONS[command.group] ?? Compass
+    const enabled = commandEnabled(command)
+    const active = flatIndex === activeIndex
+    const keyLabel = commandKeysLabel(command.id)
+    return (
+      <button
+        key={command.id}
+        type="button"
+        data-command-index={flatIndex}
+        className={`command-row ${active ? 'active' : ''} ${enabled ? '' : 'is-disabled'}`}
+        disabled={!enabled}
+        title={enabled ? command.title : commandDisabledReason(command)}
+        onMouseEnter={() => setActiveIndex(flatIndex)}
+        onClick={() => execute(command.id)}
+      >
+        <span className="command-row-icon" aria-hidden="true">
+          <Icon size={14} strokeWidth={1.8} />
+        </span>
+        <span className="command-row-title">{command.title}</span>
+        {!enabled ? (
+          <span className="command-row-reason">{commandDisabledReason(command)}</span>
+        ) : null}
+        {keyLabel ? <kbd>{keyLabel}</kbd> : null}
+      </button>
+    )
+  }
+
+  let runningIndex = -1
+
   return (
-    <>
-      <Modal open={open} title="命令" onClose={() => setOpen(false)} width={560}>
+    <Modal open={open} title="命令面板" onClose={() => setOpen(false)} width={620}>
+      <div className="command-palette">
         <input
-          className="input w-full"
+          ref={inputRef}
+          className="input command-input"
           value={query}
-          autoFocus
-          placeholder="输入命令，例如：删除、画布、交付…"
+          placeholder="输入命令、页面、主题或动作…"
+          spellCheck={false}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown') {
               event.preventDefault()
-              if (filtered.length > 0) setActiveIndex((index) => (index + 1) % filtered.length)
+              if (flat.length > 0) setActiveIndex((index) => (index + 1) % flat.length)
               return
             }
             if (event.key === 'ArrowUp') {
               event.preventDefault()
-              if (filtered.length > 0) {
-                setActiveIndex((index) => (index <= 0 ? filtered.length - 1 : index - 1))
-              }
+              if (flat.length > 0) setActiveIndex((index) => (index - 1 + flat.length) % flat.length)
               return
             }
-            if (event.key === 'Enter' && filtered[activeIndex]) {
+            if (event.key === 'Enter' && flat[activeIndex]) {
               event.preventDefault()
-              run(filtered[activeIndex])
+              execute(flat[activeIndex].id)
             }
           }}
         />
-        <div className="mt-2 flex max-h-[320px] flex-col overflow-auto">
-          {filtered.map((action, index) => {
-            const Icon = action.Icon
-            return (
-              <button
-                key={action.label}
-                className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[11.5px] transition-colors ${
-                  index === activeIndex
-                    ? 'bg-accent/10 text-text'
-                    : 'text-muted hover:bg-white/6 hover:text-text'
-                }`}
-                onMouseEnter={() => setActiveIndex(index)}
-                onClick={() => run(action)}
-              >
-                <Icon size={13.5} />
-                {action.label}
-                <span className="ml-auto text-[9.5px] text-dim">
-                  {selectedNodes.length > 0 ? `${selectedNodes.length} 项已选` : ''}
-                </span>
-              </button>
-            )
-          })}
-          {filtered.length === 0 ? (
-            <div className="py-8 text-center text-[11px] text-dim">没有匹配的命令</div>
+
+        <div ref={listRef} className="command-list" role="listbox" aria-label="命令列表">
+          {grouped.map(([group, items]) => (
+            <div key={group} className="command-group">
+              <div className="command-group-title">{group}</div>
+              {items.map((command) => {
+                runningIndex += 1
+                return renderRow(command, runningIndex)
+              })}
+            </div>
+          ))}
+          {flat.length === 0 ? (
+            <div className="command-empty">没有匹配的命令。试试「主题」「任务」「返回」或「文件夹」。</div>
           ) : null}
         </div>
-        <div className="mt-2 text-[9.5px] text-dim">Ctrl+K 打开 / 关闭 · ↑↓ 选择 · Enter 执行</div>
-      </Modal>
 
-      <PromptDialog
-        open={folderOpen}
-        title="新建文件夹"
-        label={selectedNodes.length === 1 && selectedNodes[0].isDirectory ? `在「${selectedNodes[0].name}」里创建` : '在项目根目录创建'}
-        defaultValue="新建文件夹"
-        confirmText="创建"
-        onClose={() => setFolderOpen(false)}
-        onConfirm={(value) => {
-          const parent =
-            selectedNodes.length === 1 && selectedNodes[0].isDirectory
-              ? selectedNodes[0].path
-              : rootNode?.path
-          if (parent) void createFolderAt(parent, value)
-        }}
-      />
-
-      <PromptDialog
-        open={Boolean(renameTarget)}
-        title="重命名"
-        label="新的名称"
-        defaultValue={renameTarget?.name ?? ''}
-        confirmText="重命名"
-        onClose={() => setRenameTarget(null)}
-        onConfirm={(value) => {
-          if (renameTarget) void renameNodeTo(renameTarget, value)
-        }}
-      />
-
-      <PromptDialog
-        open={Boolean(noteTarget)}
-        title="添加备注"
-        label="只保存在图络里，不会改动文件名"
-        defaultValue=""
-        confirmText="保存"
-        multiline
-        onClose={() => setNoteTarget(null)}
-        onConfirm={(value) => {
-          if (noteTarget) setNodeMeta(noteTarget, { note: value })
-        }}
-      />
-
-      <ConfirmDialog
-        open={deleteOpen}
-        title="删除所选项目"
-        message={`确定把选中的 ${selectedNodes.length} 项移到图络回收站吗？`}
-        confirmText="删除"
-        danger
-        onClose={() => setDeleteOpen(false)}
-        onConfirm={() => {
-          void trashNodes(selectedNodes)
-          setDeleteOpen(false)
-        }}
-      />
-    </>
+        <div className="command-footer">
+          <span>
+            <kbd>↑</kbd> <kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 执行 · <kbd>Esc</kbd> 关闭
+          </span>
+          <span>共 {COMMANDS.length} 条命令</span>
+        </div>
+      </div>
+    </Modal>
   )
 }

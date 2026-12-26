@@ -13,7 +13,7 @@ export function ProjectCard({
   onRemove: () => void
 }): React.JSX.Element {
   const [confirming, setConfirming] = useState(false)
-  const color = project.color || '#3ddc97'
+  const color = project.color || '#2c55d9'
 
   useEffect(() => {
     if (!confirming) return
