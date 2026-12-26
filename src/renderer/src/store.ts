@@ -102,6 +102,7 @@ interface AppState {
   selectedPaths: string[]
   selectionAnchor: string | null
   previewNode: FileNode | null
+  folderDetail: FileNode | null
   focusPath: string | null
   focusDir: string | null
   projectLoading: boolean
@@ -283,6 +284,7 @@ type PathBoundFields = Pick<
   | 'selectedPaths'
   | 'selectionAnchor'
   | 'previewNode'
+  | 'folderDetail'
   | 'focusPath'
   | 'focusDir'
 >
@@ -353,6 +355,7 @@ function remapPathBoundFields(
       ? remapValue(state.selectionAnchor, oldPath, newPath)
       : null,
     previewNode: state.previewNode ? remapNode(state.previewNode, oldPath, newPath) : null,
+    folderDetail: state.folderDetail ? remapNode(state.folderDetail, oldPath, newPath) : null,
     focusPath: state.focusPath ? remapValue(state.focusPath, oldPath, newPath) : null,
     focusDir: state.focusDir ? remapValue(state.focusDir, oldPath, newPath) : null
   }
@@ -456,6 +459,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectedPaths: [],
   selectionAnchor: null,
   previewNode: null,
+  folderDetail: null,
   focusPath: null,
   focusDir: null,
   projectLoading: false,
@@ -582,6 +586,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: [],
       selectionAnchor: null,
       previewNode: null,
+      folderDetail: null,
       focusPath: null,
       focusDir: null,
       projectLoading: true,
@@ -758,6 +763,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: [],
       selectionAnchor: null,
       previewNode: null,
+      folderDetail: null,
       focusPath: null,
       focusDir: null,
       projectLoading: false,
@@ -982,7 +988,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       samePaths &&
       active === get().selectedPath &&
       anchor === currentAnchor &&
-      nextPreview === preview
+      nextPreview === preview &&
+      get().folderDetail === null
     ) {
       return
     }
@@ -990,7 +997,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: unique,
       selectedPath: active,
       selectionAnchor: anchor,
-      previewNode: nextPreview
+      previewNode: nextPreview,
+      folderDetail: null
     })
   },
 
@@ -1028,7 +1036,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: next,
       selectedPath: stillSelected ? node.path : (next[next.length - 1] ?? null),
       selectionAnchor: anchor,
-      previewNode: nextPreview
+      previewNode: nextPreview,
+      folderDetail: mode === 'single' && node.isDirectory ? node : null
     })
   },
 
@@ -1047,24 +1056,32 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: selected,
       selectedPath: selected[selected.length - 1] ?? null,
       selectionAnchor: selected[0] ?? null,
-      previewNode: null
+      previewNode: null,
+      folderDetail: null
     })
   },
 
   clearSelection: () =>
-    set({ selectedPath: null, selectedPaths: [], selectionAnchor: null, previewNode: null }),
+    set({
+      selectedPath: null,
+      selectedPaths: [],
+      selectionAnchor: null,
+      previewNode: null,
+      folderDetail: null
+    }),
 
   previewFile: (node, options) => {
     if (node.isDirectory) return
     if (options?.keepSelection) {
-      set({ previewNode: node })
+      set({ previewNode: node, folderDetail: null })
       return
     }
     set({
       selectedPath: node.path,
       selectedPaths: [node.path],
       selectionAnchor: node.path,
-      previewNode: node
+      previewNode: node,
+      folderDetail: null
     })
   },
 
@@ -1076,7 +1093,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPath: null,
       selectedPaths: [],
       selectionAnchor: null,
-      previewNode: null
+      previewNode: null,
+      folderDetail: null
     }),
 
   focusUp: () => {
@@ -1088,7 +1106,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPath: null,
       selectedPaths: [],
       selectionAnchor: null,
-      previewNode: null
+      previewNode: null,
+      folderDetail: null
     })
   },
 
@@ -1150,6 +1169,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: [node.path],
       selectionAnchor: node.path,
       previewNode: node.isDirectory ? null : node,
+      folderDetail: node.isDirectory ? node : null,
       focusPath: node.path,
       searchQuery: '',
       searchResults: [],
@@ -1693,7 +1713,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
           previewNode:
             state.previewNode && paths.some((target) => isUnder(state.previewNode!.path, target))
               ? null
-              : state.previewNode
+              : state.previewNode,
+          folderDetail:
+            state.folderDetail && paths.some((target) => isUnder(state.folderDetail!.path, target))
+              ? null
+              : state.folderDetail
         }
       })
       get().updateProjectData((current) => ({ ...current, nodeMeta: nextMeta }))
@@ -1739,7 +1763,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
               previewNode:
                 state.previewNode && currentPaths.some((target) => isUnder(state.previewNode!.path, target))
                   ? null
-                  : state.previewNode
+                  : state.previewNode,
+              folderDetail:
+                state.folderDetail && currentPaths.some((target) => isUnder(state.folderDetail!.path, target))
+                  ? null
+                  : state.folderDetail
             }
           })
           await get().refreshProject()

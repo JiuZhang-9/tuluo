@@ -33,6 +33,7 @@ export function ProjectFileTree(): React.JSX.Element {
   const selectedPath = useAppStore((s) => s.selectedPath)
   const selectedPaths = useAppStore((s) => s.selectedPaths)
   const toggleDir = useAppStore((s) => s.toggleDir)
+  const selectNode = useAppStore((s) => s.selectNode)
   const previewFile = useAppStore((s) => s.previewFile)
   const loadMoreChildren = useAppStore((s) => s.loadMoreChildren)
 
@@ -166,8 +167,10 @@ export function ProjectFileTree(): React.JSX.Element {
                 style={{ paddingLeft: 18 + depth * 22 }}
                 title={node.path}
                 onClick={() => {
-                  if (node.isDirectory) void toggleDir(node)
-                  else previewFile(node)
+                  if (node.isDirectory) {
+                    selectNode(node, 'single')
+                    void toggleDir(node)
+                  } else previewFile(node)
                 }}
               >
                 <span className="ftv-name">

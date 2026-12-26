@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { scanDirectory } from '../scan'
+import { scanDirectory, scanFolderInfo } from '../scan'
 
 let root = ''
 
@@ -60,5 +60,21 @@ describe('scanDirectory paging', () => {
     expect(all.children).toHaveLength(27)
     expect(all.total).toBe(27)
     expect(all.hasMore).toBe(false)
+  })
+})
+
+describe('scanFolderInfo', () => {
+  it('counts folders and files by kind for the folder detail panel', async () => {
+    const target = path.join(root, '09 文件夹')
+    await fs.writeFile(path.join(target, 'image.png'), 'x')
+    await fs.writeFile(path.join(target, 'image.jpg'), 'x')
+    const info = await scanFolderInfo(target)
+    expect(info.total).toBe(2)
+    expect(info.folders).toBe(0)
+    expect(info.files).toBe(2)
+    expect(info.types).toEqual([{ kind: 'image', count: 2 }])
+    expect(info.birthtimeMs).toBeGreaterThan(0)
+    expect(info.mtimeMs).toBeGreaterThan(0)
+    await expect(scanFolderInfo(path.join(root, '文件-01.txt'))).rejects.toThrow('目标不是文件夹')
   })
 })

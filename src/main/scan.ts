@@ -1,7 +1,15 @@
 import { promises as fs } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import path from 'node:path'
-import type { FileNode, ScanOptions, ScanResult, SearchResult } from '@shared/types'
+import type {
+  FileNode,
+  FolderInfo,
+  FolderTypeStat,
+  NodeKind,
+  ScanOptions,
+  ScanResult,
+  SearchResult
+} from '@shared/types'
 import { JUNK_NAMES, classify, extensionOf, normalizePath, stableIdFromStat } from './files'
 
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
@@ -92,8 +100,39 @@ export async function scanDirectory(
   }
 }
 
-function scoreMatch(name: string, query: string): number {
-  const lower = name.toLowerCase()
+export async function scanFolderInfo(dirPath: string): Promise<FolderInfo> {
+  const normalized = normalizePath(dirPath)
+  const stat = await fs.stat(normalized)
+  if (!stat.isDirectory()) throw new Error('目标不是文件夹')
+  const raw = await fs.readdir(normalized, { withFileTypes: true })
+  const usable = raw
+    .filter((entry) => !JUNK_NAMES.has(entry.name) && !entry.isSymbolicLink())
+    .slice(0, SCAN_LIMIT)
+  let folders = 0
+  const counts = new Map<NodeKind, number>()
+  for (const entry of usable) {
+    if (entry.isDirectory()) {
+      folders += 1
+      continue
+    }
+    const kind = classify(entry.name, false)
+    counts.set(kind, (counts.get(kind) ?? 0) + 1)
+  }
+  const types: FolderTypeStat[] = [...counts.entries()]
+    .map(([kind, count]) => ({ kind, count }))
+    .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind))
+  return {
+    path: normalized,
+    total: usable.length,
+    folders,
+    files: usable.length - folders,
+    birthtimeMs: stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs,
+    mtimeMs: stat.mtimeMs,
+    types
+  }
+}
+
+function scoreMatch(name: string, query: string): number {  const lower = name.toLowerCase()
   const q = query.toLowerCase()
   if (lower === q) return 0
   if (lower.startsWith(q)) return 1

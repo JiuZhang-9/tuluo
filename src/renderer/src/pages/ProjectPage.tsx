@@ -43,6 +43,7 @@ export function ProjectPage(): React.JSX.Element {
   const setProjectTab = useAppStore((s) => s.setProjectTab)
   const setView = useAppStore((s) => s.setView)
   const previewNode = useAppStore((s) => s.previewNode)
+  const folderDetail = useAppStore((s) => s.folderDetail)
   const refreshProject = useAppStore((s) => s.refreshProject)
   const notify = useAppStore((s) => s.notify)
   const dock = useAppearance((s) => s.dock)
@@ -130,6 +131,7 @@ export function ProjectPage(): React.JSX.Element {
   const showFilters = isMapView
   const showBottomDock = isCanvasTab && dock === 'bottom'
   const showRightDock = isCanvasTab && dock === 'right'
+  const hasInspector = Boolean(previewNode || folderDetail)
   const taskCount = projectData?.tasks.length ?? 0
   const reviewCount = projectData?.reviews.length ?? 0
 
@@ -217,7 +219,7 @@ export function ProjectPage(): React.JSX.Element {
         </div>
 
         <div
-          className={`project-canvas-area ${showRightDock && previewNode ? 'has-preview' : ''} ${resizing ? 'resizing' : ''}`}
+          className={`project-canvas-area ${showRightDock && hasInspector ? 'has-preview' : ''} ${resizing ? 'resizing' : ''}`}
           style={{ '--preview-width': `${previewWidth}px` } as React.CSSProperties}
         >
           <div
@@ -240,7 +242,7 @@ export function ProjectPage(): React.JSX.Element {
             </div>
           ) : null}
 
-          {showRightDock && previewNode ? (
+          {showRightDock && hasInspector ? (
             <div
               className={`proj-resize-handle ${resizing ? 'active' : ''}`}
               style={{ right: previewWidth + 8 }}

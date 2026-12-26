@@ -118,8 +118,12 @@ function NodeAddButton({
     <button
       type="button"
       className={`node-add-btn ${dragging ? 'dragging' : ''}`}
-      title="点击或拖出：新建文件夹 / 文件 / 便签"
-      aria-label="添加节点"
+      title={
+        node.isDirectory
+          ? '点击或拖出：新建文件夹 / 文件 / 便签'
+          : '文件操作：创建副本 / 压缩 / 打开方式…'
+      }
+      aria-label={node.isDirectory ? '添加节点' : '文件操作'}
       onPointerDown={(event) => {
         event.stopPropagation()
         event.preventDefault()
@@ -167,7 +171,11 @@ function NodeAddButton({
         }
       }}
     >
-      <Plus size={12} strokeWidth={2.4} />
+      {node.isDirectory ? (
+        <Plus size={12} strokeWidth={2.4} />
+      ) : (
+        <MoreHorizontal size={13} strokeWidth={2.1} />
+      )}
     </button>
   )
 }
@@ -183,7 +191,7 @@ export function VersionGroupNode({ data }: NodeProps<TuluoGroupFlowNode>): React
 }
 
 function VersionStackNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
-  const { stack, selected, branchColor, manageStack } = data
+  const { stack, selected, branchColor, manageStack, dateLabel } = data
   const dragTarget = useContext(DragTargetContext)
   const accent = branchColor ?? 'var(--accent-2)'
   if (!stack) return <div />
@@ -192,7 +200,7 @@ function VersionStackNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.El
   return (
     <div
       className={`node-card version-stack ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''} ${data.searchMatch ? 'search-match' : ''}`}
-      title={`${stack.label} · ${stack.count} 个版本\n${stack.members.map((member) => member.node.name).join('\n')}`}
+      title={`${stack.representative.name} · ${stack.count} 个版本\n${stack.members.map((member) => member.node.name).join('\n')}`}
       style={{ borderColor: `color-mix(in srgb, ${accent} 32%, var(--node-border))` }}
     >
       <span className="node-accent" style={{ background: accent }} />
@@ -211,8 +219,10 @@ function VersionStackNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.El
       >
         <Layers size={14.5} className="flex-none" style={{ color: accent }} />
       </button>
-      <span className="node-name">{stack.label}</span>
-      {stack.isFinal ? <span className="version-badge final">定稿</span> : null}
+      <span className="node-main">
+        <span className="node-name">{stack.representative.name}</span>
+      </span>
+      {dateLabel ? <span className="node-date">{dateLabel}</span> : null}
       <span className="stack-count">+{stack.count - 1}</span>
       <Handle type="target" position={Position.Left} id="l" style={portDotStyle(accent)} />
     </div>
@@ -225,6 +235,7 @@ export const VersionStackNode = memo(
     previous.data.stack === next.data.stack &&
     previous.data.selected === next.data.selected &&
     previous.data.branchColor === next.data.branchColor &&
+    previous.data.dateLabel === next.data.dateLabel &&
     previous.data.searchMatch === next.data.searchMatch &&
     previous.data.manageStack === next.data.manageStack
 )

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { FileNode } from '@shared/types'
 import { useAppStore, type ViewName } from '../store'
 import { useAppearance, type DockPosition, type ThemeChoice } from '../stores/appearance'
 import { hasOpenOverlay } from './overlay'
@@ -42,6 +43,18 @@ const inCanvas = (): boolean => {
 const inProjectTab = (tab: 'tasks' | 'reviews' | 'timeline' | 'info' | 'canvas'): boolean => {
   const state = useAppStore.getState()
   return state.view === 'project' && state.projectTab === tab && Boolean(state.currentProjectId)
+}
+
+const findSelectedFolder = (): FileNode | null => {
+  const state = useAppStore.getState()
+  if (state.selectedPaths.length !== 1) return null
+  const path = state.selectedPaths[0]
+  if (state.rootNode?.isDirectory && state.rootNode.path === path) return state.rootNode
+  for (const list of [...Object.values(state.childrenByDir), ...Object.values(state.pinnedByDir)]) {
+    const found = list.find((node) => node.path === path && node.isDirectory)
+    if (found) return found
+  }
+  return null
 }
 
 export const COMMANDS: CommandDef[] = [
@@ -295,11 +308,22 @@ export const COMMANDS: CommandDef[] = [
     disabledReason: () => '请先在画布中选中文件'
   },
   {
+    id: 'project.toggleExpand',
+    title: '展开 / 收起选中的文件夹',
+    group: '项目',
+    keys: ['Mod+KeyE'],
+    aliases: ['展开', '收起', '折叠', 'expand', 'collapse', 'Ctrl+E'],
+    scope: 'project',
+    when: inCanvas,
+    enabled: () => Boolean(findSelectedFolder()),
+    disabledReason: () => '请先在画布中选中 1 个文件夹'
+  },
+  {
     id: 'project.open',
-    title: '打开选中项',
+    title: '打开选中项 / 进入文件夹子图',
     group: '项目',
     keys: ['Enter'],
-    aliases: ['打开', 'open', '进入'],
+    aliases: ['打开', 'open', '进入', '子图', '聚焦'],
     scope: 'project',
     when: inCanvas,
     enabled: () => useAppStore.getState().selectedPaths.length > 0,

@@ -155,8 +155,8 @@ export function HomePage(): React.JSX.Element {
                   图络把它变成可展开的思维导图。
                 </h2>
                 <p className="mt-3 max-w-[560px] text-[12.5px] leading-relaxed text-muted">
-                  不搬文件、不改目录结构。图络只读取文件夹，把每一层资料画成节点，单击预览、双击打开，
-                  后续还能加版本栈、待办、审查和地图。
+                  不搬文件、不改目录结构。图络只读取文件夹，把每一层资料画成节点：单击文件预览、单击文件夹看详情，
+                  双击文件打开、双击文件夹展开收起，回车进入文件夹子图。
                 </p>
                 <button className="btn btn-primary mt-7 h-9 px-5" onClick={() => void createProject()}>
                   <FolderOpen size={15} />

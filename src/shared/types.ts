@@ -29,6 +29,23 @@ export interface FileNode {
   mtimeMs: number
 }
 
+export interface FolderTypeStat {
+  kind: NodeKind
+  count: number
+}
+
+export interface FolderInfo {
+  path: string
+  /** Immediate entries (folders + files), excluding junk and symlinks. */
+  total: number
+  folders: number
+  files: number
+  birthtimeMs: number
+  mtimeMs: number
+  /** File counts by kind, sorted by count descending. */
+  types: FolderTypeStat[]
+}
+
 export interface Project {
   id: string
   name: string

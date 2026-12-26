@@ -24,6 +24,7 @@ const api: TuluoApi = {
   openPath: (targetPath) => ipcRenderer.invoke('file:open', targetPath),
   scan: (projectId, dirPath, options) => ipcRenderer.invoke('project:scan', projectId, dirPath, options),
   search: (projectId, query) => ipcRenderer.invoke('project:search', projectId, query),
+  folderInfo: (dirPath) => ipcRenderer.invoke('file:folderInfo', dirPath),
   readText: (filePath) => ipcRenderer.invoke('file:readText', filePath),
   readBinary: (filePath) => ipcRenderer.invoke('file:readBinary', filePath),
   openFile: (filePath) => ipcRenderer.invoke('file:open', filePath),

@@ -22,7 +22,7 @@ export function VersionStackDialog({
   return (
     <Modal
       open={Boolean(stack)}
-      title={stack ? `版本 · ${stack.label}` : '版本'}
+      title={stack ? `版本管理 · ${stack.label}` : '版本管理'}
       width={580}
       onClose={onClose}
     >

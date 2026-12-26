@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import type { CreateItemKind, ProjectData, ProjectPatch } from '@shared/types'
 import { isPathInside, normalizePath } from './files'
-import { MAX_SCAN_PAGE, scanDirectory, searchProject } from './scan'
+import { MAX_SCAN_PAGE, scanDirectory, scanFolderInfo, searchProject } from './scan'
 import {
   createProject,
   isAllowedPath,
@@ -165,6 +165,12 @@ export function registerIpc(): void {
     const project = await requireProject(projectId)
     if (typeof query !== 'string') throw new Error('参数无效')
     return searchProject(project.rootPath, query)
+  })
+
+  ipcMain.handle('file:folderInfo', async (_event, dirPath: string) => {
+    if (typeof dirPath !== 'string') throw new Error('参数无效')
+    const target = await assertAllowed(dirPath)
+    return scanFolderInfo(target)
   })
 
   ipcMain.handle('file:readText', async (_event, filePath: string) => {

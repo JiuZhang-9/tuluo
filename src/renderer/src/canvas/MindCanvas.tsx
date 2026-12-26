@@ -15,7 +15,20 @@ import {
   type XYPosition
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ChevronLeft, CircleHelp, Maximize2, Minus, Plus, StickyNote } from 'lucide-react'
+import {
+  Archive,
+  ArrowUpRight,
+  ChevronLeft,
+  CircleHelp,
+  Copy,
+  ExternalLink,
+  FolderOpen,
+  Info,
+  Maximize2,
+  Minus,
+  Plus,
+  StickyNote
+} from 'lucide-react'
 import { MAP_PAGE_SIZE, useAppStore } from '../store'
 import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
@@ -230,6 +243,9 @@ function CanvasInner(): React.JSX.Element {
   const setSelection = useAppStore((s) => s.setSelection)
   const previewFile = useAppStore((s) => s.previewFile)
   const expandDirectory = useAppStore((s) => s.expandDirectory)
+  const toggleDir = useAppStore((s) => s.toggleDir)
+  const duplicateNode = useAppStore((s) => s.duplicateNode)
+  const compressNode = useAppStore((s) => s.compressNode)
   const selectAllVisible = useAppStore((s) => s.selectAllVisible)
   const createFolderAt = useAppStore((s) => s.createFolderAt)
   const collapseAll = useAppStore((s) => s.collapseAll)
@@ -1114,17 +1130,14 @@ function CanvasInner(): React.JSX.Element {
       }
       const target = node.data.node
       if (target.isDirectory) {
-        void (async () => {
-          await expandDirectory(target.path)
-          setFocusDir(target.path)
-        })()
+        void toggleDir(target)
         return
       }
       void window.tuluo.openFile(target.path).catch((error: unknown) => {
         notify('error', error instanceof Error ? error.message : '打开文件失败')
       })
     },
-    [expandDirectory, setFocusDir, notify]
+    [toggleDir, notify]
   )
 
   const onNodeContextMenu: NodeMouseHandler<TuluoFlowNode> = useCallback(
@@ -1582,6 +1595,15 @@ function CanvasInner(): React.JSX.Element {
     }
   })
 
+  useCommandHandler('project.toggleExpand', () => {
+    if (!selectedPath) return
+    if (versionStacks.stackByMember.has(selectedPath)) return
+    const node = layout?.byPath.get(selectedPath)?.node
+    if (!node || !node.isDirectory) return
+    if (node.path.startsWith('stack:') || node.path.startsWith('ref:')) return
+    void toggleDir(node)
+  })
+
   useCommandHandler('project.newFolder', () => {
     setNewFolderParent(focusRoot?.path ?? rootNode?.path ?? null)
     setNewFolderOpen(true)
@@ -1722,6 +1744,11 @@ function CanvasInner(): React.JSX.Element {
           </ReactFlow>
         </div>
       </DragTargetContext.Provider>
+      {focusDir && focusRoot ? (
+        <div className="canvas-subgraph-watermark" aria-hidden="true">
+          {focusRoot.name}
+        </div>
+      ) : null}
       {focusDir && breadcrumbs.length > 0 ? (
         <div className="canvas-breadcrumb">
           <button
@@ -1789,51 +1816,119 @@ function CanvasInner(): React.JSX.Element {
       ) : null}
       {addMenu ? (
         <MenuSurface x={addMenu.x} y={addMenu.y} onClose={() => setAddMenu(null)}>
-          <div className="context-title" title={addMenu.node.path}>
-            {addMenu.node.isDirectory
-              ? `在「${addMenu.node.name}」中新建`
-              : `在「${
-                  addMenu.node.parentPath.split(/[\\/]/).filter(Boolean).pop() ?? '文件夹'
-                }」中新建`}
-          </div>
-          {!addMenu.node.isDirectory ? (
-            <div className="px-2.5 pb-1 text-[9.5px] text-dim">
-              与「{addMenu.node.name}」同目录
-            </div>
-          ) : null}
-          {NODE_CREATE_ACTIONS.filter(
-            (action) =>
-              action.kind !== 'note' &&
-              (!action.folderOnly || addMenu.node.isDirectory)
-          ).map((action) => {
-            const Icon = action.Icon
-            return (
+          {addMenu.node.isDirectory ? (
+            <>
+              <div className="context-title" title={addMenu.node.path}>
+                在「{addMenu.node.name}」中新建
+              </div>
+              {NODE_CREATE_ACTIONS.filter((action) => action.kind !== 'note').map((action) => {
+                const Icon = action.Icon
+                return (
+                  <button
+                    key={action.id}
+                    className="context-item"
+                    title={action.hint}
+                    onClick={() => void handleCreateAction(action)}
+                  >
+                    <Icon size={13.5} /> {action.label}
+                  </button>
+                )
+              })}
+              {NODE_CREATE_ACTIONS.some((action) => action.kind === 'note') ? (
+                <div className="context-sep" />
+              ) : null}
+              {NODE_CREATE_ACTIONS.filter((action) => action.kind === 'note').map((action) => {
+                const Icon = action.Icon
+                return (
+                  <button
+                    key={action.id}
+                    className="context-item"
+                    title={action.hint}
+                    onClick={() => void handleCreateAction(action)}
+                  >
+                    <Icon size={13.5} /> {action.label}
+                  </button>
+                )
+              })}
+            </>
+          ) : (
+            <>
+              <div className="context-title" title={addMenu.node.path}>
+                {addMenu.node.name}
+              </div>
+              <div className="px-2.5 pb-1 text-[9.5px] text-dim">文件操作</div>
               <button
-                key={action.id}
                 className="context-item"
-                title={action.hint}
-                onClick={() => void handleCreateAction(action)}
+                title="在当前文件夹创建副本 (Ctrl+D)"
+                onClick={() => {
+                  const target = addMenu.node
+                  setAddMenu(null)
+                  void duplicateNode(target)
+                }}
               >
-                <Icon size={13.5} /> {action.label}
+                <Copy size={13.5} /> 创建副本
               </button>
-            )
-          })}
-          {NODE_CREATE_ACTIONS.some((action) => action.kind === 'note') ? (
-            <div className="context-sep" />
-          ) : null}
-          {NODE_CREATE_ACTIONS.filter((action) => action.kind === 'note').map((action) => {
-            const Icon = action.Icon
-            return (
               <button
-                key={action.id}
                 className="context-item"
-                title={action.hint}
-                onClick={() => void handleCreateAction(action)}
+                title="把文件压缩为 ZIP"
+                onClick={() => {
+                  const target = addMenu.node
+                  setAddMenu(null)
+                  void compressNode(target)
+                }}
               >
-                <Icon size={13.5} /> {action.label}
+                <Archive size={13.5} /> 压缩为 ZIP
               </button>
-            )
-          })}
+              <div className="context-sep" />
+              <button
+                className="context-item"
+                onClick={() => {
+                  const target = addMenu.node
+                  setAddMenu(null)
+                  void window.tuluo.openFile(target.path).catch((error: unknown) => {
+                    notify('error', error instanceof Error ? error.message : '打开文件失败')
+                  })
+                }}
+              >
+                <ArrowUpRight size={13.5} /> 用系统应用打开
+              </button>
+              <button
+                className="context-item"
+                onClick={() => {
+                  const target = addMenu.node
+                  setAddMenu(null)
+                  void window.tuluo.openWith(target.path).catch((error: unknown) => {
+                    notify('error', error instanceof Error ? error.message : '打开方式失败')
+                  })
+                }}
+              >
+                <ExternalLink size={13.5} /> 打开方式…
+              </button>
+              <button
+                className="context-item"
+                onClick={() => {
+                  const target = addMenu.node
+                  setAddMenu(null)
+                  void window.tuluo.revealFile(target.path).catch((error: unknown) => {
+                    notify('error', error instanceof Error ? error.message : '定位文件失败')
+                  })
+                }}
+              >
+                <FolderOpen size={13.5} /> 在文件夹中显示
+              </button>
+              <div className="context-sep" />
+              <button
+                className="context-item"
+                onClick={() => {
+                  const target = addMenu.node
+                  setAddMenu(null)
+                  setInfoNode(target)
+                }}
+              >
+                <Info size={13.5} /> 属性…
+              </button>
+            </>
+          )}
         </MenuSurface>
       ) : null}
       <NodeDialogs dialog={nodeDialog} onClose={() => setNodeDialog(null)} />

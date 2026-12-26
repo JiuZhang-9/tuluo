@@ -6,6 +6,7 @@ import type {
   CreateItemKind,
   DeliveryRecord,
   FileNode,
+  FolderInfo,
   KnowledgePage,
   LibraryItem,
   Project,
@@ -34,6 +35,7 @@ export interface TuluoApi {
   openPath: (targetPath: string) => Promise<void>
   scan: (projectId: string, dirPath: string, options?: ScanOptions) => Promise<ScanResult>
   search: (projectId: string, query: string) => Promise<SearchResult>
+  folderInfo: (dirPath: string) => Promise<FolderInfo>
   readText: (filePath: string) => Promise<TextFileResult>
   readBinary: (filePath: string) => Promise<Uint8Array>
   openFile: (filePath: string) => Promise<void>

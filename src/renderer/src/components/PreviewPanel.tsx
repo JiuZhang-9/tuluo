@@ -8,10 +8,13 @@ import { versionGroupMembers } from '../lib/versions'
 import { metaForNode } from '../lib/nodeMeta'
 import { useAppStore } from '../store'
 import { FilePreviewBody } from './FilePreviewBody'
+import { FolderTypeTable, useFolderInfo } from './FolderDetails'
 import { PromptDialog } from './Dialog'
 
 export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Element | null {
   const previewNode = useAppStore((s) => s.previewNode)
+  const folderDetail = useAppStore((s) => s.folderDetail)
+  const clearSelection = useAppStore((s) => s.clearSelection)
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const projectData = useAppStore((s) => s.projectData)
   const closePreview = useAppStore((s) => s.closePreview)
@@ -21,34 +24,142 @@ export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Ele
   const notify = useAppStore((s) => s.notify)
   const [noteOpen, setNoteOpen] = useState(false)
   const lastNodeRef = useRef<FileNode | null>(null)
-  if (previewNode) lastNodeRef.current = previewNode
-  const node = previewNode ?? lastNodeRef.current
-  const { mounted, closing } = usePresence(Boolean(previewNode), 180)
+  const lastFolderRef = useRef<FileNode | null>(null)
+  const lastKindRef = useRef<'file' | 'folder'>('file')
+  if (previewNode) {
+    lastNodeRef.current = previewNode
+    lastKindRef.current = 'file'
+  }
+  if (folderDetail) {
+    lastFolderRef.current = folderDetail
+    lastKindRef.current = 'folder'
+  }
+  const activeKind = previewNode ? 'file' : folderDetail ? 'folder' : lastKindRef.current
+  const node = activeKind === 'file' ? (previewNode ?? lastNodeRef.current) : null
+  const folder = activeKind === 'folder' ? (folderDetail ?? lastFolderRef.current) : null
+  const folderInfoState = useFolderInfo(previewNode ? null : folder?.path)
+  const { mounted, closing } = usePresence(Boolean(previewNode || folderDetail), 180)
 
-  if (!mounted || !node) return null
+  if (!mounted || (!node && !folder)) return null
 
-  const nodeMeta = projectData ? metaForNode(projectData.nodeMeta, node) : undefined
-  const siblings = childrenByDir[node.parentPath] ?? []
-  const versions = versionGroupMembers(node, siblings)
-  const versionIndex = versions.findIndex((member) => member.node.path === node.path)
-  const parentName = node.parentPath.split(/[\\/]/).filter(Boolean).pop() ?? '项目根目录'
+  const nodeMeta = node && projectData ? metaForNode(projectData.nodeMeta, node) : undefined
+  const siblings = node ? (childrenByDir[node.parentPath] ?? []) : []
+  const versions = node ? versionGroupMembers(node, siblings) : []
+  const versionIndex = node ? versions.findIndex((member) => member.node.path === node.path) : -1
+  const parentName =
+    (node?.parentPath ?? folder?.parentPath ?? '')
+      .split(/[\\/]/)
+      .filter(Boolean)
+      .pop() ?? '项目根目录'
 
   const openFile = (): void => {
+    if (!node) return
     void window.tuluo.openFile(node.path).catch((error: unknown) => notify('error', errorText(error)))
   }
 
   const revealFile = (): void => {
+    if (!node) return
     void window.tuluo
       .revealFile(node.path)
       .catch((error: unknown) => notify('error', errorText(error)))
   }
 
-  const copyPath = (): void => {
+  const openFolder = (): void => {
+    if (!folder) return
+    void window.tuluo
+      .openFile(folder.path)
+      .catch((error: unknown) => notify('error', errorText(error)))
+  }
+
+  const copyPath = (targetPath: string): void => {
     void navigator.clipboard
-      .writeText(node.path)
+      .writeText(targetPath)
       .then(() => notify('success', '路径已复制'))
       .catch(() => notify('error', '复制失败'))
   }
+
+  if (folder && !node) {
+    return (
+      <aside
+        className={`proj-inspector folder-inspector ${closing ? 'is-closing' : ''}`}
+        style={{ width }}
+        aria-label="选中文件夹详情"
+      >
+        <div className="proj-insp-top">
+          <span>已选文件夹 · 详情</span>
+          <span className="proj-insp-top-right">
+            <button className="icon-btn" title="取消选中 (Esc)" onClick={clearSelection}>
+              <X size={15} />
+            </button>
+          </span>
+        </div>
+
+        <div className="proj-insp-file">
+          <span className="proj-insp-tile" aria-hidden="true">
+            <KindIcon kind="folder" size={19} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="proj-insp-title" title={folder.name}>
+              {folder.name}
+            </div>
+            <div className="proj-insp-path" title={folder.path}>
+              {folder.path}
+            </div>
+          </div>
+        </div>
+
+        <div className="proj-insp-badges">
+          <span className="proj-tag">文件夹</span>
+          {folderInfoState.info ? (
+            <span className="proj-tag mono">{folderInfoState.info.total} 项</span>
+          ) : null}
+          <span className="proj-tag">{formatDate(folder.mtimeMs)}</span>
+        </div>
+
+        <div className="proj-insp-meta">
+          <div>
+            <div className="k">类型</div>
+            <div className="v">文件夹</div>
+          </div>
+          <div>
+            <div className="k">创建时间</div>
+            <div className="v mono">
+              {folderInfoState.info ? formatDate(folderInfoState.info.birthtimeMs) : '读取中…'}
+            </div>
+          </div>
+          <div>
+            <div className="k">修改时间</div>
+            <div className="v mono">{formatDate(folder.mtimeMs)}</div>
+          </div>
+          <div>
+            <div className="k">所在位置</div>
+            <div className="v" title={folder.parentPath}>
+              {parentName}
+            </div>
+          </div>
+        </div>
+
+        <div className="proj-insp-folder-table">
+          <FolderTypeTable folderPath={folder.path} infoState={folderInfoState} />
+        </div>
+
+        <div className="proj-insp-actions">
+          <button className="proj-primary-btn" onClick={openFolder}>
+            <FolderOpen size={14} /> 打开文件夹
+          </button>
+          <button
+            className="proj-icon-btn"
+            title="复制文件夹路径"
+            onClick={() => copyPath(folder.path)}
+          >
+            <Copy size={14.5} />
+          </button>
+        </div>
+      </aside>
+    )
+  }
+
+  if (!node) return null
 
   return (
     <aside
@@ -159,7 +270,7 @@ export function PreviewPanel({ width = 440 }: { width?: number }): React.JSX.Ele
         <button className="proj-icon-btn" title="在文件夹中显示" onClick={revealFile}>
           <FolderOpen size={15} />
         </button>
-        <button className="proj-icon-btn" title="复制路径" onClick={copyPath}>
+        <button className="proj-icon-btn" title="复制路径" onClick={() => copyPath(node.path)}>
           <Copy size={14.5} />
         </button>
         <button className="proj-icon-btn" title="编辑备注 (N)" onClick={() => setNoteOpen(true)}>

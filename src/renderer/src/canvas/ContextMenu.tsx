@@ -175,7 +175,7 @@ export function CanvasContextMenu({
               onClose()
             }}
           >
-            <Focus size={13.5} /> 聚焦此文件夹
+            <Focus size={13.5} /> 进入文件夹子图
           </button>
           <button className="context-item" onClick={() => requestDialog('album')}>
             <Images size={13.5} /> 打开相册

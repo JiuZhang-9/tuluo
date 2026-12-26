@@ -7,6 +7,7 @@ import { metaForNode } from '../lib/nodeMeta'
 import { versionGroupMembers } from '../lib/versions'
 import { useAppStore } from '../store'
 import { FilePreviewBody } from './FilePreviewBody'
+import { FolderTypeTable, useFolderInfo } from './FolderDetails'
 import { PromptDialog } from './Dialog'
 
 function clockTime(ms: number): string {
@@ -34,6 +35,8 @@ function meterTicks(total: number, blue: number, orange = 0): Array<'' | 'blue' 
 
 export function ProjectDock(): React.JSX.Element {
   const previewNode = useAppStore((s) => s.previewNode)
+  const folderDetail = useAppStore((s) => s.folderDetail)
+  const clearSelection = useAppStore((s) => s.clearSelection)
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const projectData = useAppStore((s) => s.projectData)
   const rootNode = useAppStore((s) => s.rootNode)
@@ -62,6 +65,9 @@ export function ProjectDock(): React.JSX.Element {
 
   const project = projects.find((item) => item.id === currentProjectId)
   const node = previewNode
+  const folder = node ? null : folderDetail
+  const folderInfoState = useFolderInfo(folder?.path)
+  const folderInfo = folderInfoState.info
   const nodeMeta = node && projectData ? metaForNode(projectData.nodeMeta, node) : undefined
   const parentName = node?.parentPath.split(/[\\/]/).filter(Boolean).pop() ?? '项目根目录'
   const versions = useMemo(() => {
@@ -125,11 +131,15 @@ export function ProjectDock(): React.JSX.Element {
       <div className="proj-dock-grid">
         <div className="proj-dock-col info">
           <div className="proj-dock-kicker">
-            <span>{node ? '选中文件' : '项目详情'}</span>
+            <span>{node ? '选中文件' : folder ? '选中文件夹' : '项目详情'}</span>
             <span className="proj-dock-kicker-right">
               {node ? <kbd>P</kbd> : null}
               {node ? (
                 <button className="proj-mini-icon" title="关闭预览 (Esc)" onClick={closePreview}>
+                  <X size={12} />
+                </button>
+              ) : folder ? (
+                <button className="proj-mini-icon" title="取消选中 (Esc)" onClick={clearSelection}>
                   <X size={12} />
                 </button>
               ) : null}
@@ -220,13 +230,74 @@ export function ProjectDock(): React.JSX.Element {
                 </button>
               </div>
             </>
+          ) : folder ? (
+            <>
+              <div className="proj-dock-file">
+                <span className="proj-dock-file-tile" aria-hidden="true">
+                  <KindIcon kind="folder" size={17} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="proj-dock-title" title={folder.name}>
+                    {folder.name}
+                  </div>
+                  <div className="proj-dock-path" title={folder.path}>
+                    {folder.path}
+                  </div>
+                </div>
+              </div>
+
+              <div className="proj-dock-tags">
+                <span className="proj-tag">文件夹</span>
+                {folderInfo ? (
+                  <>
+                    <span className="proj-tag mono">{folderInfo.total} 项</span>
+                    {folderInfo.folders > 0 ? (
+                      <span className="proj-tag">子文件夹 {folderInfo.folders}</span>
+                    ) : null}
+                    {folderInfo.files > 0 ? (
+                      <span className="proj-tag">文件 {folderInfo.files}</span>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+
+              <div className="proj-dock-facts">
+                <div>
+                  <div className="k">类型</div>
+                  <div className="v">文件夹</div>
+                </div>
+                <div>
+                  <div className="k">创建</div>
+                  <div className="v mono">
+                    {folderInfo ? formatDate(folderInfo.birthtimeMs) : '读取中…'}
+                  </div>
+                </div>
+                <div>
+                  <div className="k">修改</div>
+                  <div className="v mono">{formatDate(folder.mtimeMs)}</div>
+                </div>
+              </div>
+
+              <div className="proj-dock-actions">
+                <button className="proj-primary-btn" onClick={() => openFile(folder)}>
+                  <FolderOpen size={14} /> 打开文件夹
+                </button>
+                <button
+                  className="proj-icon-btn"
+                  title="复制文件夹路径"
+                  onClick={() => copyPath(folder)}
+                >
+                  <Copy size={14.5} />
+                </button>
+              </div>
+            </>
           ) : (
             <div className="proj-dock-idle">
               <div className="proj-dock-idle-title">{rootNode?.name ?? project?.name ?? '项目'}</div>
               <div className="proj-dock-idle-path" title={rootNode?.path ?? project?.rootPath}>
                 {rootNode?.path ?? project?.rootPath ?? ''}
               </div>
-              <p>单击画布里的文件即可在这里预览；按 P 打开或关闭预览，Esc 逐层退出。</p>
+              <p>单击文件即可预览，单击文件夹查看详情；按 P 打开或关闭预览，Esc 逐层退出。</p>
               <div className="proj-dock-actions">
                 {project ? (
                   <button
@@ -247,6 +318,10 @@ export function ProjectDock(): React.JSX.Element {
           <div className="proj-preview-frame">
             {node ? (
               <FilePreviewBody node={node} />
+            ) : folder ? (
+              <div className="folder-detail-panel">
+                <FolderTypeTable folderPath={folder.path} infoState={folderInfoState} />
+              </div>
             ) : (
               <div className="proj-preview-empty">
                 <div className="proj-empty-icon">
