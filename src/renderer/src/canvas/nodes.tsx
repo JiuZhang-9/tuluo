@@ -8,7 +8,10 @@ import {
 } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import {
+  ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Eye,
   FolderPlus,
   Images,
@@ -23,6 +26,7 @@ import {
 } from 'lucide-react'
 import type { CanvasNote, FileNode, NodeMeta, ReferenceLink } from '@shared/types'
 import type { VersionStackView } from '../lib/versionStacks'
+import { pageWindow } from '../lib/pagination'
 import { KindIcon } from '../lib/fileIcons'
 import { useAppStore } from '../store'
 
@@ -40,7 +44,14 @@ export interface TuluoNodeData extends Record<string, unknown> {
   isFinal?: boolean
   album?: boolean
   changedSinceDelivery?: boolean
-  overview?: { folders: number; files: number; total?: number; shown?: number }
+  overview?: {
+    folders: number
+    files: number
+    total?: number
+    shown?: number
+    page?: number
+    totalPages?: number
+  }
   branchColor?: string
   dateLabel?: string
   isFocusRoot?: boolean
@@ -51,12 +62,24 @@ export interface TuluoNodeData extends Record<string, unknown> {
   note?: CanvasNote
   summary?: string
   searchMatch?: boolean
+  manageStack?: (stack: VersionStackView) => void
+  pager?: PagerInfo
   quickAction?: (
     action: NodeQuickAction,
     node: FileNode,
     event: ReactMouseEvent
   ) => void
   openAddMenu?: (node: FileNode, x: number, y: number) => void
+}
+
+export interface PagerInfo {
+  dirPath: string
+  page: number
+  totalPages: number
+  total: number
+  pageSize: number
+  loading: boolean
+  onGoPage: (dirPath: string, page: number) => void
 }
 
 export interface TuluoGroupData extends Record<string, unknown> {
@@ -66,7 +89,7 @@ export interface TuluoGroupData extends Record<string, unknown> {
 
 export type TuluoFlowNode = Node<
   TuluoNodeData,
-  'tuluoRoot' | 'tuluoNode' | 'versionStack' | 'canvasNote'
+  'tuluoRoot' | 'tuluoNode' | 'versionStack' | 'canvasNote' | 'tuluoPager'
 >
 
 export type TuluoGroupFlowNode = Node<TuluoGroupData, 'versionGroup'>
@@ -160,7 +183,7 @@ export function VersionGroupNode({ data }: NodeProps<TuluoGroupFlowNode>): React
 }
 
 function VersionStackNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
-  const { stack, selected, branchColor } = data
+  const { stack, selected, branchColor, manageStack } = data
   const dragTarget = useContext(DragTargetContext)
   const accent = branchColor ?? 'var(--accent-2)'
   if (!stack) return <div />
@@ -173,7 +196,21 @@ function VersionStackNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.El
       style={{ borderColor: `color-mix(in srgb, ${accent} 32%, var(--node-border))` }}
     >
       <span className="node-accent" style={{ background: accent }} />
-      <Layers size={14.5} className="flex-none" style={{ color: accent }} />
+      <button
+        type="button"
+        className="stack-manage-btn nodrag nopan"
+        title={`版本管理（${stack.count} 个版本）`}
+        aria-label="版本管理"
+        onPointerDown={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation()
+          event.preventDefault()
+          manageStack?.(stack)
+        }}
+      >
+        <Layers size={14.5} className="flex-none" style={{ color: accent }} />
+      </button>
       <span className="node-name">{stack.label}</span>
       {stack.isFinal ? <span className="version-badge final">定稿</span> : null}
       <span className="stack-count">+{stack.count - 1}</span>
@@ -188,8 +225,93 @@ export const VersionStackNode = memo(
     previous.data.stack === next.data.stack &&
     previous.data.selected === next.data.selected &&
     previous.data.branchColor === next.data.branchColor &&
-    previous.data.searchMatch === next.data.searchMatch
+    previous.data.searchMatch === next.data.searchMatch &&
+    previous.data.manageStack === next.data.manageStack
 )
+
+export function PagerNode({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
+  const pager = data.pager
+  if (!pager) return <div />
+  const { dirPath, page, totalPages, total, pageSize, loading, onGoPage } = pager
+  const go = (target: number): void => {
+    if (loading || target === page + 1) return
+    onGoPage(dirPath, target - 1)
+  }
+  const slots = pageWindow(page + 1, totalPages)
+  return (
+    <div
+      className={`canvas-pager nodrag nopan ${loading ? 'is-loading' : ''}`}
+      role="navigation"
+      aria-label={`文件夹分页，共 ${totalPages} 页`}
+      title={`共 ${total} 项，每页 ${pageSize} 项`}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <span className="pager-total">共 {totalPages} 页</span>
+      <button
+        type="button"
+        className="pager-btn"
+        title="第一页"
+        aria-label="第一页"
+        disabled={loading || page <= 0}
+        onClick={() => go(1)}
+      >
+        <ChevronsLeft size={12.5} />
+      </button>
+      <button
+        type="button"
+        className="pager-btn"
+        title="上一页"
+        aria-label="上一页"
+        disabled={loading || page <= 0}
+        onClick={() => go(page)}
+      >
+        <ChevronLeft size={12.5} />
+      </button>
+      {slots.map((slot) =>
+        typeof slot === 'number' ? (
+          <button
+            key={slot}
+            type="button"
+            className={`pager-btn pager-num ${slot === page + 1 ? 'active' : ''}`}
+            aria-label={`第 ${slot} 页`}
+            aria-current={slot === page + 1 ? 'page' : undefined}
+            disabled={loading}
+            onClick={() => go(slot)}
+          >
+            {slot}
+          </button>
+        ) : (
+          <span key={slot} className="pager-ellipsis" aria-hidden="true">
+            …
+          </span>
+        )
+      )}
+      <button
+        type="button"
+        className="pager-btn"
+        title="下一页"
+        aria-label="下一页"
+        disabled={loading || page >= totalPages - 1}
+        onClick={() => go(page + 2)}
+      >
+        <ChevronRight size={12.5} />
+      </button>
+      <button
+        type="button"
+        className="pager-btn"
+        title="最后一页"
+        aria-label="最后一页"
+        disabled={loading || page >= totalPages - 1}
+        onClick={() => go(totalPages)}
+      >
+        <ChevronsRight size={12.5} />
+      </button>
+      {loading ? <Loader2 size={12} className="pager-spinner animate-spin" /> : null}
+    </div>
+  )
+}
 
 function RootNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const { node, selected, overview, openAddMenu } = data
@@ -211,8 +333,13 @@ function RootNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
               {node.name}
             </div>
             <div className="mt-0.5 truncate text-[10px] text-dim">
-              {overview?.total !== undefined &&
-              overview.total > (overview.folders ?? 0) + (overview.files ?? 0) ? (
+              {overview?.totalPages !== undefined && overview.totalPages > 1 ? (
+                <>
+                  共 <b className="font-medium text-muted">{overview.total}</b> 项 · 第{' '}
+                  {(overview.page ?? 0) + 1}/{overview.totalPages} 页
+                </>
+              ) : overview?.total !== undefined &&
+                overview.total > (overview.folders ?? 0) + (overview.files ?? 0) ? (
                 <>
                   共 <b className="font-medium text-muted">{overview.total}</b> 项 · 画布显示前{' '}
                   {overview.shown ?? (overview.folders ?? 0) + (overview.files ?? 0)} 项
@@ -235,6 +362,7 @@ function RootNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
           style={portDotStyle('var(--root-port-border)')}
         />
       </div>
+      <span className="node-port-hover" aria-hidden="true" />
       <NodeAddButton node={node} onOpen={openAddMenu} />
     </div>
   )
@@ -247,6 +375,9 @@ export const RootNode = memo(
     previous.data.selected === next.data.selected &&
     previous.data.overview?.folders === next.data.overview?.folders &&
     previous.data.overview?.files === next.data.overview?.files &&
+    previous.data.overview?.total === next.data.overview?.total &&
+    previous.data.overview?.page === next.data.overview?.page &&
+    previous.data.overview?.totalPages === next.data.overview?.totalPages &&
     previous.data.openAddMenu === next.data.openAddMenu
 )
 
@@ -457,6 +588,7 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
           <Handle type="source" position={Position.Right} id="r" style={portDotStyle(accent)} />
         ) : null}
       </div>
+      <span className="node-port-hover" aria-hidden="true" />
       <NodeAddButton node={node} onOpen={openAddMenu} />
     </div>
   )
@@ -491,6 +623,7 @@ function sameEntryProps(
     a.missingReference === b.missingReference &&
     a.summary === b.summary &&
     a.searchMatch === b.searchMatch &&
+    a.manageStack === b.manageStack &&
     a.quickAction === b.quickAction &&
     a.openAddMenu === b.openAddMenu
   )

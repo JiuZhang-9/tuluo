@@ -16,25 +16,27 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { ChevronLeft, CircleHelp, Maximize2, Minus, Plus, StickyNote } from 'lucide-react'
-import { DIR_PAGE_SIZE, useAppStore } from '../store'
+import { MAP_PAGE_SIZE, useAppStore } from '../store'
 import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
 import { buildVersionStacks, type VersionStackView } from '../lib/versionStacks'
+import { pageCount } from '../lib/pagination'
 import { metaForNode } from '../lib/nodeMeta'
 import { topLevelNodes } from '../lib/selection'
 import { runCommand, useCommandHandler } from '../lib/keymap'
 import { BatchBar } from './BatchBar'
-import { CanvasContextMenu } from './ContextMenu'
+import { CanvasContextMenu, VersionStackContextMenu } from './ContextMenu'
 import { NodeDialogs, type NodeDialogState, type NodeDialogType } from './NodeDialogs'
 import { NodeInfoModal } from './NodeInfoModal'
 import { NODE_CREATE_ACTIONS } from './nodeCreateActions'
 import { VersionStackDialog } from './VersionStackDialog'
 import { MenuSurface } from '../components/MenuSurface'
-import { buildLayout, type LayoutNode } from './layout'
+import { buildLayout, type LayoutNode, type PagerState } from './layout'
 import {
   CanvasNoteNode,
   DragTargetContext,
   EntryNode,
+  PagerNode,
   RootNode,
   VersionStackNode,
   type TuluoFlowNode,
@@ -64,7 +66,8 @@ const nodeTypes = {
   tuluoRoot: RootNode,
   tuluoNode: EntryNode,
   versionStack: VersionStackNode,
-  canvasNote: CanvasNoteNode
+  canvasNote: CanvasNoteNode,
+  tuluoPager: PagerNode
 }
 
 type KindFilter = 'all' | 'doc' | 'sheet' | 'pdf' | 'cad' | 'image' | 'video'
@@ -217,6 +220,11 @@ function CanvasInner(): React.JSX.Element {
   const focusUp = useAppStore((s) => s.focusUp)
   const projectData = useAppStore((s) => s.projectData)
   const dirPaging = useAppStore((s) => s.dirPaging)
+  const dirPages = useAppStore((s) => s.dirPages)
+  const dirPageCache = useAppStore((s) => s.dirPageCache)
+  const dirPageLoading = useAppStore((s) => s.dirPageLoading)
+  const pinnedByDir = useAppStore((s) => s.pinnedByDir)
+  const setDirPage = useAppStore((s) => s.setDirPage)
   const previewNode = useAppStore((s) => s.previewNode)
   const selectNode = useAppStore((s) => s.selectNode)
   const setSelection = useAppStore((s) => s.setSelection)
@@ -260,6 +268,11 @@ function CanvasInner(): React.JSX.Element {
   const [newFolderParent, setNewFolderParent] = useState<string | null>(null)
   const [dragSourceNode, setDragSourceNode] = useState<FileNode | null>(null)
   const [stackView, setStackView] = useState<VersionStackView | null>(null)
+  const [stackMenu, setStackMenu] = useState<{
+    stack: VersionStackView
+    x: number
+    y: number
+  } | null>(null)
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [referenceStatus, setReferenceStatus] = useState<
     Record<string, { exists: boolean; mtimeMs: number }>
@@ -316,15 +329,65 @@ function CanvasInner(): React.JSX.Element {
     }
   }, [])
 
+  // The map renders one page (10 items) per expanded directory. Page 0 comes
+  // from the initial scan already in childrenByDir; later pages are fetched
+  // on demand into dirPageCache. Pinned nodes (search jump, just-created or
+  // just-moved items) are merged in so they never disappear behind a page.
+  const mapChildrenByDir = useMemo(() => {
+    const result: Record<string, FileNode[]> = {}
+    const dirs = new Set([...Object.keys(childrenByDir), ...Object.keys(pinnedByDir)])
+    for (const dir of dirs) {
+      const page = dirPages[dir] ?? 0
+      let pageItems: FileNode[]
+      if (page === 0) {
+        pageItems = (childrenByDir[dir] ?? []).slice(0, MAP_PAGE_SIZE)
+      } else {
+        const cache = dirPageCache[dir]
+        pageItems = cache && cache.page === page ? cache.items : []
+      }
+      const merged = [...pageItems]
+      const seen = new Set(merged.map((node) => node.path))
+      for (const item of pinnedByDir[dir] ?? []) {
+        if (!seen.has(item.path)) {
+          merged.push(item)
+          seen.add(item.path)
+        }
+      }
+      result[dir] = merged
+    }
+    return result
+  }, [childrenByDir, dirPages, dirPageCache, pinnedByDir])
+
+  // After a reload/rename/refresh invalidates a cached page, fetch it again.
+  useEffect(() => {
+    if (!rootNode) return
+    for (const [dir, page] of Object.entries(dirPages)) {
+      if (page <= 0) continue
+      if (dir !== rootNode.path && !expandedDirs[dir]) continue
+      if (!dirPaging[dir]) continue
+      if (dirPageCache[dir]?.page === page) continue
+      if (dirPageLoading[dir]) continue
+      void setDirPage(dir, page)
+    }
+  }, [
+    rootNode,
+    dirPages,
+    expandedDirs,
+    dirPaging,
+    dirPageCache,
+    dirPageLoading,
+    setDirPage
+  ])
+
   const nodeMeta = useMemo(() => projectData?.nodeMeta ?? {}, [projectData?.nodeMeta])
   const versionMap = useMemo(
-    () => buildVersionMap(childrenByDir, nodeMeta),
-    [childrenByDir, nodeMeta]
+    () => buildVersionMap(mapChildrenByDir, nodeMeta),
+    [mapChildrenByDir, nodeMeta]
   )
 
   const versionStacks = useMemo(
-    () => buildVersionStacks(childrenByDir, versionMap, nodeMeta),
-    [childrenByDir, versionMap, nodeMeta]
+    () => buildVersionStacks(mapChildrenByDir, versionMap, nodeMeta),
+    [mapChildrenByDir, versionMap, nodeMeta]
   )
 
   const stackedChildren = versionStacks.childrenByDir
@@ -462,41 +525,37 @@ function CanvasInner(): React.JSX.Element {
 
   const albumDirs = useMemo(() => {
     const result = new Set<string>()
-    for (const [dir, list] of Object.entries(childrenByDir)) {
+    for (const [dir, list] of Object.entries(mapChildrenByDir)) {
       if (list.length < 4) continue
       const images = list.filter((node) => node.kind === 'image').length
       if (images / list.length >= 0.6) result.add(dir)
     }
     return result
-  }, [childrenByDir])
+  }, [mapChildrenByDir])
 
-  // A folder with hundreds of children must stay a readable branch on the map,
-  // not a 10,000px vertical column. Loaded pages can grow for the file tree,
-  // but the map only draws the first page plus any selected / focused item.
-  const mapChildLimit = DIR_PAGE_SIZE
-  const displayedChildren = useMemo(() => {
-    const pinned = new Set<string>()
-    for (const path of selectedPaths) pinned.add(path)
-    if (focusPath) pinned.add(focusPath)
-    if (previewNode) pinned.add(previewNode.path)
-    const result: Record<string, FileNode[]> = {}
-    for (const [dir, list] of Object.entries(filteredChildren)) {
-      if (list.length <= mapChildLimit) {
-        result[dir] = list
-        continue
+  const pagerStates = useMemo<Record<string, PagerState>>(() => {
+    const map: Record<string, PagerState> = {}
+    for (const [dir, paging] of Object.entries(dirPaging)) {
+      const totalPages = pageCount(paging.total)
+      if (totalPages <= 1) continue
+      map[dir] = {
+        page: Math.min(Math.max(0, dirPages[dir] ?? 0), totalPages - 1),
+        totalPages,
+        total: paging.total,
+        loading: Boolean(dirPageLoading[dir])
       }
-      const visible = list.slice(0, mapChildLimit)
-      for (const item of list.slice(mapChildLimit)) {
-        if (pinned.has(item.path)) visible.push(item)
-      }
-      result[dir] = visible
     }
-    return result
-  }, [filteredChildren, mapChildLimit, selectedPaths, focusPath, previewNode])
+    return map
+  }, [dirPaging, dirPages, dirPageLoading])
+
+  const displayedChildren = filteredChildren
 
   const fullLayout = useMemo(
-    () => (rootNode ? buildLayout(rootNode, displayedChildren, expandedDirs, loadingDirs) : null),
-    [rootNode, displayedChildren, expandedDirs, loadingDirs]
+    () =>
+      rootNode
+        ? buildLayout(rootNode, displayedChildren, expandedDirs, loadingDirs, false, pagerStates)
+        : null,
+    [rootNode, displayedChildren, expandedDirs, loadingDirs, pagerStates]
   )
 
   const focusRoot = useMemo(() => {
@@ -508,9 +567,16 @@ function CanvasInner(): React.JSX.Element {
   const layout = useMemo(
     () =>
       focusRoot
-        ? buildLayout(focusRoot, displayedChildren, expandedDirs, loadingDirs, Boolean(focusDir))
+        ? buildLayout(
+            focusRoot,
+            displayedChildren,
+            expandedDirs,
+            loadingDirs,
+            Boolean(focusDir),
+            pagerStates
+          )
         : null,
-    [focusRoot, focusDir, displayedChildren, expandedDirs, loadingDirs]
+    [focusRoot, focusDir, displayedChildren, expandedDirs, loadingDirs, pagerStates]
   )
 
   const handleCreateAction = useCallback(
@@ -552,27 +618,40 @@ function CanvasInner(): React.JSX.Element {
   )
 
   const overview = useMemo(() => {
-    if (!rootNode) return { folders: 0, files: 0, total: undefined, shown: 0 }
-    const children = childrenByDir[rootNode.path] ?? []
+    if (!rootNode) {
+      return { folders: 0, files: 0, total: undefined, shown: 0, page: 0, totalPages: 1 }
+    }
+    const children = mapChildrenByDir[rootNode.path] ?? []
     const paging = dirPaging[rootNode.path]
+    const totalPages = paging ? pageCount(paging.total) : 1
     return {
       folders: children.filter((child) => child.isDirectory).length,
       files: children.filter((child) => !child.isDirectory).length,
       total: paging?.total,
-      shown: Math.min(children.length, mapChildLimit)
+      shown: children.length,
+      page: Math.min(Math.max(0, dirPages[rootNode.path] ?? 0), Math.max(0, totalPages - 1)),
+      totalPages
     }
-  }, [rootNode, childrenByDir, dirPaging, mapChildLimit])
+  }, [rootNode, mapChildrenByDir, dirPaging, dirPages])
 
   const baseLayoutPath = focusRoot?.path ?? rootNode?.path ?? ''
   const selectableEntries = useMemo(() => {
     if (!layout) return []
-    return collectSelectableEntries(layout, baseLayoutPath, (layoutId) => {
-      const entry = referenceEntries.get(layoutId)
-      return entry
-        ? { targetPath: entry.reference.targetPath, targetNode: entry.targetNode }
-        : undefined
-    })
-  }, [layout, baseLayoutPath, referenceEntries])
+    return collectSelectableEntries(
+      layout,
+      baseLayoutPath,
+      (layoutId) => {
+        const entry = referenceEntries.get(layoutId)
+        return entry
+          ? { targetPath: entry.reference.targetPath, targetNode: entry.targetNode }
+          : undefined
+      },
+      (layoutId) => {
+        const stack = versionStacks.stackById.get(layoutId)
+        return stack ? { path: stack.representative.path, node: stack.representative } : undefined
+      }
+    )
+  }, [layout, baseLayoutPath, referenceEntries, versionStacks.stackById])
 
   useEffect(() => {
     if (focusDir && rootNode && fullLayout && !fullLayout.byPath.has(focusDir)) {
@@ -637,6 +716,11 @@ function CanvasInner(): React.JSX.Element {
     return map
   }, [layout, rootNode, focusRoot, childrenByDir, versionStacks.stackById, referenceEntries])
 
+  const openStackDialog = useCallback((view: VersionStackView) => {
+    setStackMenu(null)
+    setStackView(view)
+  }, [])
+
   const flowNodes = useMemo<TuluoFlowNode[]>(() => {
     if (!layout || !rootNode) return []
     const basePath = focusRoot?.path ?? rootNode.path
@@ -656,6 +740,8 @@ function CanvasInner(): React.JSX.Element {
         ? referenceStatus[reference.reference.targetPath]?.exists === false
         : false
       const pagingInfo = item.node.isDirectory ? dirPaging[item.node.path] : undefined
+      const totalPages = pagingInfo ? pageCount(pagingInfo.total) : 1
+      const page = Math.min(Math.max(0, dirPages[item.node.path] ?? 0), Math.max(0, totalPages - 1))
       const rawChildCount = item.node.isDirectory
         ? (pagingInfo?.total ?? childrenByDir[item.node.path]?.length ?? item.childCount)
         : item.childCount
@@ -693,16 +779,15 @@ function CanvasInner(): React.JSX.Element {
         reference: reference?.reference,
         missingReference: referenceMissing,
         summary: item.node.isDirectory
-          ? pagingInfo && pagingInfo.total > mapChildLimit
-            ? kindFilter === 'all'
-              ? `共 ${pagingInfo.total} 项 · 仅显示前 ${mapChildLimit} 项`
-              : `共 ${pagingInfo.total} 项 · 仅显示部分`
+          ? pagingInfo && totalPages > 1
+            ? `共 ${pagingInfo.total} 项 · 第 ${page + 1}/${totalPages} 页`
             : summarizeChildren(childrenByDir[item.node.path])
           : undefined,
         searchMatch:
           searchPaths.has(item.node.path) ||
           Boolean(reference && searchPaths.has(reference.reference.targetPath)) ||
           Boolean(stack && stack.members.some((member) => searchPaths.has(member.node.path))),
+        manageStack: stack ? openStackDialog : undefined,
         quickAction: stack ? undefined : handleQuickAction,
         openAddMenu: stack || reference ? undefined : handleOpenAddMenu
       }
@@ -721,7 +806,32 @@ function CanvasInner(): React.JSX.Element {
         zIndex: 1
       }
     })
-  }, [layout, rootNode, focusRoot, focusDir, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, dirPaging, mapChildLimit, kindFilter, albumDirs, deliveredMtimes, dragEpoch, branchColorMap, searchPaths, handleQuickAction, handleOpenAddMenu])
+  }, [
+    layout,
+    rootNode,
+    focusRoot,
+    focusDir,
+    selectedPaths,
+    overview,
+    nodeMeta,
+    versionMap,
+    versionStacks.stackById,
+    referenceEntries,
+    referenceCountByDir,
+    referenceStatus,
+    childrenByDir,
+    dirPaging,
+    dirPages,
+    kindFilter,
+    albumDirs,
+    deliveredMtimes,
+    dragEpoch,
+    branchColorMap,
+    searchPaths,
+    handleQuickAction,
+    handleOpenAddMenu,
+    openStackDialog
+  ])
 
   const noteFlowNodes = useMemo<TuluoFlowNode[]>(() => {
     return (projectData?.notes ?? []).map((note) => {
@@ -759,9 +869,64 @@ function CanvasInner(): React.JSX.Element {
     })
   }, [projectData?.notes])
 
+  const handleGoPage = useCallback(
+    (dirPath: string, page: number) => {
+      void setDirPage(dirPath, page)
+    },
+    [setDirPage]
+  )
+
+  const pagerNodes = useMemo<TuluoFlowNode[]>(() => {
+    if (!layout || layout.pagers.length === 0) return []
+    return layout.pagers.map((pager) => {
+      const id = `pager:${pager.dirPath}`
+      const placeholder: FileNode = {
+        id,
+        path: id,
+        name: '分页',
+        parentPath: pager.dirPath,
+        isDirectory: false,
+        kind: 'text',
+        ext: '',
+        size: 0,
+        mtimeMs: 0
+      }
+      return {
+        id,
+        type: 'tuluoPager',
+        position: { x: pager.x, y: pager.y },
+        data: {
+          node: placeholder,
+          expanded: false,
+          loading: pager.loading,
+          childCount: null,
+          selected: false,
+          pager: {
+            dirPath: pager.dirPath,
+            page: pager.page,
+            totalPages: pager.totalPages,
+            total: pager.total,
+            pageSize: MAP_PAGE_SIZE,
+            loading: pager.loading,
+            onGoPage: handleGoPage
+          }
+        },
+        width: pager.width,
+        height: pager.height,
+        style: { width: pager.width, height: pager.height },
+        draggable: false,
+        selectable: false,
+        connectable: false,
+        deletable: false,
+        focusable: false,
+        zIndex: 2
+      }
+    })
+  }, [layout, handleGoPage])
+
   const allFlowNodes = useMemo(
-    () => [...flowNodes, ...noteFlowNodes],
-    [flowNodes, noteFlowNodes]
+    () => [...flowNodes, ...pagerNodes, ...noteFlowNodes],
+    [flowNodes, pagerNodes, noteFlowNodes]
   )
 
   const [renderedNodes, setRenderedNodes] = useState<TuluoFlowNode[]>(allFlowNodes)
@@ -910,15 +1075,13 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (event, node) => {
+      if (node.type === 'tuluoPager') return
       if (node.data.note) {
         setNoteEditing(node.data.note)
         return
       }
-      if (node.data.stack) {
-        setStackView(node.data.stack)
-        return
-      }
-      const targetPath = node.data.reference?.targetPath ?? node.data.node.path
+      const targetNode = node.data.stack?.representative ?? node.data.node
+      const targetPath = node.data.reference?.targetPath ?? targetNode.path
       if (event.shiftKey && selectionAnchor) {
         const range = rangeSelectionPaths(selectableEntries, selectionAnchor, targetPath)
         if (range) {
@@ -927,9 +1090,9 @@ function CanvasInner(): React.JSX.Element {
         }
       }
       const mode = event.metaKey || event.ctrlKey ? 'toggle' : 'single'
-      selectNode(node.data.node, mode)
-      if (mode === 'single' && !node.data.node.isDirectory) {
-        previewFile(node.data.node, { keepSelection: true })
+      selectNode(targetNode, mode)
+      if (mode === 'single' && !targetNode.isDirectory) {
+        previewFile(targetNode, { keepSelection: true })
       }
     },
     [selectNode, setSelection, previewFile, selectionAnchor, selectableEntries]
@@ -937,12 +1100,16 @@ function CanvasInner(): React.JSX.Element {
 
   const onNodeDoubleClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (_event, node) => {
+      if (node.type === 'tuluoPager') return
       if (node.data.note) {
         setNoteEditing(node.data.note)
         return
       }
       if (node.data.stack) {
-        previewFile(node.data.stack.representative)
+        const representative = node.data.stack.representative
+        void window.tuluo.openFile(representative.path).catch((error: unknown) => {
+          notify('error', error instanceof Error ? error.message : '打开文件失败')
+        })
         return
       }
       const target = node.data.node
@@ -957,40 +1124,62 @@ function CanvasInner(): React.JSX.Element {
         notify('error', error instanceof Error ? error.message : '打开文件失败')
       })
     },
-    [expandDirectory, setFocusDir, previewFile, notify]
+    [expandDirectory, setFocusDir, notify]
   )
 
   const onNodeContextMenu: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (event, node) => {
       event.preventDefault()
+      if (node.type === 'tuluoPager') return
       if (node.data.note) {
         setNoteEditing(node.data.note)
         return
       }
+      if (node.data.stack) {
+        const stack = node.data.stack
+        const memberPaths = new Set(stack.members.map((member) => member.node.path))
+        const stackSelected = stack.members.some((member) =>
+          selectedPaths.includes(member.node.path)
+        )
+        if (selectedPaths.length > 1 && stackSelected) {
+          setMenu(null)
+          setStackMenu(null)
+          setReferenceMenu(null)
+          setBatchMenu({ x: event.clientX, y: event.clientY })
+          return
+        }
+        if (selectedPaths.length !== 1 || !memberPaths.has(selectedPaths[0])) {
+          setSelection([stack.representative.path], {
+            anchor: stack.representative.path,
+            active: stack.representative.path
+          })
+        }
+        setMenu(null)
+        setReferenceMenu(null)
+        setBatchMenu(null)
+        setStackMenu({ stack, x: event.clientX, y: event.clientY })
+        return
+      }
       const targetPath = node.data.reference?.targetPath ?? node.data.node.path
-      const stackSelected = Boolean(
-        node.data.stack &&
-          node.data.stack.members.some((member) => selectedPaths.includes(member.node.path))
-      )
-      if (selectedPaths.length > 1 && (selectedPaths.includes(targetPath) || stackSelected)) {
+      if (selectedPaths.length > 1 && selectedPaths.includes(targetPath)) {
+        setStackMenu(null)
         setBatchMenu({ x: event.clientX, y: event.clientY })
         return
       }
       if (selectedPaths.length !== 1 || selectedPaths[0] !== targetPath) {
         if (node.data.reference) {
           setSelection([targetPath], { anchor: targetPath, active: targetPath })
-        } else if (!node.data.stack) {
+        } else {
           selectNode(node.data.node, 'single')
         }
       }
       if (node.data.reference) {
+        setStackMenu(null)
+        setMenu(null)
         setReferenceMenu({ reference: node.data.reference, x: event.clientX, y: event.clientY })
         return
       }
-      if (node.data.stack) {
-        setStackView(node.data.stack)
-        return
-      }
+      setStackMenu(null)
       setMenu({ node: node.data.node, x: event.clientX, y: event.clientY })
     },
     [selectedPaths, setSelection, selectNode]
@@ -1500,6 +1689,7 @@ function CanvasInner(): React.JSX.Element {
               setMenu(null)
               setBatchMenu(null)
               setAddMenu(null)
+              setStackMenu(null)
             }}
             panOnDrag={[1]}
             panActivationKeyCode="Space"
@@ -1520,6 +1710,7 @@ function CanvasInner(): React.JSX.Element {
                 pannable
                 zoomable
                 nodeColor={(node: Node) => {
+                  if (node.type === 'tuluoPager') return 'transparent'
                   const data = node.data as TuluoNodeData
                   return data.node?.isDirectory ? '#f0b86e' : '#6ea8fe'
                 }}
@@ -1647,6 +1838,15 @@ function CanvasInner(): React.JSX.Element {
       ) : null}
       <NodeDialogs dialog={nodeDialog} onClose={() => setNodeDialog(null)} />
       <NodeInfoModal node={infoNode} onClose={() => setInfoNode(null)} />
+      {stackMenu ? (
+        <VersionStackContextMenu
+          stack={stackMenu.stack}
+          x={stackMenu.x}
+          y={stackMenu.y}
+          onClose={() => setStackMenu(null)}
+          onManage={openStackDialog}
+        />
+      ) : null}
       <VersionStackDialog stack={stackView} onClose={() => setStackView(null)} />
       {canvasMenu ? (
         <MenuSurface x={canvasMenu.x} y={canvasMenu.y} onClose={() => setCanvasMenu(null)}>

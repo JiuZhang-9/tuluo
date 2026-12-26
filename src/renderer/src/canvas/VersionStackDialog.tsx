@@ -97,7 +97,7 @@ export function VersionStackDialog({
           </div>
 
           <div className="text-[10px] leading-relaxed text-dim">
-            点击版本栈可随时回到这里；在列表里选择任意版本预览，或把某一版设为定稿。
+            点击节点上的堆叠图标或右键「版本管理」可再次打开；在列表里选择任意版本预览，或把某一版设为定稿。
           </div>
         </div>
       ) : null}

@@ -14,6 +14,9 @@ import type {
 import { emptyProjectData } from '@shared/types'
 import { errorText, parentDirectories } from './lib/format'
 import { migrateNodesMeta } from './lib/nodeMeta'
+import { MAP_PAGE_SIZE, pageCount } from './lib/pagination'
+
+export { MAP_PAGE_SIZE } from './lib/pagination'
 
 const api = window.tuluo
 
@@ -42,6 +45,20 @@ export interface DirPaging {
   nextOffset: number
   hasMore: boolean
 }
+
+export interface DirPageCache {
+  page: number
+  total: number
+  items: FileNode[]
+}
+
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const next = { ...record }
+  delete next[key]
+  return next
+}
+
+const pageRequestTokens = new Map<string, number>()
 
 function pagingFrom(result: ScanResult): DirPaging {
   return {
@@ -74,6 +91,10 @@ interface AppState {
   rootNode: FileNode | null
   childrenByDir: Record<string, FileNode[]>
   dirPaging: Record<string, DirPaging>
+  dirPages: Record<string, number>
+  dirPageCache: Record<string, DirPageCache>
+  dirPageLoading: Record<string, true>
+  pinnedByDir: Record<string, FileNode[]>
   expandedDirs: Record<string, true>
   loadingDirs: Record<string, true>
   loadingMoreDirs: Record<string, true>
@@ -108,6 +129,7 @@ interface AppState {
   setCanvasAutoFocus: (enabled: boolean) => void
   loadChildren: (dirPath: string) => Promise<void>
   loadMoreChildren: (dirPath: string, limit?: number) => Promise<number>
+  setDirPage: (dirPath: string, page: number) => Promise<void>
   expandDirectory: (dirPath: string) => Promise<void>
   toggleDir: (node: FileNode) => Promise<void>
   collapseAll: (keepPath: string) => void
@@ -251,6 +273,9 @@ type PathBoundFields = Pick<
   AppState,
   | 'childrenByDir'
   | 'dirPaging'
+  | 'dirPages'
+  | 'dirPageCache'
+  | 'pinnedByDir'
   | 'expandedDirs'
   | 'loadingDirs'
   | 'projectData'
@@ -277,6 +302,23 @@ function remapPathBoundFields(
   for (const [key, value] of Object.entries(state.dirPaging ?? {})) {
     dirPaging[remapValue(key, oldPath, newPath)] = value
   }
+  const dirPages: Record<string, number> = {}
+  for (const [key, value] of Object.entries(state.dirPages)) {
+    dirPages[remapValue(key, oldPath, newPath)] = value
+  }
+  const dirPageCache: Record<string, DirPageCache> = {}
+  for (const [key, value] of Object.entries(state.dirPageCache)) {
+    dirPageCache[remapValue(key, oldPath, newPath)] = {
+      ...value,
+      items: value.items.map((item) => remapNode(item, oldPath, newPath))
+    }
+  }
+  const pinnedByDir: Record<string, FileNode[]> = {}
+  for (const [key, list] of Object.entries(state.pinnedByDir)) {
+    pinnedByDir[remapValue(key, oldPath, newPath)] = list.map((item) =>
+      remapNode(item, oldPath, newPath)
+    )
+  }
   const expandedDirs: Record<string, true> = {}
   for (const key of Object.keys(state.expandedDirs)) {
     expandedDirs[remapValue(key, oldPath, newPath)] = true
@@ -299,6 +341,9 @@ function remapPathBoundFields(
   return {
     childrenByDir,
     dirPaging,
+    dirPages,
+    dirPageCache,
+    pinnedByDir,
     expandedDirs,
     loadingDirs,
     projectData,
@@ -358,12 +403,14 @@ async function performMovePath(oldPath: string, destDir: string): Promise<FileNo
  */
 function pinNodeInDir(dirPath: string, node: FileNode): void {
   useAppStore.setState((state) => {
-    const list = state.childrenByDir[dirPath] ?? []
-    if (list.some((item) => item.path === node.path)) return {}
+    const loaded = state.childrenByDir[dirPath] ?? []
+    if (loaded.some((item) => item.path === node.path)) return {}
+    const pinned = state.pinnedByDir[dirPath] ?? []
+    if (pinned.some((item) => item.path === node.path)) return {}
     return {
-      childrenByDir: {
-        ...state.childrenByDir,
-        [dirPath]: [...list, node]
+      pinnedByDir: {
+        ...state.pinnedByDir,
+        [dirPath]: [...pinned, node]
       }
     }
   })
@@ -398,6 +445,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   rootNode: null,
   childrenByDir: {},
   dirPaging: {},
+  dirPages: {},
+  dirPageCache: {},
+  dirPageLoading: {},
+  pinnedByDir: {},
   expandedDirs: {},
   loadingDirs: {},
   loadingMoreDirs: {},
@@ -513,12 +564,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
 
     searchToken += 1
+    pageRequestTokens.clear()
     set({
       currentProjectId: id,
       view: 'project',
       rootNode: makeRootNode(project),
       childrenByDir: {},
       dirPaging: {},
+      dirPages: {},
+      dirPageCache: {},
+      dirPageLoading: {},
+      pinnedByDir: {},
       expandedDirs: { [project.rootPath]: true },
       loadingDirs: {},
       loadingMoreDirs: {},
@@ -655,7 +711,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
       for (const dir of Object.keys(get().expandedDirs)) {
         if (dir === rootNode.path || childrenByDir[dir]) expandedDirs[dir] = true
       }
-      set({ childrenByDir, dirPaging, expandedDirs })
+      const dirPages: Record<string, number> = {}
+      for (const [dir, page] of Object.entries(state.dirPages)) {
+        const paging = dirPaging[dir]
+        if (!paging) continue
+        const maxPage = Math.max(0, pageCount(paging.total) - 1)
+        const clamped = Math.min(Math.max(0, page), maxPage)
+        if (clamped > 0) dirPages[dir] = clamped
+      }
+      set({
+        childrenByDir,
+        dirPaging,
+        expandedDirs,
+        dirPages,
+        dirPageCache: {},
+        pinnedByDir: {}
+      })
       get().migrateNodeMeta(childrenByDir[rootNode.path])
       return true
     } catch (error) {
@@ -666,6 +737,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   closeProject: () => {
     searchToken += 1
+    pageRequestTokens.clear()
     flushDataSave()
     const projectId = get().currentProjectId
     if (projectId) void api.unwatchProject(projectId)
@@ -675,6 +747,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       rootNode: null,
       childrenByDir: {},
       dirPaging: {},
+      dirPages: {},
+      dirPageCache: {},
+      dirPageLoading: {},
+      pinnedByDir: {},
       expandedDirs: {},
       loadingDirs: {},
       loadingMoreDirs: {},
@@ -786,6 +862,75 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
+  setDirPage: async (dirPath, page) => {
+    const projectId = get().currentProjectId
+    if (!projectId) return
+    const state = get()
+    const total = state.dirPaging[dirPath]?.total ?? state.dirPageCache[dirPath]?.total ?? 0
+    const totalPages = pageCount(total)
+    const target = Math.min(totalPages - 1, Math.max(0, Math.floor(page)))
+    const current = state.dirPages[dirPath] ?? 0
+    if (target === 0) {
+      pageRequestTokens.delete(dirPath)
+      set((latest) => ({
+        dirPages: { ...latest.dirPages, [dirPath]: 0 },
+        dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
+      }))
+      return
+    }
+    if (target === current && state.dirPageCache[dirPath]?.page === target) return
+
+    const token = (pageRequestTokens.get(dirPath) ?? 0) + 1
+    pageRequestTokens.set(dirPath, token)
+    set((latest) => ({
+      dirPageLoading: { ...latest.dirPageLoading, [dirPath]: true }
+    }))
+    try {
+      const result = await api.scan(projectId, dirPath, {
+        offset: target * MAP_PAGE_SIZE,
+        limit: MAP_PAGE_SIZE
+      })
+      if (get().currentProjectId !== projectId) return
+      if (pageRequestTokens.get(dirPath) !== token) return
+      const latestTotalPages = pageCount(result.total)
+      if (target > latestTotalPages - 1) {
+        set((latest) => ({
+          dirPages: { ...latest.dirPages, [dirPath]: latestTotalPages - 1 },
+          dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
+        }))
+        if (latestTotalPages - 1 > 0) void get().setDirPage(dirPath, latestTotalPages - 1)
+        return
+      }
+      set((latest) => ({
+        dirPaging: {
+          ...latest.dirPaging,
+          [dirPath]: {
+            ...(latest.dirPaging[dirPath] ?? {
+              total: result.total,
+              nextOffset: 0,
+              hasMore: false
+            }),
+            total: result.total
+          }
+        },
+        dirPages: { ...latest.dirPages, [dirPath]: target },
+        dirPageCache: {
+          ...latest.dirPageCache,
+          [dirPath]: { page: target, total: result.total, items: result.children }
+        },
+        dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
+      }))
+      get().migrateNodeMeta(result.children)
+    } catch (error) {
+      if (pageRequestTokens.get(dirPath) === token) {
+        set((latest) => ({
+          dirPageLoading: withoutKey(latest.dirPageLoading, dirPath)
+        }))
+        get().notify('error', `加载分页失败：${errorText(error)}`)
+      }
+    }
+  },
+
   expandDirectory: async (dirPath) => {
     const projectId = get().currentProjectId
     if (!projectId) return
@@ -810,13 +955,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set((state) => ({ expandedDirs: { ...state.expandedDirs, [node.path]: true } }))
     if (!get().childrenByDir[node.path]) {
       await get().loadChildren(node.path)
-    }
-    const paging = get().dirPaging[node.path]
-    if (paging && paging.total > DIR_PAGE_SIZE) {
-      get().notify(
-        'info',
-        `「${node.name}」共 ${paging.total} 项，画布仅显示前 ${DIR_PAGE_SIZE} 项；完整内容可切到「文件树」逐批查看`
-      )
     }
     schedulePersist()
   },
@@ -998,13 +1136,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
     // Large folders only load the first page. If the search hit lives beyond
     // that page, pin it into the parent's visible list so it can be focused.
     const siblings = get().childrenByDir[node.parentPath] ?? []
-    if (chain.length > 0 && !siblings.some((item) => item.path === node.path)) {
-      set((state) => ({
-        childrenByDir: {
-          ...state.childrenByDir,
-          [node.parentPath]: [...(state.childrenByDir[node.parentPath] ?? []), node]
-        }
-      }))
+    const pinned = get().pinnedByDir[node.parentPath] ?? []
+    if (
+      chain.length > 0 &&
+      !siblings.some((item) => item.path === node.path) &&
+      !pinned.some((item) => item.path === node.path)
+    ) {
+      pinNodeInDir(node.parentPath, node)
       get().migrateNodeMeta([node])
     }
     set({
@@ -1225,10 +1363,36 @@ export const useAppStore = create<AppState>()((set, get) => ({
       )
       const result = await api.scan(projectId, dirPath, { offset: 0, limit })
       if (get().currentProjectId !== projectId) return
-      set((state) => ({
-        childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
-        dirPaging: { ...state.dirPaging, [dirPath]: pagingFrom(result) }
-      }))
+      const loadedPaths = new Set(result.children.map((node) => node.path))
+      const extraPinned = (get().pinnedByDir[dirPath] ?? []).filter(
+        (node) => node.parentPath === dirPath && !loadedPaths.has(node.path)
+      )
+      let keptPinned: FileNode[] = []
+      if (extraPinned.length > 0) {
+        try {
+          const stats = await api.statFiles(extraPinned.map((node) => node.path))
+          if (get().currentProjectId !== projectId) return
+          keptPinned = extraPinned.filter((node) => stats[node.path]?.exists)
+        } catch {
+          keptPinned = []
+        }
+      }
+      pageRequestTokens.delete(dirPath)
+      set((state) => {
+        const maxPage = Math.max(0, pageCount(result.total) - 1)
+        const page = Math.min(state.dirPages[dirPath] ?? 0, maxPage)
+        return {
+          childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
+          dirPaging: { ...state.dirPaging, [dirPath]: pagingFrom(result) },
+          dirPages: { ...state.dirPages, [dirPath]: page },
+          dirPageCache: withoutKey(state.dirPageCache, dirPath),
+          pinnedByDir:
+            keptPinned.length > 0
+              ? { ...state.pinnedByDir, [dirPath]: keptPinned }
+              : withoutKey(state.pinnedByDir, dirPath),
+          dirPageLoading: withoutKey(state.dirPageLoading, dirPath)
+        }
+      })
       get().migrateNodeMeta(result.children)
       if (result.truncated) {
         get().notify('info', `这个文件夹条目非常多，只读取前 ${result.total} 项`)

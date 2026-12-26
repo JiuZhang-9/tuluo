@@ -19,21 +19,35 @@ export interface ReferenceTarget {
 
 export type ReferenceLookup = (layoutId: string) => ReferenceTarget | undefined
 
+export interface StackTarget {
+  path: string
+  node: FileNode
+}
+
+export type StackLookup = (layoutId: string) => StackTarget | undefined
+
 /**
  * Collect the currently visible, selectable nodes in layout order.
- * Excludes the root/current focus root, version stacks and notes.
- * References are mapped to their target path + real target node.
+ * Excludes the root/current focus root and notes.
+ * References and version stacks are mapped to their real target paths.
  */
 export function collectSelectableEntries(
   layout: TreeLayout,
   basePath: string,
-  lookupReference: ReferenceLookup
+  lookupReference: ReferenceLookup,
+  lookupStack?: StackLookup
 ): SelectableEntry[] {
   const entries: SelectableEntry[] = []
   for (const item of layout.nodes) {
     const layoutId = item.node.path
     if (!layoutId || layoutId === basePath) continue
-    if (layoutId.startsWith('stack:') || layoutId.startsWith('note:')) continue
+    if (layoutId.startsWith('note:')) continue
+    if (layoutId.startsWith('stack:')) {
+      const stack = lookupStack?.(layoutId)
+      if (!stack) continue
+      entries.push({ layoutId, path: stack.path, node: stack.node, item })
+      continue
+    }
     if (layoutId.startsWith('ref:')) {
       const reference = lookupReference(layoutId)
       if (!reference) continue

@@ -2,11 +2,13 @@ import {
   Archive,
   ArrowUpRight,
   Copy,
+  Eye,
   FileSearch,
   Focus,
   FolderOpen,
   FolderPlus,
   Images,
+  Layers,
   Link2,
   MoveRight,
   Pencil,
@@ -15,6 +17,7 @@ import {
 } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { errorText } from '../lib/format'
+import type { VersionStackView } from '../lib/versionStacks'
 import { versionGroupMembers } from '../lib/versions'
 import { metaForNode } from '../lib/nodeMeta'
 import { useAppStore } from '../store'
@@ -245,6 +248,98 @@ export function CanvasContextMenu({
       <div className="context-sep" />
       <button className="context-item danger" onClick={() => requestDialog('delete')}>
         <Trash2 size={13.5} /> 删除到图络回收站
+      </button>
+    </MenuSurface>
+  )
+}
+
+export function VersionStackContextMenu({
+  stack,
+  x,
+  y,
+  onClose,
+  onManage
+}: {
+  stack: VersionStackView
+  x: number
+  y: number
+  onClose: () => void
+  onManage: (stack: VersionStackView) => void
+}): React.JSX.Element {
+  const previewFile = useAppStore((s) => s.previewFile)
+  const notify = useAppStore((s) => s.notify)
+  const current = stack.representative
+
+  const copyText = (value: string, success: string): void => {
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => notify('success', success))
+      .catch(() => notify('error', '复制失败'))
+  }
+
+  return (
+    <MenuSurface x={x} y={y} onClose={onClose}>
+      <div className="context-title" title={stack.label}>
+        {stack.label} · {stack.count} 个版本
+      </div>
+      <button
+        className="context-item"
+        onClick={() => {
+          onManage(stack)
+          onClose()
+        }}
+      >
+        <Layers size={13.5} /> 版本管理…
+      </button>
+      <button
+        className="context-item"
+        onClick={() => {
+          previewFile(current)
+          onClose()
+        }}
+      >
+        <Eye size={13.5} /> 预览当前版本
+      </button>
+      <button
+        className="context-item"
+        onClick={() => {
+          void window.tuluo
+            .openFile(current.path)
+            .catch((error: unknown) => notify('error', errorText(error)))
+          onClose()
+        }}
+      >
+        <ArrowUpRight size={13.5} /> 用系统应用打开
+      </button>
+      <button
+        className="context-item"
+        onClick={() => {
+          void window.tuluo
+            .revealFile(current.path)
+            .catch((error: unknown) => notify('error', errorText(error)))
+          onClose()
+        }}
+      >
+        <FolderOpen size={13.5} /> 在文件夹中显示
+      </button>
+      <div className="context-sep" />
+      <button
+        className="context-item"
+        onClick={() => {
+          copyText(current.name, '文件名已复制')
+          onClose()
+        }}
+      >
+        <Copy size={13.5} /> 复制当前版本文件名
+      </button>
+      <button
+        className="context-item"
+        onClick={() => {
+          copyText(current.path, '路径已复制')
+          onClose()
+        }}
+      >
+        <Copy size={13.5} /> 复制当前版本路径
       </button>
     </MenuSurface>
   )

@@ -23,6 +23,7 @@ type TreeRow =
 export function ProjectFileTree(): React.JSX.Element {
   const rootNode = useAppStore((s) => s.rootNode)
   const childrenByDir = useAppStore((s) => s.childrenByDir)
+  const pinnedByDir = useAppStore((s) => s.pinnedByDir)
   const dirPaging = useAppStore((s) => s.dirPaging)
   const expandedDirs = useAppStore((s) => s.expandedDirs)
   const loadingDirs = useAppStore((s) => s.loadingDirs)
@@ -38,10 +39,23 @@ export function ProjectFileTree(): React.JSX.Element {
   const rows = useMemo<TreeRow[]>(() => {
     if (!rootNode) return []
     const result: TreeRow[] = []
+    const mergedChildren = (dirPath: string): FileNode[] => {
+      const loaded = childrenByDir[dirPath] ?? []
+      const pinned = pinnedByDir[dirPath] ?? []
+      if (pinned.length === 0) return loaded
+      const seen = new Set(loaded.map((node) => node.path))
+      const extras = pinned.filter((node) => !seen.has(node.path))
+      return extras.length > 0 ? [...loaded, ...extras] : loaded
+    }
     const pushMore = (dirPath: string, depth: number): void => {
       const paging = dirPaging[dirPath]
       if (!paging?.hasMore) return
-      const remaining = Math.max(0, paging.total - paging.nextOffset)
+      const loaded = childrenByDir[dirPath] ?? []
+      const loadedPaths = new Set(loaded.map((node) => node.path))
+      const extraPinned = (pinnedByDir[dirPath] ?? []).filter(
+        (node) => !loadedPaths.has(node.path)
+      ).length
+      const remaining = Math.max(0, paging.total - paging.nextOffset - extraPinned)
       if (remaining <= 0) return
       result.push({
         kind: 'more',
@@ -54,7 +68,7 @@ export function ProjectFileTree(): React.JSX.Element {
     const walk = (nodes: FileNode[], depth: number): void => {
       for (const node of nodes) {
         const expanded = Boolean(expandedDirs[node.path])
-        const children = childrenByDir[node.path] ?? []
+        const children = mergedChildren(node.path)
         const paging = dirPaging[node.path]
         result.push({
           kind: 'node',
@@ -69,10 +83,10 @@ export function ProjectFileTree(): React.JSX.Element {
         }
       }
     }
-    walk(childrenByDir[rootNode.path] ?? [], 0)
+    walk(mergedChildren(rootNode.path), 0)
     pushMore(rootNode.path, 0)
     return result
-  }, [rootNode, childrenByDir, dirPaging, expandedDirs, loadingMoreDirs])
+  }, [rootNode, childrenByDir, pinnedByDir, dirPaging, expandedDirs, loadingMoreDirs])
 
   if (!rootNode) {
     return (

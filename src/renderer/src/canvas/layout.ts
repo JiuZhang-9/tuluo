@@ -7,6 +7,9 @@ export const DIR_HEIGHT = 50
 export const ROOT_HEIGHT = 76
 export const H_GAP = 64
 export const V_GAP = 10
+export const PAGER_WIDTH = 344
+export const PAGER_HEIGHT = 36
+export const PAGER_GAP = 10
 
 export interface LayoutNode {
   node: FileNode
@@ -27,10 +30,30 @@ export interface LayoutEdge {
   target: string
 }
 
+export interface PagerState {
+  page: number
+  totalPages: number
+  total: number
+  loading?: boolean
+}
+
+export interface LayoutPager {
+  dirPath: string
+  x: number
+  y: number
+  width: number
+  height: number
+  page: number
+  totalPages: number
+  total: number
+  loading: boolean
+}
+
 export interface TreeLayout {
   nodes: LayoutNode[]
   edges: LayoutEdge[]
   byPath: Map<string, LayoutNode>
+  pagers: LayoutPager[]
 }
 
 function heightOf(node: FileNode, rootPath: string, compactRoot: boolean): number {
@@ -43,15 +66,21 @@ function widthOf(node: FileNode, rootPath: string, compactRoot: boolean): number
   return NODE_WIDTH
 }
 
+function xOfDepth(depth: number): number {
+  return depth === 0 ? 0 : ROOT_WIDTH + H_GAP + (depth - 1) * (NODE_WIDTH + H_GAP)
+}
+
 export function buildLayout(
   root: FileNode,
   childrenByDir: Record<string, FileNode[]>,
   expandedDirs: Record<string, true>,
   loadingDirs: Record<string, true>,
-  compactRoot = false
+  compactRoot = false,
+  pagerByDir: Record<string, PagerState> = {}
 ): TreeLayout {
   const nodes: LayoutNode[] = []
   const edges: LayoutEdge[] = []
+  const pagers: LayoutPager[] = []
   const byPath = new Map<string, LayoutNode>()
   const heights = new Map<string, number>()
 
@@ -61,17 +90,34 @@ export function buildLayout(
     return childrenByDir[node.path] ?? []
   }
 
-  const childrenHeight = (children: FileNode[]): number =>
-    children.length === 0
-      ? 0
-      : children.reduce((sum, child) => sum + measure(child), 0) + V_GAP * (children.length - 1)
+  const pagerOf = (node: FileNode): PagerState | null => {
+    if (!node.isDirectory) return null
+    if (node.path !== root.path && !expandedDirs[node.path]) return null
+    const pager = pagerByDir[node.path]
+    if (!pager || pager.totalPages <= 1) return null
+    return pager
+  }
+
+  const pagerHeightOf = (node: FileNode): number => {
+    if (!pagerOf(node)) return 0
+    return PAGER_GAP + PAGER_HEIGHT
+  }
+
+  const childrenHeight = (node: FileNode): number => {
+    const children = childrenOf(node)
+    if (children.length === 0) return 0
+    return (
+      children.reduce((sum, child) => sum + measure(child), 0) +
+      V_GAP * (children.length - 1) +
+      pagerHeightOf(node)
+    )
+  }
 
   const measure = (node: FileNode): number => {
     const cached = heights.get(node.path)
     if (cached !== undefined) return cached
     const own = heightOf(node, root.path, compactRoot)
-    const children = childrenOf(node)
-    const total = Math.max(own, childrenHeight(children))
+    const total = Math.max(own, childrenHeight(node))
     heights.set(node.path, total)
     return total
   }
@@ -85,8 +131,12 @@ export function buildLayout(
     if (children.length === 0) {
       centerY = top + block / 2
     } else {
-      const totalChildrenHeight = childrenHeight(children)
-      const cursorTop = top + (block - totalChildrenHeight) / 2
+      const pureChildrenHeight =
+        children.reduce((sum, child) => sum + measure(child), 0) +
+        V_GAP * (children.length - 1)
+      const pagerHeight = pagerHeightOf(node)
+      const contentHeight = pureChildrenHeight + pagerHeight
+      const cursorTop = top + (block - contentHeight) / 2
       let cursor = cursorTop
       const centers: number[] = []
       for (const child of children) {
@@ -94,15 +144,26 @@ export function buildLayout(
         centers.push(place(child, depth + 1, cursor))
         cursor += childBlock + V_GAP
       }
+      const pager = pagerOf(node)
+      if (pager && pagerHeight > 0) {
+        pagers.push({
+          dirPath: node.path,
+          x: xOfDepth(depth + 1),
+          y: cursor - V_GAP + PAGER_GAP,
+          width: PAGER_WIDTH,
+          height: PAGER_HEIGHT,
+          page: pager.page,
+          totalPages: pager.totalPages,
+          total: pager.total,
+          loading: Boolean(pager.loading)
+        })
+      }
       centerY = (centers[0] + centers[centers.length - 1]) / 2
     }
 
     const layoutNode: LayoutNode = {
       node,
-      x:
-        depth === 0
-          ? 0
-          : ROOT_WIDTH + H_GAP + (depth - 1) * (NODE_WIDTH + H_GAP),
+      x: xOfDepth(depth),
       y: centerY - ownHeight / 2,
       width: widthOf(node, root.path, compactRoot),
       height: ownHeight,
@@ -127,5 +188,5 @@ export function buildLayout(
   }
 
   place(root, 0, 0)
-  return { nodes, edges, byPath }
+  return { nodes, edges, byPath, pagers }
 }

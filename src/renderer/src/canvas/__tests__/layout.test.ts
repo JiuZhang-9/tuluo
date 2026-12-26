@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { FileNode } from '@shared/types'
-import { buildLayout, DIR_HEIGHT, FILE_HEIGHT, H_GAP, NODE_WIDTH, ROOT_WIDTH, V_GAP } from '../layout'
+import {
+  buildLayout,
+  DIR_HEIGHT,
+  FILE_HEIGHT,
+  H_GAP,
+  NODE_WIDTH,
+  PAGER_GAP,
+  PAGER_HEIGHT,
+  PAGER_WIDTH,
+  ROOT_WIDTH,
+  V_GAP
+} from '../layout'
 
 function file(name: string, parentPath: string, isDirectory = false): FileNode {
   const path = parentPath ? `${parentPath}/${name}` : `/${name}`
@@ -125,5 +136,58 @@ describe('buildLayout', () => {
     expect(rootNode.height).toBe(DIR_HEIGHT)
     expect(rootNode.width).toBe(NODE_WIDTH)
     expect(childNode.x).toBe(ROOT_WIDTH + H_GAP)
+  })
+
+  it('places a paginator below the page children column', () => {
+    const root = file('root', '', true)
+    const children = Array.from({ length: 10 }, (_, index) =>
+      file(`file-${index}.txt`, root.path)
+    )
+    const layout = buildLayout(
+      root,
+      { [root.path]: children },
+      { [root.path]: true },
+      {},
+      false,
+      { [root.path]: { page: 1, totalPages: 15, total: 150 } }
+    )
+    expect(layout.pagers).toHaveLength(1)
+    const pager = layout.pagers[0]
+    expect(pager.dirPath).toBe(root.path)
+    expect(pager.width).toBe(PAGER_WIDTH)
+    expect(pager.height).toBe(PAGER_HEIGHT)
+    expect(pager.page).toBe(1)
+    expect(pager.totalPages).toBe(15)
+    expect(pager.x).toBe(ROOT_WIDTH + H_GAP)
+    const lastChild = layout.byPath.get(children[9].path)
+    expect(lastChild).toBeDefined()
+    expect(pager.y).toBe((lastChild?.y ?? 0) + (lastChild?.height ?? 0) + PAGER_GAP)
+  })
+
+  it('does not add a paginator for one page or a collapsed directory', () => {
+    const root = file('root', '', true)
+    const folder = file('folder', root.path, true)
+    const children = Array.from({ length: 10 }, (_, index) =>
+      file(`file-${index}.txt`, folder.path)
+    )
+    const single = buildLayout(
+      root,
+      { [root.path]: [folder], [folder.path]: children },
+      { [root.path]: true, [folder.path]: true },
+      {},
+      false,
+      { [folder.path]: { page: 0, totalPages: 1, total: 10 } }
+    )
+    expect(single.pagers).toHaveLength(0)
+
+    const collapsed = buildLayout(
+      root,
+      { [root.path]: [folder], [folder.path]: children },
+      { [root.path]: true },
+      {},
+      false,
+      { [folder.path]: { page: 0, totalPages: 15, total: 150 } }
+    )
+    expect(collapsed.pagers).toHaveLength(0)
   })
 })
