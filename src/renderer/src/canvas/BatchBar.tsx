@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, MoveRight, Palette, Trash2, X } from 'lucide-react'
+import { Archive, Copy, ListChecks, Loader2, MoveRight, Palette, Pencil, Trash2, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
+import { BatchRenameDialog } from '../components/BatchRenameDialog'
 import { ConfirmDialog, MoveDialog } from '../components/Dialog'
 import { errorText, shortenPath } from '../lib/format'
 import { useOverlayEscape } from '../lib/overlay'
@@ -32,15 +33,21 @@ export function BatchBar(): React.JSX.Element | null {
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const expandedDirs = useAppStore((s) => s.expandedDirs)
   const selectedPaths = useAppStore((s) => s.selectedPaths)
+  const selectionExtraNodes = useAppStore((s) => s.selectionExtraNodes)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
   const setNodesColor = useAppStore((s) => s.setNodesColor)
   const moveNodesTo = useAppStore((s) => s.moveNodesTo)
   const trashNodes = useAppStore((s) => s.trashNodes)
+  const duplicateNodes = useAppStore((s) => s.duplicateNodes)
+  const compressNodes = useAppStore((s) => s.compressNodes)
+  const selectAllInFolder = useAppStore((s) => s.selectAllInFolder)
   const clearSelection = useAppStore((s) => s.clearSelection)
   const notify = useAppStore((s) => s.notify)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showColors, setShowColors] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [selectingAll, setSelectingAll] = useState(false)
   const colorPopoverRef = useRef<HTMLDivElement>(null)
   useOverlayEscape(showColors, () => setShowColors(false), 'popup')
 
@@ -55,8 +62,49 @@ export function BatchBar(): React.JSX.Element | null {
 
   const nodes = useMemo(() => {
     if (!rootNode || !currentProjectId) return []
-    return topLevelNodes(flattenSelected(rootNode, childrenByDir, expandedDirs, selectedPaths))
-  }, [rootNode, childrenByDir, expandedDirs, selectedPaths, currentProjectId])
+    const merged = new Map<string, FileNode>()
+    for (const node of flattenSelected(rootNode, childrenByDir, expandedDirs, selectedPaths)) {
+      if (node.path !== rootNode.path) merged.set(node.path, node)
+    }
+    for (const path of selectedPaths) {
+      if (path === rootNode.path) continue
+      const extra = selectionExtraNodes[path]
+      if (extra && !merged.has(path)) merged.set(path, extra)
+    }
+    return topLevelNodes([...merged.values()])
+  }, [
+    rootNode,
+    childrenByDir,
+    expandedDirs,
+    selectedPaths,
+    selectionExtraNodes,
+    currentProjectId
+  ])
+
+  const selectAllCurrentLevel = useCallback((): void => {
+    if (selectingAll) return
+    let targetDir: string | null = null
+    const parents = new Set(nodes.map((node) => node.parentPath))
+    if (parents.size === 1) {
+      targetDir = nodes[0].parentPath
+    } else {
+      const state = useAppStore.getState()
+      if (state.focusDir) targetDir = state.focusDir
+      else if (
+        state.rootNode &&
+        selectedPaths.length === 1 &&
+        selectedPaths[0] === state.rootNode.path
+      ) {
+        targetDir = state.rootNode.path
+      }
+    }
+    if (!targetDir) {
+      notify('info', '请先选中同一文件夹里的项目，或进入文件夹子图后再全选')
+      return
+    }
+    setSelectingAll(true)
+    void selectAllInFolder(targetDir).finally(() => setSelectingAll(false))
+  }, [nodes, selectedPaths, selectingAll, selectAllInFolder, notify])
 
   const deliver = useCallback((): void => {
     if (!currentProjectId) return
@@ -81,25 +129,64 @@ export function BatchBar(): React.JSX.Element | null {
       else if (detail === 'delete') setConfirmDelete(true)
       else if (detail === 'deliver') deliver()
       else if (detail === 'color') setShowColors(true)
+      else if (detail === 'rename') setRenameOpen(true)
+      else if (detail === 'duplicate') void duplicateNodes(nodes)
+      else if (detail === 'compress') void compressNodes(nodes)
     }
     window.addEventListener('tuluo:batch-action', handler)
     return () => window.removeEventListener('tuluo:batch-action', handler)
-  }, [deliver])
+  }, [deliver, duplicateNodes, compressNodes, nodes])
 
   return (
     <>
-      {nodes.length >= 2 ? (
+      {selectedPaths.length > 0 ? (
       <div className="batch-bar">
         <span className="flex items-center gap-1.5 pr-1 text-[11px] text-text">
           <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent/15 px-1 text-[10px] font-semibold text-accent">
             {selectedPaths.length}
           </span>
           项已选择
-          {nodes.length !== selectedPaths.length ? (
+          {nodes.length > 0 && nodes.length !== selectedPaths.length ? (
             <span className="text-[9.5px] text-dim">· 批量作用于 {nodes.length} 个顶层项</span>
           ) : null}
         </span>
         <div className="h-4 w-px bg-white/10" />
+        <button
+          className="btn h-7 gap-1.5 px-2.5 text-[11px]"
+          title="选择当前文件夹内的所有文件（跨页全选，不受分页限制）"
+          disabled={selectingAll}
+          onClick={selectAllCurrentLevel}
+        >
+          {selectingAll ? <Loader2 size={12.5} className="animate-spin" /> : <ListChecks size={12.5} />}
+          全选当前层级
+        </button>
+        <button
+          className="btn h-7 gap-1.5 px-2.5 text-[11px]"
+          title="按模板、查找替换或序号批量修改名称，可预览"
+          disabled={nodes.length === 0}
+          onClick={() => setRenameOpen(true)}
+        >
+          <Pencil size={12.5} />
+          批量改名
+        </button>
+        <button
+          className="btn h-7 gap-1.5 px-2.5 text-[11px]"
+          title="在当前文件夹创建选中项的副本"
+          disabled={nodes.length === 0}
+          onClick={() => void duplicateNodes(nodes)}
+        >
+          <Copy size={12.5} />
+          创建副本
+        </button>
+        <button
+          className="btn h-7 gap-1.5 px-2.5 text-[11px]"
+          title="使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框"
+          disabled={nodes.length === 0}
+          onClick={() => void compressNodes(nodes)}
+        >
+          <Archive size={12.5} />
+          压缩为 ZIP
+        </button>
         <div className="relative">
           <button
             className="btn h-7 gap-1.5 px-2.5 text-[11px]"
@@ -169,6 +256,12 @@ export function BatchBar(): React.JSX.Element | null {
         onMove={(dest) => {
           void moveNodesTo(nodes, dest)
         }}
+      />
+
+      <BatchRenameDialog
+        open={renameOpen}
+        nodes={nodes}
+        onClose={() => setRenameOpen(false)}
       />
 
       <ConfirmDialog

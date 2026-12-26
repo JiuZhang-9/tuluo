@@ -1,4 +1,5 @@
 import { shell } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { constants as fsConstants, createWriteStream, promises as fs } from 'node:fs'
 import path from 'node:path'
 import archiver from 'archiver'
@@ -245,6 +246,100 @@ export async function renameNode(targetPath: string, newName: string): Promise<F
   }
   await fs.rename(target, next)
   return toNode(next, parent)
+}
+
+export async function batchRenameNodes(
+  entries: Array<{ path: string; newName: string }>
+): Promise<FileNode[]> {
+  if (!Array.isArray(entries) || entries.length === 0) throw new Error('没有需要重命名的项目')
+  if (entries.length > 5000) throw new Error('一次最多重命名 5000 项')
+  const prepared: Array<{
+    source: string
+    parent: string
+    target: string
+    name: string
+    temp?: string
+    renamed?: boolean
+  }> = []
+
+  for (const entry of entries) {
+    if (!entry || typeof entry.path !== 'string' || typeof entry.newName !== 'string') {
+      throw new Error('参数无效')
+    }
+    const source = normalizePath(entry.path)
+    const clean = entry.newName.trim()
+    if (!clean) throw new Error('新名称不能为空')
+    if (/[<>:"/\\|?*\u0000-\u001f]/.test(clean)) throw new Error(`名称包含非法字符：${clean}`)
+    if (/[. ]$/.test(clean)) throw new Error(`名称不能以空格或点结尾：${clean}`)
+    if (clean === '.' || clean === '..' || RESERVED.test(clean)) {
+      throw new Error(`名称不可用：${clean}`)
+    }
+    if (clean.length > 200) throw new Error(`名称太长：${clean}`)
+    const root = await projectRootFor(source)
+    if (source.toLowerCase() === root.toLowerCase()) throw new Error('不能重命名项目根目录')
+    const parent = path.dirname(source)
+    const target = normalizePath(path.join(parent, clean))
+    prepared.push({ source, parent, target, name: clean })
+  }
+
+  const sourceKeys = new Set(prepared.map((item) => item.source.toLowerCase()))
+  if (sourceKeys.size !== prepared.length) throw new Error('批量重命名中存在重复的来源项目')
+  const targetKeys = new Set<string>()
+  for (const item of prepared) {
+    const key = item.target.toLowerCase()
+    if (targetKeys.has(key)) throw new Error(`新名称重复：${item.name}`)
+    targetKeys.add(key)
+  }
+  for (const item of prepared) {
+    try {
+      await fs.access(item.target)
+      if (!sourceKeys.has(item.target.toLowerCase())) {
+        throw new Error(`同名文件已存在：${item.name}`)
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+
+  // Two-phase rename: move every source to a temporary name first so swaps
+  // and cyclic renames (A→B, B→A) work without clobbering each other.
+  const staged: typeof prepared = []
+  const completed: typeof prepared = []
+  try {
+    for (const item of prepared) {
+      item.temp = path.join(item.parent, `.tuluo-rename-${randomUUID()}.tmp`)
+      await fs.rename(item.source, item.temp)
+      staged.push(item)
+    }
+    for (const item of prepared) {
+      await fs.rename(item.temp!, item.target)
+      item.renamed = true
+      completed.push(item)
+    }
+  } catch (error) {
+    for (const item of [...completed].reverse()) {
+      if (item.temp && item.renamed) {
+        try {
+          await fs.rename(item.target, item.temp)
+          item.renamed = false
+        } catch {
+          // best effort rollback
+        }
+      }
+    }
+    for (const item of [...staged].reverse()) {
+      if (item.temp && !item.renamed) {
+        try {
+          await fs.rename(item.temp, item.source)
+        } catch {
+          // best effort rollback
+        }
+      }
+    }
+    throw error
+  }
+
+  return Promise.all(prepared.map((item) => toNode(item.target, item.parent)))
 }
 
 export async function moveNode(targetPath: string, destDir: string): Promise<FileNode> {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   BookOpen,
+  Check,
   ChevronDown,
   CircleHelp,
   Copy,
@@ -19,9 +20,11 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Logo } from './Logo'
+import { MenuSurface } from './MenuSurface'
 import { SearchBox } from './SearchBox'
 import { UpdatePill } from './UpdatePill'
 import { useAppStore, type ViewName } from '../store'
+import { useAppearance } from '../stores/appearance'
 import { runCommand } from '../lib/keymap'
 import { shortenPath } from '../lib/format'
 
@@ -44,7 +47,11 @@ export function TopBar(): React.JSX.Element {
   const projects = useAppStore((s) => s.projects)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
   const setView = useAppStore((s) => s.setView)
+  const openProject = useAppStore((s) => s.openProject)
+  const railExpanded = useAppearance((s) => s.railExpanded)
+  const toggleRail = useAppearance((s) => s.toggleRail)
   const [maximized, setMaximized] = useState(false)
+  const [projectMenu, setProjectMenu] = useState<{ x: number; y: number } | null>(null)
 
   useEffect(() => window.tuluo.onWindowMaximized(setMaximized), [])
 
@@ -53,7 +60,17 @@ export function TopBar(): React.JSX.Element {
   const meta = VIEW_META[view] ?? VIEW_META.home
   const PageIcon = meta.Icon
 
+  const toggleProjectMenu = (element: HTMLElement): void => {
+    if (projectMenu) {
+      setProjectMenu(null)
+      return
+    }
+    const rect = element.getBoundingClientRect()
+    setProjectMenu({ x: rect.left, y: rect.bottom + 6 })
+  }
+
   return (
+    <>
     <header
       className="app-topbar drag-region"
       onDoubleClick={(event) => {
@@ -62,16 +79,26 @@ export function TopBar(): React.JSX.Element {
       }}
     >
       <div className="topbar-brand">
-        <span className="brand-mark no-drag" title="图络 TuLuo" aria-label="图络 TuLuo">
+        <button
+          type="button"
+          className="brand-mark no-drag"
+          title={railExpanded ? '收起侧边栏 (Ctrl+B)' : '展开侧边栏 (Ctrl+B)'}
+          aria-label="展开 / 收起侧边栏"
+          aria-pressed={railExpanded}
+          onClick={toggleRail}
+        >
           <Logo size={18} />
-        </span>
+        </button>
       </div>
 
       {isProject && project ? (
         <button
+          type="button"
           className="topbar-context no-drag"
-          title={`${project.name}\n${project.rootPath}\n点击返回项目列表`}
-          onClick={() => setView('projects')}
+          title={`${project.name}\n${project.rootPath}\n点击切换项目`}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(projectMenu)}
+          onClick={(event) => toggleProjectMenu(event.currentTarget)}
         >
           <span className="context-icon" aria-hidden="true">
             <FolderKanban size={15} strokeWidth={1.85} />
@@ -80,7 +107,10 @@ export function TopBar(): React.JSX.Element {
             <span className="context-name">{project.name}</span>
             <span className="context-sub">{shortenPath(project.rootPath, 46)}</span>
           </span>
-          <ChevronDown className="context-chev" size={13} />
+          <ChevronDown
+            className={`context-chev ${projectMenu ? 'open' : ''}`}
+            size={13}
+          />
         </button>
       ) : (
         <div className="topbar-context static no-drag" title={meta.label}>
@@ -154,5 +184,50 @@ export function TopBar(): React.JSX.Element {
         </div>
       </div>
     </header>
+    {projectMenu ? (
+      <MenuSurface
+        className="project-switcher-menu"
+        x={projectMenu.x}
+        y={projectMenu.y}
+        onClose={() => setProjectMenu(null)}
+      >
+        <div className="context-title">切换项目</div>
+        {projects.length === 0 ? (
+          <div className="px-2.5 pb-1 text-[10px] text-dim">还没有添加项目</div>
+        ) : (
+          projects.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`context-item project-switch-item ${item.id === currentProjectId ? 'active' : ''}`}
+              title={item.rootPath}
+              onClick={() => {
+                setProjectMenu(null)
+                if (item.id !== currentProjectId) void openProject(item.id)
+              }}
+            >
+              <FolderKanban size={13.5} className="flex-none" />
+              <span className="ps-text">
+                <span className="ps-name">{item.name}</span>
+                <span className="ps-path">{shortenPath(item.rootPath, 44)}</span>
+              </span>
+              {item.id === currentProjectId ? <Check size={13} className="flex-none" /> : null}
+            </button>
+          ))
+        )}
+        <div className="context-sep" />
+        <button
+          type="button"
+          className="context-item"
+          onClick={() => {
+            setProjectMenu(null)
+            setView('projects')
+          }}
+        >
+          <FolderKanban size={13.5} /> 管理全部项目
+        </button>
+      </MenuSurface>
+    ) : null}
+    </>
   )
 }

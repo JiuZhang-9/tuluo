@@ -61,6 +61,7 @@ export interface TuluoApi {
   openWith: (targetPath: string) => Promise<void>
   openTerminal: (dirPath: string) => Promise<void>
   renameNode: (targetPath: string, newName: string) => Promise<FileNode>
+  batchRename: (entries: Array<{ path: string; newName: string }>) => Promise<FileNode[]>
   moveNode: (targetPath: string, destDir: string) => Promise<FileNode>
   trashNodes: (paths: string[]) => Promise<void>
   watchProject: (projectId: string) => Promise<void>

@@ -35,6 +35,26 @@ export type ViewName =
 
 export type ProjectTab = 'canvas' | 'tasks' | 'reviews' | 'timeline' | 'info'
 
+const PROJECT_TABS: ProjectTab[] = ['canvas', 'tasks', 'reviews', 'timeline', 'info']
+
+function readSavedProjectTab(projectId: string): ProjectTab {
+  try {
+    const value = window.localStorage.getItem(`tuluo.projectTab.${projectId}`)
+    if (value && (PROJECT_TABS as string[]).includes(value)) return value as ProjectTab
+  } catch {
+    // ignore storage failures
+  }
+  return 'canvas'
+}
+
+function saveProjectTab(projectId: string, tab: ProjectTab): void {
+  try {
+    window.localStorage.setItem(`tuluo.projectTab.${projectId}`, tab)
+  } catch {
+    // ignore storage failures
+  }
+}
+
 /** Initial page loaded when a folder is expanded / project opened. */
 export const DIR_PAGE_SIZE = 12
 /** Larger page used when browsing in the file-tree view. */
@@ -50,6 +70,17 @@ export interface DirPageCache {
   page: number
   total: number
   items: FileNode[]
+}
+
+export interface BatchRenameEntry {
+  node: FileNode
+  newName: string
+}
+
+export interface BatchRenameResult {
+  ok: boolean
+  error?: string
+  renamed?: FileNode[]
 }
 
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -95,6 +126,8 @@ interface AppState {
   dirPageCache: Record<string, DirPageCache>
   dirPageLoading: Record<string, true>
   pinnedByDir: Record<string, FileNode[]>
+  /** FileNodes backed by a cross-page selection (e.g. select all in current folder). */
+  selectionExtraNodes: Record<string, FileNode>
   expandedDirs: Record<string, true>
   loadingDirs: Record<string, true>
   loadingMoreDirs: Record<string, true>
@@ -131,6 +164,7 @@ interface AppState {
   loadChildren: (dirPath: string) => Promise<void>
   loadMoreChildren: (dirPath: string, limit?: number) => Promise<number>
   setDirPage: (dirPath: string, page: number) => Promise<void>
+  selectAllInFolder: (dirPath: string) => Promise<number>
   expandDirectory: (dirPath: string) => Promise<void>
   toggleDir: (node: FileNode) => Promise<void>
   collapseAll: (keepPath: string) => void
@@ -170,6 +204,9 @@ interface AppState {
   createItemAt: (parentPath: string, kind: CreateItemKind) => Promise<FileNode | null>
   duplicateNode: (node: FileNode) => Promise<FileNode | null>
   compressNode: (node: FileNode) => Promise<FileNode | null>
+  duplicateNodes: (nodes: FileNode[]) => Promise<FileNode[]>
+  compressNodes: (nodes: FileNode[]) => Promise<FileNode[]>
+  renameNodesBatch: (entries: BatchRenameEntry[]) => Promise<BatchRenameResult>
   renameNodeTo: (node: FileNode, newName: string) => Promise<FileNode | null>
   moveNodeTo: (node: FileNode, destDir: string) => Promise<FileNode | null>
   moveNodesTo: (nodes: FileNode[], destDir: string) => Promise<boolean>
@@ -277,6 +314,7 @@ type PathBoundFields = Pick<
   | 'dirPages'
   | 'dirPageCache'
   | 'pinnedByDir'
+  | 'selectionExtraNodes'
   | 'expandedDirs'
   | 'loadingDirs'
   | 'projectData'
@@ -321,6 +359,10 @@ function remapPathBoundFields(
       remapNode(item, oldPath, newPath)
     )
   }
+  const selectionExtraNodes: Record<string, FileNode> = {}
+  for (const [key, node] of Object.entries(state.selectionExtraNodes)) {
+    selectionExtraNodes[remapValue(key, oldPath, newPath)] = remapNode(node, oldPath, newPath)
+  }
   const expandedDirs: Record<string, true> = {}
   for (const key of Object.keys(state.expandedDirs)) {
     expandedDirs[remapValue(key, oldPath, newPath)] = true
@@ -346,6 +388,7 @@ function remapPathBoundFields(
     dirPages,
     dirPageCache,
     pinnedByDir,
+    selectionExtraNodes,
     expandedDirs,
     loadingDirs,
     projectData,
@@ -358,6 +401,83 @@ function remapPathBoundFields(
     folderDetail: state.folderDetail ? remapNode(state.folderDetail, oldPath, newPath) : null,
     focusPath: state.focusPath ? remapValue(state.focusPath, oldPath, newPath) : null,
     focusDir: state.focusDir ? remapValue(state.focusDir, oldPath, newPath) : null
+  }
+}
+
+interface PathPair {
+  from: string
+  to: string
+}
+
+function remapPathByPairs(value: string, pairs: PathPair[]): string {
+  for (const pair of pairs) {
+    if (value === pair.from) return pair.to
+    const separator = pair.from.includes('\\') ? '\\' : '/'
+    if (value.startsWith(`${pair.from}${separator}`)) {
+      return `${pair.to}${value.slice(pair.from.length)}`
+    }
+  }
+  return value
+}
+
+function remapStateByPairs(state: AppState, rawPairs: PathPair[]): Partial<AppState> {
+  const pairs = [...rawPairs].sort((a, b) => b.from.length - a.from.length)
+  const mapPath = (value: string): string => remapPathByPairs(value, pairs)
+  const mapNode = (node: FileNode): FileNode => ({
+    ...node,
+    path: mapPath(node.path),
+    parentPath: mapPath(node.parentPath)
+  })
+  const mapRecord = <T,>(record: Record<string, T>, mapValue: (value: T) => T): Record<string, T> => {
+    const result: Record<string, T> = {}
+    for (const [key, value] of Object.entries(record)) {
+      result[mapPath(key)] = mapValue(value)
+    }
+    return result
+  }
+  const childrenByDir = mapRecord(state.childrenByDir, (list) => list.map(mapNode))
+  const dirPaging = mapRecord(state.dirPaging, (value) => value)
+  const dirPages = mapRecord(state.dirPages, (value) => value)
+  const dirPageCache = mapRecord(state.dirPageCache, (cache) => ({
+    ...cache,
+    items: cache.items.map(mapNode)
+  }))
+  const pinnedByDir = mapRecord(state.pinnedByDir, (list) => list.map(mapNode))
+  const selectionExtraNodes: Record<string, FileNode> = {}
+  for (const node of Object.values(state.selectionExtraNodes)) {
+    const next = mapNode(node)
+    selectionExtraNodes[next.path] = next
+  }
+  const expandedDirs: Record<string, true> = {}
+  for (const key of Object.keys(state.expandedDirs)) expandedDirs[mapPath(key)] = true
+  const loadingDirs: Record<string, true> = {}
+  for (const key of Object.keys(state.loadingDirs)) loadingDirs[mapPath(key)] = true
+  const loadingMoreDirs: Record<string, true> = {}
+  for (const key of Object.keys(state.loadingMoreDirs)) loadingMoreDirs[mapPath(key)] = true
+  const projectData = state.projectData
+    ? {
+        ...state.projectData,
+        nodeMeta: mapRecord(state.projectData.nodeMeta, (value) => value)
+      }
+    : null
+  return {
+    childrenByDir,
+    dirPaging,
+    dirPages,
+    dirPageCache,
+    pinnedByDir,
+    selectionExtraNodes,
+    expandedDirs,
+    loadingDirs,
+    loadingMoreDirs,
+    projectData,
+    selectedPath: state.selectedPath ? mapPath(state.selectedPath) : null,
+    selectedPaths: state.selectedPaths.map(mapPath),
+    selectionAnchor: state.selectionAnchor ? mapPath(state.selectionAnchor) : null,
+    previewNode: state.previewNode ? mapNode(state.previewNode) : null,
+    folderDetail: state.folderDetail ? mapNode(state.folderDetail) : null,
+    focusPath: state.focusPath ? mapPath(state.focusPath) : null,
+    focusDir: state.focusDir ? mapPath(state.focusDir) : null
   }
 }
 
@@ -404,8 +524,7 @@ async function performMovePath(oldPath: string, destDir: string): Promise<FileNo
  * A changed/moved node may sort beyond the first page of a huge folder.
  * Pin it into the loaded list so the selection stays visible on the map.
  */
-function pinNodeInDir(dirPath: string, node: FileNode): void {
-  useAppStore.setState((state) => {
+function pinNodeInDir(dirPath: string, node: FileNode): void {  useAppStore.setState((state) => {
     const loaded = state.childrenByDir[dirPath] ?? []
     if (loaded.some((item) => item.path === node.path)) return {}
     const pinned = state.pinnedByDir[dirPath] ?? []
@@ -439,6 +558,73 @@ async function persistExpandedFor(projectId: string): Promise<void> {
   }))
 }
 
+async function runBatchCreate(kind: 'duplicate' | 'compress', nodes: FileNode[]): Promise<FileNode[]> {
+  const projectId = useAppStore.getState().currentProjectId
+  if (!projectId || nodes.length === 0) return []
+  const created: FileNode[] = []
+  try {
+    for (const node of nodes) {
+      const result =
+        kind === 'duplicate' ? await api.duplicateNode(node.path) : await api.compressNode(node.path)
+      created.push(result)
+    }
+  } catch (error) {
+    for (const item of created) {
+      await api.moveToTrash(projectId, [item.path]).catch(() => undefined)
+    }
+    for (const parent of new Set(created.map((item) => item.parentPath))) {
+      await useAppStore.getState().reloadDir(parent)
+    }
+    useAppStore
+      .getState()
+      .notify(
+        'error',
+        `${kind === 'duplicate' ? '批量创建副本' : '批量压缩'}失败：${errorText(error)}`
+      )
+    return []
+  }
+
+  const parents = Array.from(new Set(created.map((item) => item.parentPath)))
+  for (const parent of parents) await useAppStore.getState().reloadDir(parent)
+  if (created.length <= MAP_PAGE_SIZE) {
+    for (const item of created) pinNodeInDir(item.parentPath, item)
+  }
+  const extra: Record<string, FileNode> = {}
+  for (const item of created) extra[item.path] = item
+  useAppStore.setState({
+    selectedPaths: created.map((item) => item.path),
+    selectedPath: created[created.length - 1]?.path ?? null,
+    selectionAnchor: created[0]?.path ?? null,
+    previewNode: null,
+    folderDetail: null,
+    selectionExtraNodes: extra
+  })
+  useAppStore.getState().migrateNodeMeta(created)
+  const createdPaths = created.map((item) => item.path)
+  let trashIds: string[] = []
+  useAppStore.getState().pushUndo({
+    label: kind === 'duplicate' ? `创建 ${created.length} 个副本` : `压缩 ${created.length} 项为 ZIP`,
+    undo: async () => {
+      const entries = await api.moveToTrash(projectId, createdPaths)
+      trashIds = entries.map((entry) => entry.id)
+      for (const parent of parents) await useAppStore.getState().reloadDir(parent)
+    },
+    redo: async () => {
+      for (const id of trashIds) await api.restoreTrash(id)
+      for (const parent of parents) await useAppStore.getState().reloadDir(parent)
+    }
+  })
+  useAppStore
+    .getState()
+    .notify(
+      'success',
+      kind === 'duplicate'
+        ? `已创建 ${created.length} 个副本`
+        : `已压缩为 ${created.length} 个 ZIP`
+    )
+  return created
+}
+
 export const useAppStore = create<AppState>()((set, get) => ({
   booted: false,
   appInfo: null,
@@ -452,6 +638,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   dirPageCache: {},
   dirPageLoading: {},
   pinnedByDir: {},
+  selectionExtraNodes: {},
   expandedDirs: {},
   loadingDirs: {},
   loadingMoreDirs: {},
@@ -579,6 +766,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       dirPageCache: {},
       dirPageLoading: {},
       pinnedByDir: {},
+      selectionExtraNodes: {},
       expandedDirs: { [project.rootPath]: true },
       loadingDirs: {},
       loadingMoreDirs: {},
@@ -595,7 +783,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       searchTruncated: false,
       searching: false,
       projectData: null,
-      projectTab: options?.tab ?? 'canvas',
+      projectTab: options?.tab ?? readSavedProjectTab(id),
       undoStack: sameProject ? get().undoStack : [],
       redoStack: sameProject ? get().redoStack : []
     })
@@ -756,6 +944,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       dirPageCache: {},
       dirPageLoading: {},
       pinnedByDir: {},
+      selectionExtraNodes: {},
       expandedDirs: {},
       loadingDirs: {},
       loadingMoreDirs: {},
@@ -937,6 +1126,51 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
+  selectAllInFolder: async (dirPath) => {
+    const projectId = get().currentProjectId
+    if (!projectId) return 0
+    try {
+      const files: FileNode[] = []
+      let offset = 0
+      let guard = 0
+      while (guard < 8) {
+        guard += 1
+        const page = await api.scan(projectId, dirPath, { offset, limit: 5000 })
+        if (get().currentProjectId !== projectId) return 0
+        for (const child of page.children) {
+          if (!child.isDirectory) files.push(child)
+        }
+        if (!page.hasMore || page.limit <= 0) break
+        offset = page.offset + page.limit
+      }
+      if (files.length === 0) {
+        get().notify('info', '当前层级没有文件可选')
+        return 0
+      }
+      const extra: Record<string, FileNode> = {}
+      const paths: string[] = []
+      for (const file of files) {
+        if (extra[file.path]) continue
+        extra[file.path] = file
+        paths.push(file.path)
+      }
+      set({
+        selectedPaths: paths,
+        selectedPath: paths[paths.length - 1] ?? null,
+        selectionAnchor: paths[0] ?? null,
+        previewNode: null,
+        folderDetail: null,
+        selectionExtraNodes: extra
+      })
+      get().migrateNodeMeta(files)
+      get().notify('success', `已选择当前层级全部 ${paths.length} 个文件`)
+      return paths.length
+    } catch (error) {
+      get().notify('error', `全选当前层级失败：${errorText(error)}`)
+      return 0
+    }
+  },
+
   expandDirectory: async (dirPath) => {
     const projectId = get().currentProjectId
     if (!projectId) return
@@ -989,7 +1223,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       active === get().selectedPath &&
       anchor === currentAnchor &&
       nextPreview === preview &&
-      get().folderDetail === null
+      get().folderDetail === null &&
+      Object.keys(get().selectionExtraNodes).length === 0
     ) {
       return
     }
@@ -998,7 +1233,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPath: active,
       selectionAnchor: anchor,
       previewNode: nextPreview,
-      folderDetail: null
+      folderDetail: null,
+      selectionExtraNodes: {}
     })
   },
 
@@ -1032,12 +1268,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
     else if (currentAnchor === node.path) anchor = next[next.length - 1] ?? null
     else anchor = currentAnchor && next.includes(currentAnchor) ? currentAnchor : (next[0] ?? null)
 
+    const currentExtra = get().selectionExtraNodes
+    const nextExtra: Record<string, FileNode> = {}
+    if (mode !== 'single' && Object.keys(currentExtra).length > 0) {
+      for (const path of next) {
+        if (currentExtra[path]) nextExtra[path] = currentExtra[path]
+      }
+    }
+
     set({
       selectedPaths: next,
       selectedPath: stillSelected ? node.path : (next[next.length - 1] ?? null),
       selectionAnchor: anchor,
       previewNode: nextPreview,
-      folderDetail: mode === 'single' && node.isDirectory ? node : null
+      folderDetail: mode === 'single' && node.isDirectory ? node : null,
+      selectionExtraNodes: nextExtra
     })
   },
 
@@ -1057,7 +1302,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPath: selected[selected.length - 1] ?? null,
       selectionAnchor: selected[0] ?? null,
       previewNode: null,
-      folderDetail: null
+      folderDetail: null,
+      selectionExtraNodes: {}
     })
   },
 
@@ -1067,7 +1313,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: [],
       selectionAnchor: null,
       previewNode: null,
-      folderDetail: null
+      folderDetail: null,
+      selectionExtraNodes: {}
     }),
 
   previewFile: (node, options) => {
@@ -1081,7 +1328,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: [node.path],
       selectionAnchor: node.path,
       previewNode: node,
-      folderDetail: null
+      folderDetail: null,
+      selectionExtraNodes: {}
     })
   },
 
@@ -1094,7 +1342,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: [],
       selectionAnchor: null,
       previewNode: null,
-      folderDetail: null
+      folderDetail: null,
+      selectionExtraNodes: {}
     }),
 
   focusUp: () => {
@@ -1107,7 +1356,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectedPaths: [],
       selectionAnchor: null,
       previewNode: null,
-      folderDetail: null
+      folderDetail: null,
+      selectionExtraNodes: {}
     })
   },
 
@@ -1170,6 +1420,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       selectionAnchor: node.path,
       previewNode: node.isDirectory ? null : node,
       folderDetail: node.isDirectory ? node : null,
+      selectionExtraNodes: {},
       focusPath: node.path,
       searchQuery: '',
       searchResults: [],
@@ -1178,7 +1429,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
     schedulePersist()
   },
 
-  setProjectTab: (tab) => set({ projectTab: tab }),
+  setProjectTab: (tab) => {
+    const projectId = get().currentProjectId
+    if (projectId) saveProjectTab(projectId, tab)
+    set({ projectTab: tab })
+  },
 
   loadProjectData: async (id) => {
     try {
@@ -1579,6 +1834,78 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
+  duplicateNodes: async (nodes) => runBatchCreate('duplicate', nodes),
+
+  compressNodes: async (nodes) => runBatchCreate('compress', nodes),
+
+  renameNodesBatch: async (entries) => {
+    const projectId = get().currentProjectId
+    if (!projectId) return { ok: false, error: '项目未打开' }
+    if (entries.length === 0) return { ok: false, error: '没有需要改名的项目' }
+    try {
+      const payload = entries.map((entry) => ({
+        path: entry.node.path,
+        newName: entry.newName.trim()
+      }))
+      const renamed = await api.batchRename(payload)
+      if (get().currentProjectId !== projectId) return { ok: false, error: '项目已切换' }
+      const applyPairs = (pairs: PathPair[], targets: FileNode[]): void => {
+        useAppStore.setState((state) => {
+          if (state.currentProjectId !== projectId) return {}
+          const remapped = remapStateByPairs(state, pairs)
+          const extra: Record<string, FileNode> = {}
+          for (const target of targets) extra[target.path] = target
+          return {
+            ...remapped,
+            selectedPaths: targets.map((target) => target.path),
+            selectedPath: targets[targets.length - 1]?.path ?? null,
+            selectionAnchor: targets[0]?.path ?? null,
+            previewNode: null,
+            folderDetail: null,
+            selectionExtraNodes: extra
+          }
+        })
+      }
+      applyPairs(
+        entries.map((entry, index) => ({ from: entry.node.path, to: renamed[index].path })),
+        renamed
+      )
+      const parents = Array.from(new Set(renamed.map((item) => item.parentPath)))
+      for (const parent of parents) await get().reloadDir(parent)
+      get().migrateNodeMeta(renamed)
+      const originalNames = entries.map((entry) => entry.node.name)
+      get().pushUndo({
+        label: `批量重命名 ${renamed.length} 项`,
+        undo: async () => {
+          const restored = await api.batchRename(
+            renamed.map((item, index) => ({ path: item.path, newName: originalNames[index] }))
+          )
+          applyPairs(
+            renamed.map((item, index) => ({ from: item.path, to: restored[index].path })),
+            restored
+          )
+          for (const parent of new Set(restored.map((item) => item.parentPath))) {
+            await get().reloadDir(parent)
+          }
+        },
+        redo: async () => {
+          const again = await api.batchRename(payload)
+          applyPairs(
+            entries.map((entry, index) => ({ from: entry.node.path, to: again[index].path })),
+            again
+          )
+          for (const parent of new Set(again.map((item) => item.parentPath))) {
+            await get().reloadDir(parent)
+          }
+        }
+      })
+      get().notify('success', `已重命名 ${renamed.length} 项`)
+      return { ok: true, renamed }
+    } catch (error) {
+      return { ok: false, error: errorText(error) }
+    }
+  },
+
   renameNodeTo: async (node, newName) => {
     const projectId = get().currentProjectId
     if (!projectId) return null
@@ -1717,7 +2044,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
           folderDetail:
             state.folderDetail && paths.some((target) => isUnder(state.folderDetail!.path, target))
               ? null
-              : state.folderDetail
+              : state.folderDetail,
+          selectionExtraNodes: Object.fromEntries(
+            Object.entries(state.selectionExtraNodes).filter(([key]) =>
+              nextSelectedPaths.includes(key)
+            )
+          )
         }
       })
       get().updateProjectData((current) => ({ ...current, nodeMeta: nextMeta }))
@@ -1767,7 +2099,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
               folderDetail:
                 state.folderDetail && currentPaths.some((target) => isUnder(state.folderDetail!.path, target))
                   ? null
-                  : state.folderDetail
+                  : state.folderDetail,
+              selectionExtraNodes: Object.fromEntries(
+                Object.entries(state.selectionExtraNodes).filter(([key]) =>
+                  nextSelectedPaths.includes(key)
+                )
+              )
             }
           })
           await get().refreshProject()

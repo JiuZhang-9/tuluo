@@ -23,6 +23,10 @@
           root.dataset.themeChoice = theme
           root.dataset.dock = localStorage.getItem('tuluo.ui.dock') || 'bottom'
           root.dataset.canvasView = localStorage.getItem('tuluo.ui.canvasView') || 'map'
+          root.dataset.canvasBg = localStorage.getItem('tuluo.ui.canvasBg') || 'dots'
+          root.dataset.canvasDensity = localStorage.getItem('tuluo.ui.canvasDensity') || '1'
+          root.dataset.rail =
+            localStorage.getItem('tuluo.ui.rail') === 'expanded' ? 'expanded' : 'collapsed'
         } catch (error) {}
       })()
     </script>

@@ -19,17 +19,21 @@ import {
   Archive,
   ArrowUpRight,
   ChevronLeft,
+  CircleDot,
   CircleHelp,
   Copy,
   ExternalLink,
   FolderOpen,
+  Grid2x2,
   Info,
   Maximize2,
   Minus,
   Plus,
+  Square,
   StickyNote
 } from 'lucide-react'
 import { MAP_PAGE_SIZE, useAppStore } from '../store'
+import { useAppearance, type CanvasBackground, type CanvasDensity } from '../stores/appearance'
 import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
 import { buildVersionStacks, type VersionStackView } from '../lib/versionStacks'
@@ -173,6 +177,65 @@ function isUnderPath(child: string, parent: string): boolean {
   if (child === parent) return true
   const separator = parent.includes('\\') ? '\\' : '/'
   return child.startsWith(`${parent}${separator}`)
+}
+
+const BG_MODES: Array<{
+  id: CanvasBackground
+  label: string
+  hint: string
+  Icon: typeof CircleDot
+}> = [
+  { id: 'dots', label: '点点', hint: '点点背景（圆点）', Icon: CircleDot },
+  { id: 'blank', label: '纯空白', hint: '纯空白背景', Icon: Square },
+  { id: 'grid', label: '格格纸', hint: '格格纸背景（横竖线条）', Icon: Grid2x2 }
+]
+
+function CanvasBackgroundControls(): React.JSX.Element {
+  const canvasBg = useAppearance((s) => s.canvasBg)
+  const canvasDensity = useAppearance((s) => s.canvasDensity)
+  const setCanvasBg = useAppearance((s) => s.setCanvasBg)
+  const setCanvasDensity = useAppearance((s) => s.setCanvasDensity)
+  const levels: Array<{ value: CanvasDensity; hint: string }> = [
+    { value: 1, hint: '疏密 1 级（当前默认）' },
+    { value: 2, hint: '疏密 2 级（间距 ×1.5）' },
+    { value: 3, hint: '疏密 3 级（间距 ×2）' }
+  ]
+  return (
+    <div className="canvas-bg-controls" role="group" aria-label="画布背景">
+      <div className="canvas-bg-modes">
+        {BG_MODES.map(({ id, label, hint, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className={`canvas-bg-btn ${canvasBg === id ? 'active' : ''}`}
+            title={hint}
+            aria-label={`背景：${label}`}
+            aria-pressed={canvasBg === id}
+            onClick={() => setCanvasBg(id)}
+          >
+            <Icon size={14} strokeWidth={1.9} />
+          </button>
+        ))}
+      </div>
+      <span className="canvas-bg-sep" aria-hidden="true" />
+      <div className="canvas-bg-density" role="group" aria-label="背景疏密">
+        {levels.map((level) => (
+          <button
+            key={level.value}
+            type="button"
+            className={`canvas-bg-level ${canvasDensity === level.value ? 'active' : ''}`}
+            title={level.hint}
+            aria-label={level.hint}
+            aria-pressed={canvasDensity === level.value}
+            disabled={canvasBg === 'blank'}
+            onClick={() => setCanvasDensity(level.value)}
+          >
+            {level.value}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function CanvasControls(): React.JSX.Element {
@@ -1092,10 +1155,7 @@ function CanvasInner(): React.JSX.Element {
   const onNodeClick: NodeMouseHandler<TuluoFlowNode> = useCallback(
     (event, node) => {
       if (node.type === 'tuluoPager') return
-      if (node.data.note) {
-        setNoteEditing(node.data.note)
-        return
-      }
+      if (node.data.note) return
       const targetNode = node.data.stack?.representative ?? node.data.node
       const targetPath = node.data.reference?.targetPath ?? targetNode.path
       if (event.shiftKey && selectionAnchor) {
@@ -1741,6 +1801,7 @@ function CanvasInner(): React.JSX.Element {
               />
             ) : null}
             <CanvasControls />
+            <CanvasBackgroundControls />
           </ReactFlow>
         </div>
       </DragTargetContext.Provider>
@@ -1870,7 +1931,7 @@ function CanvasInner(): React.JSX.Element {
               </button>
               <button
                 className="context-item"
-                title="把文件压缩为 ZIP"
+                title="使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框"
                 onClick={() => {
                   const target = addMenu.node
                   setAddMenu(null)
@@ -2008,6 +2069,35 @@ function CanvasInner(): React.JSX.Element {
         <MenuSurface x={batchMenu.x} y={batchMenu.y} onClose={() => setBatchMenu(null)}>
           <div className="context-title">{selectedPaths.length} 项已选择</div>
           <div className="px-2.5 pb-1 text-[9.5px] text-dim">批量操作作用于所有选中项</div>
+          <button
+            className="context-item"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'rename' }))
+              setBatchMenu(null)
+            }}
+          >
+            批量改名…
+          </button>
+          <button
+            className="context-item"
+            title="在当前文件夹创建每个选中项的副本"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'duplicate' }))
+              setBatchMenu(null)
+            }}
+          >
+            创建副本
+          </button>
+          <button
+            className="context-item"
+            title="使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'compress' }))
+              setBatchMenu(null)
+            }}
+          >
+            压缩为 ZIP
+          </button>
           <button
             className="context-item"
             onClick={() => {

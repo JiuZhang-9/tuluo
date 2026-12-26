@@ -66,6 +66,7 @@ const api: TuluoApi = {
   openWith: (targetPath) => ipcRenderer.invoke('file:openWith', targetPath),
   openTerminal: (dirPath) => ipcRenderer.invoke('file:openTerminal', dirPath),
   renameNode: (targetPath, newName) => ipcRenderer.invoke('fs:rename', targetPath, newName),
+  batchRename: (entries) => ipcRenderer.invoke('fs:batchRename', entries),
   moveNode: (targetPath, destDir) => ipcRenderer.invoke('fs:move', targetPath, destDir),
   trashNodes: (paths) => ipcRenderer.invoke('fs:trash', paths),
   watchProject: (projectId) => ipcRenderer.invoke('project:watch', projectId),

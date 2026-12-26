@@ -18,6 +18,7 @@ import { isLibraryFilePath, listLibrary, removeLibraryItem, saveLibraryItem } fr
 import { listContacts, removeContact, saveContact } from './contacts'
 import { listKnowledge, removeKnowledgePage, saveKnowledgePage } from './knowledge'
 import {
+  batchRenameNodes,
   compressNode,
   createFolder,
   createItem,
@@ -308,6 +309,17 @@ export function registerIpc(): void {
     if (updated.isDirectory) remapWatchedPath(targetPath, updated.path)
     return updated
   })
+  ipcMain.handle(
+    'fs:batchRename',
+    async (_event, entries: Array<{ path: string; newName: string }>) => {
+      const updated = await batchRenameNodes(entries)
+      entries.forEach((entry, index) => {
+        const next = updated[index]
+        if (next?.isDirectory) remapWatchedPath(entry.path, next.path)
+      })
+      return updated
+    }
+  )
   ipcMain.handle('fs:move', async (_event, targetPath: string, destDir: string) => {
     const updated = await moveNode(targetPath, destDir)
     if (updated.isDirectory) remapWatchedPath(targetPath, updated.path)

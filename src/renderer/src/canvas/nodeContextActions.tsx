@@ -10,6 +10,7 @@ export interface NodeContextActionHelpers {
 export interface NodeContextAction {
   id: string
   label: string
+  hint?: string
   Icon: LucideIcon
   visible: (node: FileNode) => boolean
   run: (node: FileNode, helpers: NodeContextActionHelpers) => void | Promise<void>
@@ -29,6 +30,7 @@ export const NODE_CONTEXT_ACTIONS: NodeContextAction[] = [
   {
     id: 'open-with',
     label: '打开方式…',
+    hint: '选择其他应用打开此文件',
     Icon: ExternalLink,
     visible: (node) => !node.isDirectory,
     run: (node) => {
@@ -40,6 +42,7 @@ export const NODE_CONTEXT_ACTIONS: NodeContextAction[] = [
   {
     id: 'duplicate',
     label: '创建副本',
+    hint: '在当前文件夹复制一份「名称 - 副本」，不修改原文件',
     Icon: Copy,
     visible: (node) => Boolean(node.parentPath),
     run: async (node) => {
@@ -49,6 +52,7 @@ export const NODE_CONTEXT_ACTIONS: NodeContextAction[] = [
   {
     id: 'compress',
     label: '压缩为 ZIP',
+    hint: '使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框',
     Icon: Archive,
     visible: (node) => Boolean(node.parentPath),
     run: async (node) => {

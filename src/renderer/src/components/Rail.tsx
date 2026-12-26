@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useAppStore, type ViewName } from '../store'
+import { useAppearance } from '../stores/appearance'
 
 interface NavItem {
   view: ViewName
@@ -38,6 +39,7 @@ const NAV_RESOURCES: NavItem[] = [
 export function Rail(): React.JSX.Element {
   const view = useAppStore((s) => s.view)
   const setView = useAppStore((s) => s.setView)
+  const railExpanded = useAppearance((s) => s.railExpanded)
 
   const isActive = (item: NavItem): boolean =>
     view === item.view || (item.view === 'projects' && view === 'project')
@@ -55,13 +57,14 @@ export function Rail(): React.JSX.Element {
         title={`${item.label} (${item.key})`}
         onClick={() => setView(item.view)}
       >
-        <Icon size={18} strokeWidth={1.7} />
+        <Icon size={18} strokeWidth={1.7} className="flex-none" />
+        <span className="rail-label">{item.label}</span>
       </button>
     )
   }
 
   return (
-    <aside className="app-rail" aria-label="主导航">
+    <aside className={`app-rail ${railExpanded ? 'expanded' : ''}`} aria-label="主导航">
       {NAV_PRIMARY.map(renderItem)}
       <span className="rail-sep" aria-hidden="true" />
       {NAV_RESOURCES.map(renderItem)}
@@ -74,7 +77,8 @@ export function Rail(): React.JSX.Element {
         title="设置 (Ctrl+,)"
         onClick={() => setView('settings')}
       >
-        <Settings size={18} strokeWidth={1.7} />
+        <Settings size={18} strokeWidth={1.7} className="flex-none" />
+        <span className="rail-label">设置</span>
       </button>
     </aside>
   )

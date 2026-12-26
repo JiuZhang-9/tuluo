@@ -151,6 +151,7 @@ export function CanvasContextMenu({
           <button
             key={action.id}
             className="context-item"
+            title={action.hint}
             onClick={() => {
               void action.run(node, { openInfo: (target) => onOpenInfo?.(target) })
               onClose()

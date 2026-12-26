@@ -27,6 +27,7 @@ export function ProjectShortcuts(): React.JSX.Element {
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const expandedDirs = useAppStore((s) => s.expandedDirs)
   const selectedPaths = useAppStore((s) => s.selectedPaths)
+  const selectionExtraNodes = useAppStore((s) => s.selectionExtraNodes)
   const projectData = useAppStore((s) => s.projectData)
   const previewNode = useAppStore((s) => s.previewNode)
   const previewFile = useAppStore((s) => s.previewFile)
@@ -42,12 +43,16 @@ export function ProjectShortcuts(): React.JSX.Element {
   const selectedNodes = useMemo(() => {
     if (!rootNode) return []
     const selected = new Set(selectedPaths)
-    return topLevelNodes(
-      flatten(rootNode, childrenByDir, expandedDirs).filter(
-        (node) => selected.has(node.path) && node.path !== rootNode.path
-      )
-    )
-  }, [rootNode, childrenByDir, expandedDirs, selectedPaths])
+    const merged = new Map<string, FileNode>()
+    for (const node of flatten(rootNode, childrenByDir, expandedDirs)) {
+      if (selected.has(node.path) && node.path !== rootNode.path) merged.set(node.path, node)
+    }
+    for (const path of selectedPaths) {
+      const extra = selectionExtraNodes[path]
+      if (extra && path !== rootNode.path && !merged.has(path)) merged.set(path, extra)
+    }
+    return topLevelNodes([...merged.values()])
+  }, [rootNode, childrenByDir, expandedDirs, selectedPaths, selectionExtraNodes])
 
   useCommandHandler('project.rename', () => {
     if (selectedNodes.length === 1) setRenameTarget(selectedNodes[0])

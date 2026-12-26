@@ -51,4 +51,20 @@ describe('appearance store', () => {
     expect(next.dock).toBe('bottom')
     expect(next.canvasView).toBe('map')
   })
+
+  it('switches canvas background, density and sidebar expansion independently', () => {
+    const store = useAppearance.getState()
+    store.setCanvasBg('grid')
+    store.setCanvasDensity(3)
+    store.setRailExpanded(true)
+    expect(useAppearance.getState().canvasBg).toBe('grid')
+    expect(useAppearance.getState().canvasDensity).toBe(3)
+    expect(useAppearance.getState().railExpanded).toBe(true)
+
+    useAppearance.getState().toggleRail()
+    expect(useAppearance.getState().railExpanded).toBe(false)
+    useAppearance.getState().setCanvasBg('blank')
+    expect(useAppearance.getState().canvasBg).toBe('blank')
+    expect(useAppearance.getState().canvasDensity).toBe(3)
+  })
 })

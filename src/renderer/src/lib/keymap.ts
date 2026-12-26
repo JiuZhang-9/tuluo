@@ -104,6 +104,16 @@ export const COMMANDS: CommandDef[] = [
     run: () => useAppStore.getState().setView('settings')
   },
   {
+    id: 'global.toggleRail',
+    title: '展开 / 收起侧边栏',
+    group: '全局',
+    keys: ['Mod+KeyB'],
+    aliases: ['侧边栏', '导航栏', 'sidebar', 'rail', 'Ctrl+B'],
+    scope: 'global',
+    allowInInput: true,
+    run: () => useAppearance.getState().toggleRail()
+  },
+  {
     id: 'global.back',
     title: '返回上一级 / 返回',
     group: '全局',
@@ -328,6 +338,30 @@ export const COMMANDS: CommandDef[] = [
     when: inCanvas,
     enabled: () => useAppStore.getState().selectedPaths.length > 0,
     disabledReason: () => '请先在画布中选中项目'
+  },
+  {
+    id: 'project.backspaceUp',
+    title: '返回上一级（未选中时）',
+    group: '项目',
+    keys: ['Backspace'],
+    aliases: ['返回', '上一级', '退格', 'back', 'Backspace'],
+    scope: 'project',
+    when: inCanvas,
+    enabled: () => {
+      const state = useAppStore.getState()
+      return (
+        state.selectedPaths.length === 0 &&
+        !state.selectedPath &&
+        !state.previewNode &&
+        !state.folderDetail
+      )
+    },
+    disabledReason: () => '已选中内容时 Backspace 不返回上一级',
+    run: () => {
+      const state = useAppStore.getState()
+      if (state.focusDir) state.focusUp()
+      else state.setView('projects')
+    }
   },
   {
     id: 'project.focus',

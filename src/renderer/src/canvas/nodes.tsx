@@ -2,6 +2,7 @@ import {
   createContext,
   memo,
   useContext,
+  useEffect,
   useState,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent
@@ -99,6 +100,8 @@ export const DragTargetContext = createContext<string | null>(null)
 function portDotStyle(color: string): CSSProperties {
   return { '--node-dot': color } as CSSProperties
 }
+
+const folderCountCache = new Map<string, { files: number; folders: number }>()
 
 function NodeAddButton({
   node,
@@ -399,6 +402,7 @@ function CanvasNoteNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Elem
   return (
     <div
       className="canvas-note"
+      title="双击编辑便签"
       style={{
         borderColor: `${note.color}66`,
         background: `linear-gradient(180deg, ${note.color}1c, ${note.color}0d)`
@@ -460,6 +464,34 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   const accent = meta?.color ?? (isFocusRoot ? 'var(--accent)' : branchColor ?? 'var(--branch-1)')
   const customAccent = meta?.color || isFocusRoot
   const count = childCount ?? null
+  const [folderHover, setFolderHover] = useState(false)
+  const [folderCount, setFolderCount] = useState<{ files: number; folders: number } | null>(
+    null
+  )
+
+  useEffect(() => {
+    if (!isFolder || !folderHover) return
+    const cacheKey = `${node.path}|${Math.round(node.mtimeMs)}`
+    const cached = folderCountCache.get(cacheKey)
+    if (cached) {
+      setFolderCount(cached)
+      return
+    }
+    let active = true
+    void window.tuluo
+      .folderInfo(node.path)
+      .then((info) => {
+        const summary = { files: info.files, folders: info.folders }
+        folderCountCache.set(cacheKey, summary)
+        if (active) setFolderCount(summary)
+      })
+      .catch(() => {
+        if (active) setFolderCount(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [isFolder, folderHover, node.path, node.mtimeMs])
 
   const runQuick = (action: NodeQuickAction, event: ReactMouseEvent): void => {
     event.stopPropagation()
@@ -468,7 +500,24 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
   }
 
   return (
-    <div className="node-shell">
+    <div
+      className="node-shell"
+      onPointerEnter={() => {
+        if (isFolder) setFolderHover(true)
+      }}
+      onPointerLeave={() => {
+        if (isFolder) setFolderHover(false)
+      }}
+    >
+      {folderHover && isFolder ? (
+        <div className="node-hover-tip" role="tooltip">
+          {folderCount
+            ? `文件夹内：${folderCount.files} 个文件${
+                folderCount.folders > 0 ? ` · ${folderCount.folders} 个子文件夹` : ''
+              }`
+            : '正在统计文件数量…'}
+        </div>
+      ) : null}
       {showTypeTab ? (
         <span className="node-type-tab">{isFolder ? '文件夹' : '文件'}</span>
       ) : null}
