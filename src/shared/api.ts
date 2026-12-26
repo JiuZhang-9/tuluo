@@ -11,6 +11,7 @@ import type {
   Project,
   ProjectData,
   ProjectPatch,
+  ScanOptions,
   ScanResult,
   SearchResult,
   SyncResult,
@@ -31,7 +32,7 @@ export interface TuluoApi {
   updateProject: (id: string, patch: ProjectPatch) => Promise<Project>
   removeProject: (id: string) => Promise<void>
   openPath: (targetPath: string) => Promise<void>
-  scan: (projectId: string, dirPath: string) => Promise<ScanResult>
+  scan: (projectId: string, dirPath: string, options?: ScanOptions) => Promise<ScanResult>
   search: (projectId: string, query: string) => Promise<SearchResult>
   readText: (filePath: string) => Promise<TextFileResult>
   readBinary: (filePath: string) => Promise<Uint8Array>

@@ -2233,6 +2233,27 @@ body {
   font-weight: 500;
 }
 
+.ftv-more-row {
+  height: 38px;
+  color: var(--accent);
+  background: var(--panel-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.ftv-more-row:hover {
+  background: var(--accent-soft);
+}
+
+.ftv-more-row:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.ftv-more-row svg {
+  flex: 0 0 auto;
+}
+
 .ftv-name {
   display: flex;
   align-items: center;

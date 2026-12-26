@@ -1,11 +1,13 @@
 import { promises as fs } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import path from 'node:path'
-import type { FileNode, ScanResult, SearchResult } from '@shared/types'
+import type { FileNode, ScanOptions, ScanResult, SearchResult } from '@shared/types'
 import { JUNK_NAMES, classify, extensionOf, normalizePath, stableIdFromStat } from './files'
 
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
-const SCAN_LIMIT = 5000
+const SCAN_LIMIT = 20000
+export const MAX_SCAN_PAGE = 5000
+const DEFAULT_SCAN_PAGE = 5000
 const SEARCH_ENTRY_LIMIT = 40000
 const SEARCH_RESULT_LIMIT = 200
 const SEARCH_TIME_BUDGET_MS = 3500
@@ -32,32 +34,61 @@ async function toNode(dirPath: string, entry: Dirent): Promise<FileNode | null> 
   }
 }
 
-export async function scanDirectory(dirPath: string): Promise<ScanResult> {
+export async function scanDirectory(
+  dirPath: string,
+  options: ScanOptions = {}
+): Promise<ScanResult> {
   const normalized = normalizePath(dirPath)
+  const offset = Math.max(0, Math.floor(Number.isFinite(options.offset) ? (options.offset ?? 0) : 0))
+  const limit = Math.min(
+    MAX_SCAN_PAGE,
+    Math.max(
+      1,
+      Math.floor(
+        Number.isFinite(options.limit) ? (options.limit ?? DEFAULT_SCAN_PAGE) : DEFAULT_SCAN_PAGE
+      )
+    )
+  )
   let entries: Dirent[]
   try {
     entries = await fs.readdir(normalized, { withFileTypes: true })
   } catch {
-    return { dirPath: normalized, children: [], truncated: false }
+    return {
+      dirPath: normalized,
+      children: [],
+      truncated: false,
+      total: 0,
+      offset,
+      limit,
+      hasMore: false
+    }
   }
 
   const usable = entries
     .filter((entry) => !JUNK_NAMES.has(entry.name) && !entry.isSymbolicLink())
     .slice(0, SCAN_LIMIT)
 
-  const nodes = (await Promise.all(usable.map((entry) => toNode(normalized, entry)))).filter(
-    (node): node is FileNode => node !== null
-  )
-
-  nodes.sort((a, b) => {
-    if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1
+  // Sort names/types before calling fs.stat: only the requested page needs
+  // metadata, so opening a 10,000-file folder costs the same as a 10-file folder.
+  usable.sort((a, b) => {
+    if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1
     return collator.compare(a.name, b.name)
   })
 
+  const page = usable.slice(offset, offset + limit)
+  const nodes = (await Promise.all(page.map((entry) => toNode(normalized, entry)))).filter(
+    (node): node is FileNode => node !== null
+  )
+
+  const total = usable.length
   return {
     dirPath: normalized,
     children: nodes,
-    truncated: entries.length > SCAN_LIMIT
+    truncated: entries.length > SCAN_LIMIT,
+    total,
+    offset,
+    limit,
+    hasMore: offset + page.length < total
   }
 }
 

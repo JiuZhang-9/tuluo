@@ -39,7 +39,7 @@ export interface TuluoNodeData extends Record<string, unknown> {
   isFinal?: boolean
   album?: boolean
   changedSinceDelivery?: boolean
-  overview?: { folders: number; files: number }
+  overview?: { folders: number; files: number; total?: number; shown?: number }
   branchColor?: string
   dateLabel?: string
   isFocusRoot?: boolean
@@ -206,8 +206,18 @@ function RootNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
               {node.name}
             </div>
             <div className="mt-0.5 truncate text-[10px] text-dim">
-              <b className="font-medium text-muted">{overview?.folders ?? 0}</b> 个文件夹 ·{' '}
-              <b className="font-medium text-muted">{overview?.files ?? 0}</b> 个文件
+              {overview?.total !== undefined &&
+              overview.total > (overview.folders ?? 0) + (overview.files ?? 0) ? (
+                <>
+                  共 <b className="font-medium text-muted">{overview.total}</b> 项 · 画布显示前{' '}
+                  {overview.shown ?? (overview.folders ?? 0) + (overview.files ?? 0)} 项
+                </>
+              ) : (
+                <>
+                  <b className="font-medium text-muted">{overview?.folders ?? 0}</b> 个文件夹 ·{' '}
+                  <b className="font-medium text-muted">{overview?.files ?? 0}</b> 个文件
+                </>
+              )}
             </div>
           </div>
           <span className="badge flex-none">项目</span>
@@ -312,7 +322,17 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
       ) : null}
       <div
         className={`node-card ${isFolder ? 'folder' : ''} ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''} ${isFocusRoot ? 'focus-root' : ''} ${searchMatch ? 'search-match' : ''}`}
-        title={meta?.note ? `${node.name}\n备注：${meta.note}` : node.path}
+        title={
+          [
+            node.name,
+            isFolder && summary ? summary : '',
+            meta?.note ? `备注：${meta.note}` : '',
+            isFolder && summary?.includes('仅显示') ? '完整内容请在「文件树」视图中查看' : '',
+            node.path
+          ]
+            .filter(Boolean)
+            .join('\n')
+        }
         style={
           customAccent
             ? { borderColor: `color-mix(in srgb, ${accent} 58%, var(--node-border))` }
@@ -341,22 +361,12 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
           <span className="w-[16px] flex-none" />
         )}
 
-        {node.kind === 'image' ? (
-          <img
-            className="node-thumb"
-            src={window.tuluo.fileUrl(node.path)}
-            alt=""
-            loading="lazy"
-            draggable={false}
-          />
-        ) : (
-          <KindIcon
-            kind={node.kind}
-            size={isFolder ? 14.5 : 14}
-            className="flex-none"
-            color={isFolder ? (customAccent ? accent : undefined) : meta?.color}
-          />
-        )}
+        <KindIcon
+          kind={node.kind}
+          size={isFolder ? 14.5 : 14}
+          className="flex-none"
+          color={isFolder ? (customAccent ? accent : undefined) : meta?.color}
+        />
 
         <span className="node-main">
           <span className="node-name">{node.name}</span>

@@ -59,10 +59,21 @@ export interface AppInfo {
   isPackaged: boolean
 }
 
+export interface ScanOptions {
+  offset?: number
+  limit?: number
+}
+
 export interface ScanResult {
   dirPath: string
   children: FileNode[]
+  /** True only when the directory exceeds the hard entry cap. */
   truncated: boolean
+  /** Total usable entries after sorting (bounded by the hard cap). */
+  total: number
+  offset: number
+  limit: number
+  hasMore: boolean
 }
 
 export interface SearchResult {

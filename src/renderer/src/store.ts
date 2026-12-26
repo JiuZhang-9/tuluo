@@ -7,6 +7,7 @@ import type {
   NodeMeta,
   Project,
   ProjectData,
+  ScanResult,
   TrashEntry,
   UpdateStatus
 } from '@shared/types'
@@ -31,6 +32,25 @@ export type ViewName =
 
 export type ProjectTab = 'canvas' | 'tasks' | 'reviews' | 'timeline' | 'info'
 
+/** Initial page loaded when a folder is expanded / project opened. */
+export const DIR_PAGE_SIZE = 12
+/** Larger page used when browsing in the file-tree view. */
+export const TREE_PAGE_SIZE = 200
+
+export interface DirPaging {
+  total: number
+  nextOffset: number
+  hasMore: boolean
+}
+
+function pagingFrom(result: ScanResult): DirPaging {
+  return {
+    total: result.total,
+    nextOffset: Math.min(result.total, result.offset + result.limit),
+    hasMore: result.hasMore
+  }
+}
+
 export type ToastKind = 'info' | 'success' | 'error'
 
 export interface ToastMessage {
@@ -53,8 +73,10 @@ interface AppState {
   currentProjectId: string | null
   rootNode: FileNode | null
   childrenByDir: Record<string, FileNode[]>
+  dirPaging: Record<string, DirPaging>
   expandedDirs: Record<string, true>
   loadingDirs: Record<string, true>
+  loadingMoreDirs: Record<string, true>
   selectedPath: string | null
   selectedPaths: string[]
   selectionAnchor: string | null
@@ -85,6 +107,7 @@ interface AppState {
   setProjectTab: (tab: ProjectTab) => void
   setCanvasAutoFocus: (enabled: boolean) => void
   loadChildren: (dirPath: string) => Promise<void>
+  loadMoreChildren: (dirPath: string, limit?: number) => Promise<number>
   expandDirectory: (dirPath: string) => Promise<void>
   toggleDir: (node: FileNode) => Promise<void>
   collapseAll: (keepPath: string) => void
@@ -227,6 +250,7 @@ function makeRootNode(project: Project): FileNode {
 type PathBoundFields = Pick<
   AppState,
   | 'childrenByDir'
+  | 'dirPaging'
   | 'expandedDirs'
   | 'loadingDirs'
   | 'projectData'
@@ -249,6 +273,10 @@ function remapPathBoundFields(
       remapNode(item, oldPath, newPath)
     )
   }
+  const dirPaging: Record<string, DirPaging> = {}
+  for (const [key, value] of Object.entries(state.dirPaging ?? {})) {
+    dirPaging[remapValue(key, oldPath, newPath)] = value
+  }
   const expandedDirs: Record<string, true> = {}
   for (const key of Object.keys(state.expandedDirs)) {
     expandedDirs[remapValue(key, oldPath, newPath)] = true
@@ -270,6 +298,7 @@ function remapPathBoundFields(
     : null
   return {
     childrenByDir,
+    dirPaging,
     expandedDirs,
     loadingDirs,
     projectData,
@@ -295,7 +324,9 @@ async function performRenamePath(oldPath: string, newName: string): Promise<File
     if (next.projectData) scheduleDataSave(projectId, next.projectData)
     return next
   })
-  await useAppStore.getState().reloadDir(dirName(oldPath))
+  const parent = dirName(oldPath)
+  await useAppStore.getState().reloadDir(parent)
+  pinNodeInDir(parent, updated)
   schedulePersist()
   return updated
 }
@@ -316,8 +347,26 @@ async function performMovePath(oldPath: string, destDir: string): Promise<FileNo
     useAppStore.getState().reloadDir(oldParent),
     destDir !== oldParent ? useAppStore.getState().reloadDir(destDir) : Promise.resolve()
   ])
+  pinNodeInDir(destDir, updated)
   schedulePersist()
   return updated
+}
+
+/**
+ * A changed/moved node may sort beyond the first page of a huge folder.
+ * Pin it into the loaded list so the selection stays visible on the map.
+ */
+function pinNodeInDir(dirPath: string, node: FileNode): void {
+  useAppStore.setState((state) => {
+    const list = state.childrenByDir[dirPath] ?? []
+    if (list.some((item) => item.path === node.path)) return {}
+    return {
+      childrenByDir: {
+        ...state.childrenByDir,
+        [dirPath]: [...list, node]
+      }
+    }
+  })
 }
 
 function schedulePersist(): void {
@@ -348,8 +397,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   currentProjectId: null,
   rootNode: null,
   childrenByDir: {},
+  dirPaging: {},
   expandedDirs: {},
   loadingDirs: {},
+  loadingMoreDirs: {},
   selectedPath: null,
   selectedPaths: [],
   selectionAnchor: null,
@@ -467,8 +518,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       view: 'project',
       rootNode: makeRootNode(project),
       childrenByDir: {},
+      dirPaging: {},
       expandedDirs: { [project.rootPath]: true },
       loadingDirs: {},
+      loadingMoreDirs: {},
       selectedPath: null,
       selectedPaths: [],
       selectionAnchor: null,
@@ -506,12 +559,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
     try {
       try {
-        const result = await api.scan(id, root.path)
+        const result = await api.scan(id, root.path, { offset: 0, limit: DIR_PAGE_SIZE })
         if (get().currentProjectId !== id) return
-        set((state) => ({ childrenByDir: { ...state.childrenByDir, [root.path]: result.children } }))
+        set((state) => ({
+          childrenByDir: { ...state.childrenByDir, [root.path]: result.children },
+          dirPaging: { ...state.dirPaging, [root.path]: pagingFrom(result) }
+        }))
         get().migrateNodeMeta(result.children)
         if (result.truncated) {
-          get().notify('info', '项目根目录文件太多，已加载前 5000 项')
+          get().notify('info', `项目根目录条目非常多，只读取前 ${result.total} 项`)
         }
       } catch (error) {
         get().notify('error', `读取项目文件夹失败：${errorText(error)}`)
@@ -530,10 +586,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
           continue
         }
         try {
-          const result = await api.scan(id, dirPath)
+          const result = await api.scan(id, dirPath, { offset: 0, limit: DIR_PAGE_SIZE })
           if (get().currentProjectId !== id) return
           set((state) => ({
             childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
+            dirPaging: { ...state.dirPaging, [dirPath]: pagingFrom(result) },
             expandedDirs: { ...state.expandedDirs, [dirPath]: true }
           }))
           get().migrateNodeMeta(result.children)
@@ -560,8 +617,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const scans = await Promise.all(
         [...dirs].map(async (dir) => {
           try {
-            const result = await api.scan(projectId, dir)
-            return { dir, children: result.children }
+            const limit = Math.min(
+              5000,
+              Math.max(DIR_PAGE_SIZE, state.dirPaging[dir]?.nextOffset ?? DIR_PAGE_SIZE)
+            )
+            const result = await api.scan(projectId, dir, { offset: 0, limit })
+            return { dir, result }
           } catch {
             return null
           }
@@ -569,8 +630,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
       )
       if (get().currentProjectId !== projectId) return false
       const childrenByDir: Record<string, FileNode[]> = {}
+      const dirPaging: Record<string, DirPaging> = {}
       for (const item of scans) {
-        if (item) childrenByDir[item.dir] = item.children
+        if (item) {
+          childrenByDir[item.dir] = item.result.children
+          dirPaging[item.dir] = pagingFrom(item.result)
+        }
       }
       if (!childrenByDir[rootNode.path]) {
         get().notify('error', '刷新项目失败：无法读取项目根目录')
@@ -580,7 +645,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       for (const dir of Object.keys(get().expandedDirs)) {
         if (dir === rootNode.path || childrenByDir[dir]) expandedDirs[dir] = true
       }
-      set({ childrenByDir, expandedDirs })
+      set({ childrenByDir, dirPaging, expandedDirs })
       get().migrateNodeMeta(childrenByDir[rootNode.path])
       return true
     } catch (error) {
@@ -599,8 +664,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       currentProjectId: null,
       rootNode: null,
       childrenByDir: {},
+      dirPaging: {},
       expandedDirs: {},
       loadingDirs: {},
+      loadingMoreDirs: {},
       selectedPath: null,
       selectedPaths: [],
       selectionAnchor: null,
@@ -639,14 +706,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
     set((state) => ({ loadingDirs: { ...state.loadingDirs, [dirPath]: true } }))
     try {
-      const result = await api.scan(projectId, dirPath)
+      const result = await api.scan(projectId, dirPath, { offset: 0, limit: DIR_PAGE_SIZE })
       if (get().currentProjectId !== projectId) return
       set((state) => ({
-        childrenByDir: { ...state.childrenByDir, [dirPath]: result.children }
+        childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
+        dirPaging: { ...state.dirPaging, [dirPath]: pagingFrom(result) }
       }))
       get().migrateNodeMeta(result.children)
       if (result.truncated) {
-        get().notify('info', '这个文件夹文件太多，已加载前 5000 项')
+        get().notify('info', `这个文件夹条目非常多，只读取前 ${result.total} 项`)
       }
     } catch (error) {
       get().notify('error', `读取文件夹失败：${errorText(error)}`)
@@ -655,6 +723,55 @@ export const useAppStore = create<AppState>()((set, get) => ({
         const loadingDirs = { ...state.loadingDirs }
         delete loadingDirs[dirPath]
         return { loadingDirs }
+      })
+    }
+  },
+
+  loadMoreChildren: async (dirPath, limit = TREE_PAGE_SIZE) => {
+    const projectId = get().currentProjectId
+    if (!projectId) return 0
+    if (get().loadingMoreDirs[dirPath] || get().loadingDirs[dirPath]) return 0
+    let paging = get().dirPaging[dirPath]
+    if (!paging) {
+      await get().loadChildren(dirPath)
+      paging = get().dirPaging[dirPath]
+      if (!paging) return 0
+    }
+    if (!paging.hasMore) return 0
+
+    set((state) => ({ loadingMoreDirs: { ...state.loadingMoreDirs, [dirPath]: true } }))
+    try {
+      const result = await api.scan(projectId, dirPath, {
+        offset: paging.nextOffset,
+        limit
+      })
+      if (get().currentProjectId !== projectId) return 0
+      const existing = get().childrenByDir[dirPath] ?? []
+      const seen = new Set(existing.map((node) => node.path))
+      const fresh = result.children.filter((node) => !seen.has(node.path))
+      set((state) => ({
+        childrenByDir: {
+          ...state.childrenByDir,
+          [dirPath]: [...existing, ...fresh]
+        },
+        dirPaging: {
+          ...state.dirPaging,
+          [dirPath]: pagingFrom(result)
+        }
+      }))
+      get().migrateNodeMeta(fresh)
+      if (result.truncated) {
+        get().notify('info', `这个文件夹条目非常多，只读取前 ${result.total} 项`)
+      }
+      return fresh.length
+    } catch (error) {
+      get().notify('error', `加载更多失败：${errorText(error)}`)
+      return 0
+    } finally {
+      set((state) => {
+        const loadingMoreDirs = { ...state.loadingMoreDirs }
+        delete loadingMoreDirs[dirPath]
+        return { loadingMoreDirs }
       })
     }
   },
@@ -683,6 +800,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set((state) => ({ expandedDirs: { ...state.expandedDirs, [node.path]: true } }))
     if (!get().childrenByDir[node.path]) {
       await get().loadChildren(node.path)
+    }
+    const paging = get().dirPaging[node.path]
+    if (paging && paging.total > DIR_PAGE_SIZE) {
+      get().notify(
+        'info',
+        `「${node.name}」共 ${paging.total} 项，画布仅显示前 ${DIR_PAGE_SIZE} 项；完整内容可切到「文件树」逐批查看`
+      )
     }
     schedulePersist()
   },
@@ -860,6 +984,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
     for (const dirPath of chain) {
       if (get().currentProjectId !== currentProjectId) return
       await get().expandDirectory(dirPath)
+    }
+    // Large folders only load the first page. If the search hit lives beyond
+    // that page, pin it into the parent's visible list so it can be focused.
+    const siblings = get().childrenByDir[node.parentPath] ?? []
+    if (chain.length > 0 && !siblings.some((item) => item.path === node.path)) {
+      set((state) => ({
+        childrenByDir: {
+          ...state.childrenByDir,
+          [node.parentPath]: [...(state.childrenByDir[node.parentPath] ?? []), node]
+        }
+      }))
+      get().migrateNodeMeta([node])
     }
     set({
       selectedPath: node.path,
@@ -1073,14 +1209,19 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const projectId = get().currentProjectId
     if (!projectId) return
     try {
-      const result = await api.scan(projectId, dirPath)
+      const limit = Math.min(
+        5000,
+        Math.max(DIR_PAGE_SIZE, get().dirPaging[dirPath]?.nextOffset ?? DIR_PAGE_SIZE)
+      )
+      const result = await api.scan(projectId, dirPath, { offset: 0, limit })
       if (get().currentProjectId !== projectId) return
       set((state) => ({
-        childrenByDir: { ...state.childrenByDir, [dirPath]: result.children }
+        childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
+        dirPaging: { ...state.dirPaging, [dirPath]: pagingFrom(result) }
       }))
       get().migrateNodeMeta(result.children)
       if (result.truncated) {
-        get().notify('info', '这个文件夹文件太多，已加载前 5000 项')
+        get().notify('info', `这个文件夹条目非常多，只读取前 ${result.total} 项`)
       }
     } catch {
       // Directory may have disappeared; the parent reload will remove it.
@@ -1100,6 +1241,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         previewNode: null
       }))
       await get().reloadDir(parentPath)
+      pinNodeInDir(parentPath, node)
       schedulePersist()
       let trashId: string | null = null
       get().pushUndo({
@@ -1137,6 +1279,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         previewNode: null
       }))
       await get().reloadDir(parentPath)
+      pinNodeInDir(parentPath, node)
       schedulePersist()
       let trashId: string | null = null
       const label =
@@ -1183,6 +1326,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         previewNode: null
       })
       await get().reloadDir(parent)
+      pinNodeInDir(parent, created)
       let trashId: string | null = null
       get().pushUndo({
         label: `创建副本 ${created.name}`,
@@ -1218,6 +1362,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         previewNode: null
       })
       await get().reloadDir(parent)
+      pinNodeInDir(parent, created)
       let trashId: string | null = null
       get().pushUndo({
         label: `压缩为 ZIP ${created.name}`,

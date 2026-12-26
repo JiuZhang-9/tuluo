@@ -16,7 +16,7 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { ChevronLeft, CircleHelp, Maximize2, Minus, Plus, StickyNote } from 'lucide-react'
-import { useAppStore } from '../store'
+import { DIR_PAGE_SIZE, useAppStore } from '../store'
 import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
 import { buildVersionStacks, type VersionStackView } from '../lib/versionStacks'
@@ -216,6 +216,8 @@ function CanvasInner(): React.JSX.Element {
   const setFocusDir = useAppStore((s) => s.setFocusDir)
   const focusUp = useAppStore((s) => s.focusUp)
   const projectData = useAppStore((s) => s.projectData)
+  const dirPaging = useAppStore((s) => s.dirPaging)
+  const previewNode = useAppStore((s) => s.previewNode)
   const selectNode = useAppStore((s) => s.selectNode)
   const setSelection = useAppStore((s) => s.setSelection)
   const previewFile = useAppStore((s) => s.previewFile)
@@ -468,9 +470,33 @@ function CanvasInner(): React.JSX.Element {
     return result
   }, [childrenByDir])
 
+  // A folder with hundreds of children must stay a readable branch on the map,
+  // not a 10,000px vertical column. Loaded pages can grow for the file tree,
+  // but the map only draws the first page plus any selected / focused item.
+  const mapChildLimit = DIR_PAGE_SIZE
+  const displayedChildren = useMemo(() => {
+    const pinned = new Set<string>()
+    for (const path of selectedPaths) pinned.add(path)
+    if (focusPath) pinned.add(focusPath)
+    if (previewNode) pinned.add(previewNode.path)
+    const result: Record<string, FileNode[]> = {}
+    for (const [dir, list] of Object.entries(filteredChildren)) {
+      if (list.length <= mapChildLimit) {
+        result[dir] = list
+        continue
+      }
+      const visible = list.slice(0, mapChildLimit)
+      for (const item of list.slice(mapChildLimit)) {
+        if (pinned.has(item.path)) visible.push(item)
+      }
+      result[dir] = visible
+    }
+    return result
+  }, [filteredChildren, mapChildLimit, selectedPaths, focusPath, previewNode])
+
   const fullLayout = useMemo(
-    () => (rootNode ? buildLayout(rootNode, filteredChildren, expandedDirs, loadingDirs) : null),
-    [rootNode, filteredChildren, expandedDirs, loadingDirs]
+    () => (rootNode ? buildLayout(rootNode, displayedChildren, expandedDirs, loadingDirs) : null),
+    [rootNode, displayedChildren, expandedDirs, loadingDirs]
   )
 
   const focusRoot = useMemo(() => {
@@ -482,9 +508,9 @@ function CanvasInner(): React.JSX.Element {
   const layout = useMemo(
     () =>
       focusRoot
-        ? buildLayout(focusRoot, filteredChildren, expandedDirs, loadingDirs, Boolean(focusDir))
+        ? buildLayout(focusRoot, displayedChildren, expandedDirs, loadingDirs, Boolean(focusDir))
         : null,
-    [focusRoot, focusDir, filteredChildren, expandedDirs, loadingDirs]
+    [focusRoot, focusDir, displayedChildren, expandedDirs, loadingDirs]
   )
 
   const handleCreateAction = useCallback(
@@ -526,13 +552,16 @@ function CanvasInner(): React.JSX.Element {
   )
 
   const overview = useMemo(() => {
-    if (!rootNode) return { folders: 0, files: 0 }
+    if (!rootNode) return { folders: 0, files: 0, total: undefined, shown: 0 }
     const children = childrenByDir[rootNode.path] ?? []
+    const paging = dirPaging[rootNode.path]
     return {
       folders: children.filter((child) => child.isDirectory).length,
-      files: children.filter((child) => !child.isDirectory).length
+      files: children.filter((child) => !child.isDirectory).length,
+      total: paging?.total,
+      shown: Math.min(children.length, mapChildLimit)
     }
-  }, [rootNode, childrenByDir])
+  }, [rootNode, childrenByDir, dirPaging, mapChildLimit])
 
   const baseLayoutPath = focusRoot?.path ?? rootNode?.path ?? ''
   const selectableEntries = useMemo(() => {
@@ -626,8 +655,9 @@ function CanvasInner(): React.JSX.Element {
       const referenceMissing = reference
         ? referenceStatus[reference.reference.targetPath]?.exists === false
         : false
+      const pagingInfo = item.node.isDirectory ? dirPaging[item.node.path] : undefined
       const rawChildCount = item.node.isDirectory
-        ? (childrenByDir[item.node.path]?.length ?? item.childCount)
+        ? (pagingInfo?.total ?? childrenByDir[item.node.path]?.length ?? item.childCount)
         : item.childCount
       const referenceCount = referenceCountByDir.get(item.node.path) ?? 0
       const data: TuluoNodeData = {
@@ -663,7 +693,11 @@ function CanvasInner(): React.JSX.Element {
         reference: reference?.reference,
         missingReference: referenceMissing,
         summary: item.node.isDirectory
-          ? summarizeChildren(childrenByDir[item.node.path])
+          ? pagingInfo && pagingInfo.total > mapChildLimit
+            ? kindFilter === 'all'
+              ? `共 ${pagingInfo.total} 项 · 仅显示前 ${mapChildLimit} 项`
+              : `共 ${pagingInfo.total} 项 · 仅显示部分`
+            : summarizeChildren(childrenByDir[item.node.path])
           : undefined,
         searchMatch:
           searchPaths.has(item.node.path) ||
@@ -687,7 +721,7 @@ function CanvasInner(): React.JSX.Element {
         zIndex: 1
       }
     })
-  }, [layout, rootNode, focusRoot, focusDir, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap, searchPaths, handleQuickAction, handleOpenAddMenu])
+  }, [layout, rootNode, focusRoot, focusDir, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, dirPaging, mapChildLimit, kindFilter, albumDirs, deliveredMtimes, dragEpoch, branchColorMap, searchPaths, handleQuickAction, handleOpenAddMenu])
 
   const noteFlowNodes = useMemo<TuluoFlowNode[]>(() => {
     return (projectData?.notes ?? []).map((note) => {

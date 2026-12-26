@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import type { CreateItemKind, ProjectData, ProjectPatch } from '@shared/types'
 import { isPathInside, normalizePath } from './files'
-import { scanDirectory, searchProject } from './scan'
+import { MAX_SCAN_PAGE, scanDirectory, searchProject } from './scan'
 import {
   createProject,
   isAllowedPath,
@@ -127,15 +127,31 @@ export function registerIpc(): void {
     if (error) throw new Error(error)
   })
 
-  ipcMain.handle('project:scan', async (_event, projectId: string, dirPath: string) => {
-    const project = await requireProject(projectId)
-    if (typeof dirPath !== 'string') throw new Error('参数无效')
-    const target = normalizePath(dirPath)
-    if (!isPathInside(target, project.rootPath)) throw new Error('路径不在项目内')
-    const stat = await fs.stat(target)
-    if (!stat.isDirectory()) throw new Error('目标不是文件夹')
-    return scanDirectory(target)
-  })
+  ipcMain.handle(
+    'project:scan',
+    async (
+      _event,
+      projectId: string,
+      dirPath: string,
+      options?: { offset?: number; limit?: number }
+    ) => {
+      const project = await requireProject(projectId)
+      if (typeof dirPath !== 'string') throw new Error('参数无效')
+      const target = normalizePath(dirPath)
+      if (!isPathInside(target, project.rootPath)) throw new Error('路径不在项目内')
+      const stat = await fs.stat(target)
+      if (!stat.isDirectory()) throw new Error('目标不是文件夹')
+      const offset =
+        typeof options?.offset === 'number' && Number.isFinite(options.offset)
+          ? Math.max(0, Math.floor(options.offset))
+          : 0
+      const limit =
+        typeof options?.limit === 'number' && Number.isFinite(options.limit)
+          ? Math.max(1, Math.floor(options.limit))
+          : undefined
+      return scanDirectory(target, { offset, limit })
+    }
+  )
 
   ipcMain.handle('project:search', async (_event, projectId: string, query: string) => {
     const project = await requireProject(projectId)
