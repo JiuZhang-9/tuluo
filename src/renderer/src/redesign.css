@@ -3780,13 +3780,30 @@ body {
 }
 
 .react-flow__handle {
-  opacity: 0 !important;
-  width: 6px !important;
-  height: 6px !important;
+  opacity: 1 !important;
+  width: 9px !important;
+  height: 9px !important;
   min-width: 0 !important;
   min-height: 0 !important;
-  border: none !important;
-  background: transparent !important;
+  border: 2px solid var(--node-dot, var(--line-3)) !important;
+  background: var(--port-bg, var(--node-bg)) !important;
+  box-shadow: 0 0 0 1.5px var(--node-bg) !important;
+  pointer-events: none !important;
+  z-index: 6;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.react-flow__handle.react-flow__handle-left {
+  left: -1px !important;
+}
+
+.react-flow__handle.react-flow__handle-right {
+  right: -1px !important;
+}
+
+.node-root .react-flow__handle {
+  border-color: var(--root-port-border) !important;
+  background: var(--root-port-bg) !important;
 }
 
 .react-flow__edge-path {
@@ -3814,7 +3831,7 @@ body {
   cursor: grab;
   user-select: none;
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   transition: border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
 }
 
@@ -4105,7 +4122,7 @@ body {
   cursor: grab;
   user-select: none;
   position: relative;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .node-root::before {

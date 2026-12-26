@@ -539,7 +539,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       redoStack: sameProject ? get().redoStack : []
     })
 
-    void api.watchProject(id).catch(() => undefined)
+    await api.watchProject(id).catch(() => undefined)
     void get().loadProjectData(id)
 
     void api
@@ -579,25 +579,35 @@ export const useAppStore = create<AppState>()((set, get) => ({
         .sort((a, b) => a.split(/[\\/]/).length - b.split(/[\\/]/).length)
         .slice(0, 120)
 
-      for (const dirPath of saved) {
-        if (get().currentProjectId !== id) return
-        if (get().childrenByDir[dirPath]) {
-          set((state) => ({ expandedDirs: { ...state.expandedDirs, [dirPath]: true } }))
-          continue
-        }
-        try {
-          const result = await api.scan(id, dirPath, { offset: 0, limit: DIR_PAGE_SIZE })
+      // Restore saved expanded folders a few at a time; sequential scans made
+      // projects with many expanded directories slow to open.
+      const queue = [...saved]
+      const restoreDir = async (): Promise<void> => {
+        while (queue.length > 0) {
           if (get().currentProjectId !== id) return
-          set((state) => ({
-            childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
-            dirPaging: { ...state.dirPaging, [dirPath]: pagingFrom(result) },
-            expandedDirs: { ...state.expandedDirs, [dirPath]: true }
-          }))
-          get().migrateNodeMeta(result.children)
-        } catch {
-          // Folder may have been moved or deleted; skip it.
+          const dirPath = queue.shift()
+          if (!dirPath) return
+          if (get().childrenByDir[dirPath]) {
+            set((state) => ({ expandedDirs: { ...state.expandedDirs, [dirPath]: true } }))
+            continue
+          }
+          try {
+            const result = await api.scan(id, dirPath, { offset: 0, limit: DIR_PAGE_SIZE })
+            if (get().currentProjectId !== id) return
+            set((state) => ({
+              childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
+              dirPaging: { ...state.dirPaging, [dirPath]: pagingFrom(result) },
+              expandedDirs: { ...state.expandedDirs, [dirPath]: true }
+            }))
+            get().migrateNodeMeta(result.children)
+          } catch {
+            // Folder may have been moved or deleted; skip it.
+          }
         }
       }
+      await Promise.all(
+        Array.from({ length: Math.min(6, queue.length) }, () => restoreDir())
+      )
     } finally {
       if (get().currentProjectId === id) set({ projectLoading: false })
     }

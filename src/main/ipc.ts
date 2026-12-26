@@ -26,7 +26,13 @@ import {
   renameNode,
   trashNodes
 } from './file-ops'
-import { unwatchProject, watchProject } from './watcher'
+import {
+  dropWatchedPath,
+  ensureDirectoryWatch,
+  remapWatchedPath,
+  unwatchProject,
+  watchProject
+} from './watcher'
 import {
   createDelivery,
   exportLedger,
@@ -149,7 +155,9 @@ export function registerIpc(): void {
         typeof options?.limit === 'number' && Number.isFinite(options.limit)
           ? Math.max(1, Math.floor(options.limit))
           : undefined
-      return scanDirectory(target, { offset, limit })
+      const result = await scanDirectory(target, { offset, limit })
+      ensureDirectoryWatch(projectId, target)
+      return result
     }
   )
 
@@ -289,15 +297,22 @@ export function registerIpc(): void {
     })
     child.unref()
   })
-  ipcMain.handle('fs:rename', async (_event, targetPath: string, newName: string) =>
-    renameNode(targetPath, newName)
-  )
-  ipcMain.handle('fs:move', async (_event, targetPath: string, destDir: string) =>
-    moveNode(targetPath, destDir)
-  )
+  ipcMain.handle('fs:rename', async (_event, targetPath: string, newName: string) => {
+    const updated = await renameNode(targetPath, newName)
+    if (updated.isDirectory) remapWatchedPath(targetPath, updated.path)
+    return updated
+  })
+  ipcMain.handle('fs:move', async (_event, targetPath: string, destDir: string) => {
+    const updated = await moveNode(targetPath, destDir)
+    if (updated.isDirectory) remapWatchedPath(targetPath, updated.path)
+    return updated
+  })
   ipcMain.handle('fs:trash', async (_event, paths: string[]) => {
     if (!Array.isArray(paths)) throw new Error('参数无效')
     await trashNodes(paths)
+    for (const target of paths) {
+      if (typeof target === 'string') dropWatchedPath(target)
+    }
   })
 
   ipcMain.handle('project:watch', async (_event, projectId: string) => {

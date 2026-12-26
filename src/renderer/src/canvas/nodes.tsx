@@ -3,6 +3,7 @@ import {
   memo,
   useContext,
   useState,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent
 } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
@@ -71,6 +72,10 @@ export type TuluoFlowNode = Node<
 export type TuluoGroupFlowNode = Node<TuluoGroupData, 'versionGroup'>
 
 export const DragTargetContext = createContext<string | null>(null)
+
+function portDotStyle(color: string): CSSProperties {
+  return { '--node-dot': color } as CSSProperties
+}
 
 function NodeAddButton({
   node,
@@ -172,7 +177,7 @@ function VersionStackNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.El
       <span className="node-name">{stack.label}</span>
       {stack.isFinal ? <span className="version-badge final">定稿</span> : null}
       <span className="stack-count">+{stack.count - 1}</span>
-      <Handle type="target" position={Position.Left} id="l" />
+      <Handle type="target" position={Position.Left} id="l" style={portDotStyle(accent)} />
     </div>
   )
 }
@@ -223,7 +228,12 @@ function RootNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
           <span className="badge flex-none">项目</span>
         </div>
 
-        <Handle type="source" position={Position.Right} id="r" />
+        <Handle
+          type="source"
+          position={Position.Right}
+          id="r"
+          style={portDotStyle('var(--root-port-border)')}
+        />
       </div>
       <NodeAddButton node={node} onOpen={openAddMenu} />
     </div>
@@ -442,8 +452,10 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
           </button>
         </span>
 
-        <Handle type="target" position={Position.Left} id="l" />
-        {isFolder ? <Handle type="source" position={Position.Right} id="r" /> : null}
+        <Handle type="target" position={Position.Left} id="l" style={portDotStyle(accent)} />
+        {isFolder ? (
+          <Handle type="source" position={Position.Right} id="r" style={portDotStyle(accent)} />
+        ) : null}
       </div>
       <NodeAddButton node={node} onOpen={openAddMenu} />
     </div>
