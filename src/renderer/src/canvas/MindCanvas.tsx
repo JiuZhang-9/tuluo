@@ -28,6 +28,8 @@ import { hasOpenOverlay } from '../lib/overlay'
 import { BatchBar } from './BatchBar'
 import { CanvasContextMenu } from './ContextMenu'
 import { NodeDialogs, type NodeDialogState, type NodeDialogType } from './NodeDialogs'
+import { NodeInfoModal } from './NodeInfoModal'
+import { NODE_CREATE_ACTIONS } from './nodeCreateActions'
 import { VersionStackDialog } from './VersionStackDialog'
 import { MenuSurface } from '../components/MenuSurface'
 import { buildLayout, type LayoutNode } from './layout'
@@ -232,6 +234,7 @@ function CanvasInner(): React.JSX.Element {
   const moveNodesTo = useAppStore((s) => s.moveNodesTo)
   const addNote = useAppStore((s) => s.addNote)
   const updateNote = useAppStore((s) => s.updateNote)
+  const createItemAt = useAppStore((s) => s.createItemAt)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
   const refreshProject = useAppStore((s) => s.refreshProject)
   const clearFocus = useAppStore((s) => s.clearFocus)
@@ -267,6 +270,8 @@ function CanvasInner(): React.JSX.Element {
   >({})
   const [filterSlot, setFilterSlot] = useState<HTMLElement | null>(null)
   const [nodeDialog, setNodeDialog] = useState<NodeDialogState | null>(null)
+  const [addMenu, setAddMenu] = useState<{ node: FileNode; x: number; y: number } | null>(null)
+  const [infoNode, setInfoNode] = useState<FileNode | null>(null)
   const [dragTargetPath, setDragTargetPath] = useState<string | null>(null)
   const [dragEpoch, setDragEpoch] = useState(0)
   const [draggingNode, setDraggingNode] = useState(false)
@@ -422,6 +427,10 @@ function CanvasInner(): React.JSX.Element {
     [previewFile, referenceEntries]
   )
 
+  const handleOpenAddMenu = useCallback((node: FileNode, x: number, y: number) => {
+    setAddMenu({ node, x, y })
+  }, [])
+
   const filteredChildren = useMemo(() => {
     if (kindFilter === 'all') return childrenWithRefs
     const match = (node: FileNode): boolean => {
@@ -477,6 +486,44 @@ function CanvasInner(): React.JSX.Element {
         ? buildLayout(focusRoot, filteredChildren, expandedDirs, loadingDirs, Boolean(focusDir))
         : null,
     [focusRoot, focusDir, filteredChildren, expandedDirs, loadingDirs]
+  )
+
+  const handleCreateAction = useCallback(
+    async (action: (typeof NODE_CREATE_ACTIONS)[number]) => {
+      const current = addMenu
+      if (!current) return
+      setAddMenu(null)
+      const source = current.node
+      if (action.kind === 'note') {
+        const item = layout?.byPath.get(source.path)
+        let x: number
+        let y: number
+        if (item) {
+          x = item.x + item.width + 90
+          y = item.y + Math.max(0, (item.height - 76) / 2)
+        } else {
+          const rect = flowHostRef.current?.getBoundingClientRect()
+          const center = screenToFlowPosition({
+            x: rect ? rect.left + rect.width / 2 : window.innerWidth / 2,
+            y: rect ? rect.top + rect.height / 2 : window.innerHeight / 2
+          })
+          x = center.x - 110
+          y = center.y - 38
+        }
+        const note = addNote({
+          text: '',
+          color: '#f0b86e',
+          x: Math.round(x),
+          y: Math.round(y)
+        })
+        if (note) setNoteEditing(note)
+        return
+      }
+      const targetDir = source.isDirectory ? source.path : source.parentPath
+      if (!targetDir) return
+      await createItemAt(targetDir, action.kind)
+    },
+    [addMenu, layout, screenToFlowPosition, addNote, createItemAt]
   )
 
   const overview = useMemo(() => {
@@ -623,7 +670,8 @@ function CanvasInner(): React.JSX.Element {
           searchPaths.has(item.node.path) ||
           Boolean(reference && searchPaths.has(reference.reference.targetPath)) ||
           Boolean(stack && stack.members.some((member) => searchPaths.has(member.node.path))),
-        quickAction: stack ? undefined : handleQuickAction
+        quickAction: stack ? undefined : handleQuickAction,
+        openAddMenu: stack || reference ? undefined : handleOpenAddMenu
       }
       return {
         id: item.node.path,
@@ -640,7 +688,7 @@ function CanvasInner(): React.JSX.Element {
         zIndex: 1
       }
     })
-  }, [layout, rootNode, focusRoot, focusDir, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap, searchPaths, handleQuickAction])
+  }, [layout, rootNode, focusRoot, focusDir, selectedPaths, overview, nodeMeta, versionMap, versionStacks.stackById, referenceEntries, referenceCountByDir, referenceStatus, childrenByDir, albumDirs, deliveredMtimes, dragEpoch, branchColorMap, searchPaths, handleQuickAction, handleOpenAddMenu])
 
   const noteFlowNodes = useMemo<TuluoFlowNode[]>(() => {
     return (projectData?.notes ?? []).map((note) => {
@@ -1478,6 +1526,7 @@ function CanvasInner(): React.JSX.Element {
             onPaneClick={() => {
               setMenu(null)
               setBatchMenu(null)
+              setAddMenu(null)
             }}
             panOnDrag={[1]}
             panActivationKeyCode="Space"
@@ -1564,9 +1613,56 @@ function CanvasInner(): React.JSX.Element {
           onRequestDialog={(type: NodeDialogType) => {
             setNodeDialog({ type, node: menu.node })
           }}
+          onOpenInfo={(node) => setInfoNode(node)}
         />
       ) : null}
+      {addMenu ? (
+        <MenuSurface x={addMenu.x} y={addMenu.y} onClose={() => setAddMenu(null)}>
+          <div className="context-title" title={addMenu.node.path}>
+            {addMenu.node.isDirectory
+              ? `在「${addMenu.node.name}」中新建`
+              : `在「${
+                  addMenu.node.parentPath.split(/[\\/]/).filter(Boolean).pop() ?? '文件夹'
+                }」中新建`}
+          </div>
+          {!addMenu.node.isDirectory ? (
+            <div className="px-2.5 pb-1 text-[9.5px] text-dim">
+              与「{addMenu.node.name}」同目录
+            </div>
+          ) : null}
+          {NODE_CREATE_ACTIONS.filter((action) => action.kind !== 'note').map((action) => {
+            const Icon = action.Icon
+            return (
+              <button
+                key={action.id}
+                className="context-item"
+                title={action.hint}
+                onClick={() => void handleCreateAction(action)}
+              >
+                <Icon size={13.5} /> {action.label}
+              </button>
+            )
+          })}
+          {NODE_CREATE_ACTIONS.some((action) => action.kind === 'note') ? (
+            <div className="context-sep" />
+          ) : null}
+          {NODE_CREATE_ACTIONS.filter((action) => action.kind === 'note').map((action) => {
+            const Icon = action.Icon
+            return (
+              <button
+                key={action.id}
+                className="context-item"
+                title={action.hint}
+                onClick={() => void handleCreateAction(action)}
+              >
+                <Icon size={13.5} /> {action.label}
+              </button>
+            )
+          })}
+        </MenuSurface>
+      ) : null}
       <NodeDialogs dialog={nodeDialog} onClose={() => setNodeDialog(null)} />
+      <NodeInfoModal node={infoNode} onClose={() => setInfoNode(null)} />
       <VersionStackDialog stack={stackView} onClose={() => setStackView(null)} />
       <Modal
         open={helpOpen}

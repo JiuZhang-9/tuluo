@@ -2,6 +2,7 @@ import {
   createContext,
   memo,
   useContext,
+  useState,
   type MouseEvent as ReactMouseEvent
 } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
@@ -15,6 +16,7 @@ import {
   Loader2,
   MoreHorizontal,
   Network,
+  Plus,
   StickyNote,
   X
 } from 'lucide-react'
@@ -53,6 +55,7 @@ export interface TuluoNodeData extends Record<string, unknown> {
     node: FileNode,
     event: ReactMouseEvent
   ) => void
+  openAddMenu?: (node: FileNode, x: number, y: number) => void
 }
 
 export interface TuluoGroupData extends Record<string, unknown> {
@@ -68,6 +71,78 @@ export type TuluoFlowNode = Node<
 export type TuluoGroupFlowNode = Node<TuluoGroupData, 'versionGroup'>
 
 export const DragTargetContext = createContext<string | null>(null)
+
+function NodeAddButton({
+  node,
+  onOpen
+}: {
+  node: FileNode
+  onOpen?: (node: FileNode, x: number, y: number) => void
+}): React.JSX.Element | null {
+  const [dragging, setDragging] = useState(false)
+  if (!onOpen) return null
+
+  const openAt = (x: number, y: number): void => {
+    onOpen(node, x, y)
+  }
+
+  return (
+    <button
+      type="button"
+      className={`node-add-btn ${dragging ? 'dragging' : ''}`}
+      title="点击或拖出：新建文件夹 / 文件 / 便签"
+      aria-label="添加节点"
+      onPointerDown={(event) => {
+        event.stopPropagation()
+        event.preventDefault()
+        const button = event.currentTarget
+        const startX = event.clientX
+        const startY = event.clientY
+        let moved = false
+        const previousCursor = document.body.style.cursor
+        document.body.style.cursor = 'crosshair'
+        setDragging(true)
+        const cleanup = (): void => {
+          window.removeEventListener('pointermove', onMove)
+          window.removeEventListener('pointerup', onUp)
+          window.removeEventListener('pointercancel', onCancel)
+          document.body.style.cursor = previousCursor
+          setDragging(false)
+        }
+        const onMove = (moveEvent: PointerEvent): void => {
+          if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > 4) {
+            moved = true
+          }
+        }
+        const onUp = (upEvent: PointerEvent): void => {
+          cleanup()
+          if (moved) {
+            openAt(upEvent.clientX, upEvent.clientY)
+          } else {
+            const rect = button.getBoundingClientRect()
+            openAt(rect.right + 4, rect.top + rect.height / 2)
+          }
+        }
+        const onCancel = (): void => cleanup()
+        window.addEventListener('pointermove', onMove)
+        window.addEventListener('pointerup', onUp)
+        window.addEventListener('pointercancel', onCancel)
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          event.stopPropagation()
+          const rect = event.currentTarget.getBoundingClientRect()
+          openAt(rect.right + 4, rect.top + rect.height / 2)
+        }
+      }}
+    >
+      <Plus size={12} strokeWidth={2.4} />
+    </button>
+  )
+}
 
 export function VersionGroupNode({ data }: NodeProps<TuluoGroupFlowNode>): React.JSX.Element {
   return (
@@ -112,32 +187,35 @@ export const VersionStackNode = memo(
 )
 
 function RootNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
-  const { node, selected, overview } = data
+  const { node, selected, overview, openAddMenu } = data
   const dragTarget = useContext(DragTargetContext)
   const dropActive = dragTarget === node.path
 
   return (
-    <div
-      className={`node-root ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''}`}
-      title={node.path}
-    >
-      <div className="relative z-10 flex items-center gap-2.5">
-        <div className="grid h-8 w-8 flex-none place-items-center rounded-lg border border-accent/20 bg-accent/10">
-          <Network size={16} className="text-accent" strokeWidth={1.9} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-semibold tracking-wide text-text">
-            {node.name}
+    <div className="node-shell">
+      <div
+        className={`node-root ${selected ? 'selected' : ''} ${dropActive ? 'drop-target' : ''}`}
+        title={node.path}
+      >
+        <div className="relative z-10 flex items-center gap-2.5">
+          <div className="grid h-8 w-8 flex-none place-items-center rounded-lg border border-accent/20 bg-accent/10">
+            <Network size={16} className="text-accent" strokeWidth={1.9} />
           </div>
-          <div className="mt-0.5 truncate text-[10px] text-dim">
-            <b className="font-medium text-muted">{overview?.folders ?? 0}</b> 个文件夹 ·{' '}
-            <b className="font-medium text-muted">{overview?.files ?? 0}</b> 个文件
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-semibold tracking-wide text-text">
+              {node.name}
+            </div>
+            <div className="mt-0.5 truncate text-[10px] text-dim">
+              <b className="font-medium text-muted">{overview?.folders ?? 0}</b> 个文件夹 ·{' '}
+              <b className="font-medium text-muted">{overview?.files ?? 0}</b> 个文件
+            </div>
           </div>
+          <span className="badge flex-none">项目</span>
         </div>
-        <span className="badge flex-none">项目</span>
-      </div>
 
-      <Handle type="source" position={Position.Right} id="r" />
+        <Handle type="source" position={Position.Right} id="r" />
+      </div>
+      <NodeAddButton node={node} onOpen={openAddMenu} />
     </div>
   )
 }
@@ -148,7 +226,8 @@ export const RootNode = memo(
     previous.data.node === next.data.node &&
     previous.data.selected === next.data.selected &&
     previous.data.overview?.folders === next.data.overview?.folders &&
-    previous.data.overview?.files === next.data.overview?.files
+    previous.data.overview?.files === next.data.overview?.files &&
+    previous.data.openAddMenu === next.data.openAddMenu
 )
 
 function CanvasNoteNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
@@ -208,7 +287,8 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
     missingReference,
     summary,
     searchMatch,
-    quickAction
+    quickAction,
+    openAddMenu
   } = data
   const toggleDir = useAppStore((s) => s.toggleDir)
   const dragTarget = useContext(DragTargetContext)
@@ -352,6 +432,7 @@ function EntryNodeInner({ data }: NodeProps<TuluoFlowNode>): React.JSX.Element {
         <Handle type="target" position={Position.Left} id="l" />
         {isFolder ? <Handle type="source" position={Position.Right} id="r" /> : null}
       </div>
+      <NodeAddButton node={node} onOpen={openAddMenu} />
     </div>
   )
 }
@@ -385,7 +466,8 @@ function sameEntryProps(
     a.missingReference === b.missingReference &&
     a.summary === b.summary &&
     a.searchMatch === b.searchMatch &&
-    a.quickAction === b.quickAction
+    a.quickAction === b.quickAction &&
+    a.openAddMenu === b.openAddMenu
   )
 }
 

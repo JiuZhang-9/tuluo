@@ -19,6 +19,7 @@ import { versionGroupMembers } from '../lib/versions'
 import { metaForNode } from '../lib/nodeMeta'
 import { useAppStore } from '../store'
 import { MenuSurface } from '../components/MenuSurface'
+import { NODE_CONTEXT_ACTIONS } from './nodeContextActions'
 import type { NodeDialogType } from './NodeDialogs'
 
 const COLORS = ['#3ddc97', '#6ea8fe', '#f0b86e', '#c792ea', '#ff7b8a', '#5ee0d8']
@@ -29,7 +30,8 @@ export function CanvasContextMenu({
   y,
   selectionCount = 0,
   onClose,
-  onRequestDialog
+  onRequestDialog,
+  onOpenInfo
 }: {
   node: FileNode
   x: number
@@ -37,6 +39,7 @@ export function CanvasContextMenu({
   selectionCount?: number
   onClose: () => void
   onRequestDialog: (type: NodeDialogType) => void
+  onOpenInfo?: (node: FileNode) => void
 }): React.JSX.Element {
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const projectData = useAppStore((s) => s.projectData)
@@ -136,6 +139,24 @@ export function CanvasContextMenu({
       >
         <Copy size={13.5} /> 复制路径
       </button>
+
+      <div className="context-sep" />
+
+      {NODE_CONTEXT_ACTIONS.filter((action) => action.visible(node)).map((action) => {
+        const Icon = action.Icon
+        return (
+          <button
+            key={action.id}
+            className="context-item"
+            onClick={() => {
+              void action.run(node, { openInfo: (target) => onOpenInfo?.(target) })
+              onClose()
+            }}
+          >
+            <Icon size={13.5} /> {action.label}
+          </button>
+        )
+      })}
 
       <div className="context-sep" />
 

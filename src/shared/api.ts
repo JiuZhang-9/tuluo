@@ -3,6 +3,7 @@ import type {
   AgentStatus,
   AppInfo,
   Contact,
+  CreateItemKind,
   DeliveryRecord,
   FileNode,
   KnowledgePage,
@@ -51,6 +52,11 @@ export interface TuluoApi {
   saveProjectData: (projectId: string, data: ProjectData) => Promise<ProjectData>
 
   createFolder: (parentPath: string, name: string) => Promise<FileNode>
+  createItem: (parentPath: string, kind: CreateItemKind) => Promise<FileNode>
+  duplicateNode: (targetPath: string) => Promise<FileNode>
+  compressNode: (targetPath: string) => Promise<FileNode>
+  openWith: (targetPath: string) => Promise<void>
+  openTerminal: (dirPath: string) => Promise<void>
   renameNode: (targetPath: string, newName: string) => Promise<FileNode>
   moveNode: (targetPath: string, destDir: string) => Promise<FileNode>
   trashNodes: (paths: string[]) => Promise<void>

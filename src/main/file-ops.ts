@@ -1,7 +1,10 @@
 import { shell } from 'electron'
-import { promises as fs } from 'node:fs'
+import { constants as fsConstants, createWriteStream, promises as fs } from 'node:fs'
 import path from 'node:path'
-import type { FileNode } from '@shared/types'
+import archiver from 'archiver'
+import AdmZip from 'adm-zip'
+import * as XLSX from 'xlsx'
+import type { CreateItemKind, FileNode } from '@shared/types'
 import { classify, extensionOf, isPathInside, normalizePath, stableIdFromStat } from './files'
 import { requireProject } from './storage'
 
@@ -54,6 +57,175 @@ export async function createFolder(parentPath: string, name: string): Promise<Fi
     throw error
   }
   return toNode(target, parent)
+}
+
+async function createUniqueTarget(
+  parent: string,
+  base: string,
+  ext: string,
+  create: (target: string) => Promise<void>
+): Promise<string> {
+  for (let index = 1; index < 1000; index += 1) {
+    const name = index === 1 ? `${base}${ext}` : `${base} ${index}${ext}`
+    const target = path.join(parent, name)
+    try {
+      await create(target)
+      return target
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  }
+  throw new Error('无法生成不重复的文件名')
+}
+
+function docxTemplate(): Buffer {
+  const zip = new AdmZip()
+  zip.addFile(
+    '[Content_Types].xml',
+    Buffer.from(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`,
+      'utf8'
+    )
+  )
+  zip.addFile(
+    '_rels/.rels',
+    Buffer.from(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`,
+      'utf8'
+    )
+  )
+  zip.addFile(
+    'word/_rels/document.xml.rels',
+    Buffer.from(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`,
+      'utf8'
+    )
+  )
+  zip.addFile(
+    'word/document.xml',
+    Buffer.from(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body>
+<w:p><w:r><w:t xml:space="preserve">新建文档</w:t></w:r></w:p>
+<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr>
+</w:body>
+</w:document>`,
+      'utf8'
+    )
+  )
+  zip.addFile(
+    'word/styles.xml',
+    Buffer.from(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>
+</w:styles>`,
+      'utf8'
+    )
+  )
+  return zip.toBuffer()
+}
+
+function xlsxTemplate(): Buffer {
+  const workbook = XLSX.utils.book_new()
+  const sheet = XLSX.utils.aoa_to_sheet([['']])
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Sheet1')
+  return XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' }) as Buffer
+}
+
+const CREATE_FILE_TEMPLATES: Record<
+  Exclude<CreateItemKind, 'folder'>,
+  { base: string; ext: string; make: () => Buffer | string }
+> = {
+  docx: { base: '新建 Word 文档', ext: '.docx', make: docxTemplate },
+  xlsx: { base: '新建 Excel 表格', ext: '.xlsx', make: xlsxTemplate },
+  txt: { base: '新建文本文档', ext: '.txt', make: () => '' },
+  md: { base: '新建 Markdown 文档', ext: '.md', make: () => '# 新建文档\r\n\r\n' }
+}
+
+export async function createItem(parentPath: string, kind: CreateItemKind): Promise<FileNode> {
+  const parent = normalizePath(parentPath)
+  await projectRootFor(parent)
+  const stat = await fs.stat(parent)
+  if (!stat.isDirectory()) throw new Error('目标不是文件夹')
+
+  if (kind === 'folder') {
+    const target = await createUniqueTarget(parent, '新建文件夹', '', (pathToCreate) =>
+      fs.mkdir(pathToCreate)
+    )
+    return toNode(target, parent)
+  }
+
+  const template = CREATE_FILE_TEMPLATES[kind]
+  if (!template) throw new Error('不支持的新建类型')
+  const target = await createUniqueTarget(parent, template.base, template.ext, async (pathToCreate) => {
+    await fs.writeFile(pathToCreate, template.make(), { flag: 'wx' })
+  })
+  return toNode(target, parent)
+}
+
+export async function duplicateNode(targetPath: string): Promise<FileNode> {
+  const target = normalizePath(targetPath)
+  const root = await projectRootFor(target)
+  if (target.toLowerCase() === root.toLowerCase()) throw new Error('不能创建项目根目录的副本')
+  const parent = path.dirname(target)
+  const stat = await fs.stat(target)
+  if (stat.isDirectory()) {
+    const dest = await createUniqueTarget(
+      parent,
+      `${path.basename(target)} - 副本`,
+      '',
+      (pathToCreate) => fs.cp(target, pathToCreate, { recursive: true, errorOnExist: true })
+    )
+    return toNode(dest, parent)
+  }
+  const ext = path.extname(target)
+  const base = path.basename(target, ext)
+  const dest = await createUniqueTarget(parent, `${base} - 副本`, ext, async (pathToCreate) => {
+    await fs.copyFile(target, pathToCreate, fsConstants.COPYFILE_EXCL)
+  })
+  return toNode(dest, parent)
+}
+
+export async function compressNode(targetPath: string): Promise<FileNode> {
+  const target = normalizePath(targetPath)
+  const root = await projectRootFor(target)
+  if (target.toLowerCase() === root.toLowerCase()) throw new Error('不能压缩项目根目录')
+  const parent = path.dirname(target)
+  const stat = await fs.stat(target)
+  const name = path.basename(target)
+  const base = stat.isDirectory() ? name : path.basename(target, path.extname(target))
+  const zipBase = `${base}-压缩`
+  const zipPath = await createUniqueTarget(parent, zipBase, '.zip', async (pathToWrite) => {
+    await new Promise<void>((resolve, reject) => {
+      const output = createWriteStream(pathToWrite, { flags: 'wx' })
+      const archive = archiver('zip', { zlib: { level: 9 } })
+      const fail = (error: unknown): void => {
+        reject(error)
+      }
+      output.on('close', () => resolve())
+      output.on('error', fail)
+      archive.on('error', fail)
+      archive.pipe(output)
+      if (stat.isDirectory()) archive.directory(target, name)
+      else archive.file(target, { name })
+      void archive.finalize().catch(fail)
+    })
+  })
+  return toNode(zipPath, parent)
 }
 
 export async function renameNode(targetPath: string, newName: string): Promise<FileNode> {

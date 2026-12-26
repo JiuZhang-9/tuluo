@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import type { ProjectData, ProjectPatch } from '@shared/types'
+import type { CreateItemKind, ProjectData, ProjectPatch } from '@shared/types'
 import { isPathInside, normalizePath } from './files'
 import { scanDirectory, searchProject } from './scan'
 import {
@@ -16,7 +17,15 @@ import { deleteProjectData, getProjectData, saveProjectData } from './project-da
 import { isLibraryFilePath, listLibrary, removeLibraryItem, saveLibraryItem } from './library'
 import { listContacts, removeContact, saveContact } from './contacts'
 import { listKnowledge, removeKnowledgePage, saveKnowledgePage } from './knowledge'
-import { createFolder, moveNode, renameNode, trashNodes } from './file-ops'
+import {
+  compressNode,
+  createFolder,
+  createItem,
+  duplicateNode,
+  moveNode,
+  renameNode,
+  trashNodes
+} from './file-ops'
 import { unwatchProject, watchProject } from './watcher'
 import {
   createDelivery,
@@ -238,6 +247,32 @@ export function registerIpc(): void {
   ipcMain.handle('fs:createFolder', async (_event, parentPath: string, name: string) =>
     createFolder(parentPath, name)
   )
+  ipcMain.handle('fs:createItem', async (_event, parentPath: string, kind: CreateItemKind) =>
+    createItem(parentPath, kind)
+  )
+  ipcMain.handle('fs:duplicate', async (_event, targetPath: string) => duplicateNode(targetPath))
+  ipcMain.handle('fs:compress', async (_event, targetPath: string) => compressNode(targetPath))
+  ipcMain.handle('file:openWith', async (_event, targetPath: string) => {
+    const target = await assertAllowed(targetPath)
+    const stat = await fs.stat(target)
+    if (stat.isDirectory()) throw new Error('只能对文件使用打开方式')
+    const child = spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', target], {
+      detached: true,
+      stdio: 'ignore'
+    })
+    child.unref()
+  })
+  ipcMain.handle('file:openTerminal', async (_event, dirPath: string) => {
+    const target = await assertAllowed(dirPath)
+    const stat = await fs.stat(target)
+    if (!stat.isDirectory()) throw new Error('只能对文件夹打开终端')
+    const child = spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/K'], {
+      cwd: target,
+      detached: true,
+      stdio: 'ignore'
+    })
+    child.unref()
+  })
   ipcMain.handle('fs:rename', async (_event, targetPath: string, newName: string) =>
     renameNode(targetPath, newName)
   )

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   AppInfo,
   CanvasNote,
+  CreateItemKind,
   FileNode,
   NodeMeta,
   Project,
@@ -120,6 +121,9 @@ interface AppState {
   migrateNodeMeta: (nodes: FileNode[]) => void
   reloadDir: (dirPath: string) => Promise<void>
   createFolderAt: (parentPath: string, name: string) => Promise<FileNode | null>
+  createItemAt: (parentPath: string, kind: CreateItemKind) => Promise<FileNode | null>
+  duplicateNode: (node: FileNode) => Promise<FileNode | null>
+  compressNode: (node: FileNode) => Promise<FileNode | null>
   renameNodeTo: (node: FileNode, newName: string) => Promise<FileNode | null>
   moveNodeTo: (node: FileNode, destDir: string) => Promise<FileNode | null>
   moveNodesTo: (nodes: FileNode[], destDir: string) => Promise<boolean>
@@ -1114,6 +1118,124 @@ export const useAppStore = create<AppState>()((set, get) => ({
       return node
     } catch (error) {
       get().notify('error', `新建文件夹失败：${errorText(error)}`)
+      return null
+    }
+  },
+
+  createItemAt: async (parentPath, kind) => {
+    const projectId = get().currentProjectId
+    if (!projectId) return null
+    try {
+      const node = await api.createItem(parentPath, kind)
+      set((state) => ({
+        expandedDirs: state.expandedDirs[parentPath]
+          ? state.expandedDirs
+          : { ...state.expandedDirs, [parentPath]: true },
+        selectedPath: node.path,
+        selectedPaths: [node.path],
+        selectionAnchor: node.path,
+        previewNode: null
+      }))
+      await get().reloadDir(parentPath)
+      schedulePersist()
+      let trashId: string | null = null
+      const label =
+        kind === 'folder'
+          ? `新建文件夹 ${node.name}`
+          : `新建文件 ${node.name}`
+      get().pushUndo({
+        label,
+        undo: async () => {
+          const entries = await api.moveToTrash(projectId, [node.path])
+          trashId = entries[0]?.id ?? null
+          await get().reloadDir(parentPath)
+          set((state) => ({
+            selectedPaths: state.selectedPaths.filter((path) => path !== node.path),
+            selectedPath: state.selectedPath === node.path ? null : state.selectedPath,
+            selectionAnchor:
+              state.selectionAnchor === node.path ? null : state.selectionAnchor,
+            previewNode: state.previewNode?.path === node.path ? null : state.previewNode
+          }))
+        },
+        redo: async () => {
+          if (!trashId) throw new Error('找不到可恢复的新建项')
+          await api.restoreTrash(trashId)
+          await get().reloadDir(parentPath)
+        }
+      })
+      return node
+    } catch (error) {
+      get().notify('error', `新建失败：${errorText(error)}`)
+      return null
+    }
+  },
+
+  duplicateNode: async (node) => {
+    const projectId = get().currentProjectId
+    if (!projectId) return null
+    try {
+      const created = await api.duplicateNode(node.path)
+      const parent = node.parentPath
+      set({
+        selectedPath: created.path,
+        selectedPaths: [created.path],
+        selectionAnchor: created.path,
+        previewNode: null
+      })
+      await get().reloadDir(parent)
+      let trashId: string | null = null
+      get().pushUndo({
+        label: `创建副本 ${created.name}`,
+        undo: async () => {
+          const entries = await api.moveToTrash(projectId, [created.path])
+          trashId = entries[0]?.id ?? null
+          await get().reloadDir(parent)
+        },
+        redo: async () => {
+          if (!trashId) throw new Error('找不到可恢复的副本')
+          await api.restoreTrash(trashId)
+          await get().reloadDir(parent)
+        }
+      })
+      get().notify('success', `已创建副本：${created.name}`)
+      return created
+    } catch (error) {
+      get().notify('error', `创建副本失败：${errorText(error)}`)
+      return null
+    }
+  },
+
+  compressNode: async (node) => {
+    const projectId = get().currentProjectId
+    if (!projectId) return null
+    try {
+      const created = await api.compressNode(node.path)
+      const parent = node.parentPath
+      set({
+        selectedPath: created.path,
+        selectedPaths: [created.path],
+        selectionAnchor: created.path,
+        previewNode: null
+      })
+      await get().reloadDir(parent)
+      let trashId: string | null = null
+      get().pushUndo({
+        label: `压缩为 ZIP ${created.name}`,
+        undo: async () => {
+          const entries = await api.moveToTrash(projectId, [created.path])
+          trashId = entries[0]?.id ?? null
+          await get().reloadDir(parent)
+        },
+        redo: async () => {
+          if (!trashId) throw new Error('找不到可恢复的压缩包')
+          await api.restoreTrash(trashId)
+          await get().reloadDir(parent)
+        }
+      })
+      get().notify('success', `已压缩为 ZIP：${created.name}`)
+      return created
+    } catch (error) {
+      get().notify('error', `压缩失败：${errorText(error)}`)
       return null
     }
   },

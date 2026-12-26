@@ -59,6 +59,11 @@ const api: TuluoApi = {
     ipcRenderer.invoke('project:data:save', projectId, data),
 
   createFolder: (parentPath, name) => ipcRenderer.invoke('fs:createFolder', parentPath, name),
+  createItem: (parentPath, kind) => ipcRenderer.invoke('fs:createItem', parentPath, kind),
+  duplicateNode: (targetPath) => ipcRenderer.invoke('fs:duplicate', targetPath),
+  compressNode: (targetPath) => ipcRenderer.invoke('fs:compress', targetPath),
+  openWith: (targetPath) => ipcRenderer.invoke('file:openWith', targetPath),
+  openTerminal: (dirPath) => ipcRenderer.invoke('file:openTerminal', dirPath),
   renameNode: (targetPath, newName) => ipcRenderer.invoke('fs:rename', targetPath, newName),
   moveNode: (targetPath, destDir) => ipcRenderer.invoke('fs:move', targetPath, destDir),
   trashNodes: (paths) => ipcRenderer.invoke('fs:trash', paths),

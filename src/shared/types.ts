@@ -1,3 +1,5 @@
+export type CreateItemKind = 'folder' | 'docx' | 'xlsx' | 'txt' | 'md'
+
 export type NodeKind =
   | 'folder'
   | 'image'

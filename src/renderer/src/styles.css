@@ -1928,3 +1928,42 @@ button:disabled {
 .canvas-flow-host .react-flow__node.dragging {
   transition: none !important;
 }
+
+.node-add-btn {
+  position: absolute;
+  right: -9px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(61, 220, 151, 0.45);
+  background: #1a222d;
+  color: #8ef1c2;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  z-index: 7;
+  opacity: 0.68;
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease,
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.node-shell:hover .node-add-btn,
+.node-add-btn:hover,
+.node-add-btn:focus-visible {
+  opacity: 1;
+  border-color: rgba(61, 220, 151, 0.85);
+  background: #20302b;
+}
+
+.node-add-btn.dragging {
+  opacity: 1;
+  transform: translateY(-50%) scale(1.18);
+  background: rgba(61, 220, 151, 0.28);
+  cursor: crosshair;
+}
