@@ -8,6 +8,8 @@ export interface NodeCreateAction {
   hint: string
   Icon: LucideIcon
   kind: CreateItemKind | 'note'
+  /** 只在文件夹/项目根节点上显示（例如“新建文件夹”）。 */
+  folderOnly?: boolean
 }
 
 /**
@@ -15,7 +17,14 @@ export interface NodeCreateAction {
  * 新增/去掉一种新建项只需要改这里（文件类型模板在 main/file-ops.ts 的 CREATE_FILE_TEMPLATES）。
  */
 export const NODE_CREATE_ACTIONS: NodeCreateAction[] = [
-  { id: 'folder', label: '新建文件夹', hint: '在磁盘中创建子文件夹', Icon: FolderPlus, kind: 'folder' },
+  {
+    id: 'folder',
+    label: '新建文件夹',
+    hint: '在磁盘中创建子文件夹',
+    Icon: FolderPlus,
+    kind: 'folder',
+    folderOnly: true
+  },
   { id: 'docx', label: 'Word 文档', hint: '新建 .docx 文档', Icon: FileText, kind: 'docx' },
   { id: 'xlsx', label: 'Excel 表格', hint: '新建 .xlsx 表格', Icon: FileSpreadsheet, kind: 'xlsx' },
   { id: 'txt', label: '文本文档', hint: '新建 .txt 文件', Icon: FileType, kind: 'txt' },

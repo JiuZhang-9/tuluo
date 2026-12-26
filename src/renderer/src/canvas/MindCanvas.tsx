@@ -17,7 +17,7 @@ import {
   type XYPosition
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { CircleHelp, Maximize2, Minus, Plus, StickyNote } from 'lucide-react'
+import { ChevronLeft, CircleHelp, Maximize2, Minus, Plus, StickyNote } from 'lucide-react'
 import { useAppStore } from '../store'
 import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
@@ -42,7 +42,7 @@ import {
   type TuluoFlowNode,
   type TuluoNodeData
 } from './nodes'
-import { Modal, PromptDialog } from '../components/Dialog'
+import { ConfirmDialog, Modal, PromptDialog } from '../components/Dialog'
 import {
   SMOOTH_FIT_DURATION,
   SMOOTH_FOCUS_DURATION,
@@ -272,6 +272,11 @@ function CanvasInner(): React.JSX.Element {
   const [nodeDialog, setNodeDialog] = useState<NodeDialogState | null>(null)
   const [addMenu, setAddMenu] = useState<{ node: FileNode; x: number; y: number } | null>(null)
   const [infoNode, setInfoNode] = useState<FileNode | null>(null)
+  const [moveConfirm, setMoveConfirm] = useState<{
+    items: FileNode[]
+    destDir: string
+    destName: string
+  } | null>(null)
   const [dragTargetPath, setDragTargetPath] = useState<string | null>(null)
   const [dragEpoch, setDragEpoch] = useState(0)
   const [draggingNode, setDraggingNode] = useState(false)
@@ -1239,14 +1244,19 @@ function CanvasInner(): React.JSX.Element {
         (item) => item.path !== target.path && item.parentPath !== target.path
       )
       setDragEpoch((value) => value + 1)
-      const wantsMove = 'altKey' in _event && Boolean(_event.altKey)
-      if (wantsMove) {
-        if (valid.length === 1) void moveNodeTo(valid[0], target.path)
-        else if (valid.length > 1) void moveNodesTo(valid, target.path)
-      } else {
+      if (valid.length === 0) return
+      const wantsReference =
+        !dragged.isDirectory && 'altKey' in _event && Boolean(_event.altKey)
+      if (wantsReference) {
         for (const item of valid) addReference(item, target.path)
-        if (valid.length > 0) void expandDirectory(target.path)
+        void expandDirectory(target.path)
+        return
       }
+      setMoveConfirm({
+        items: valid,
+        destDir: target.path,
+        destName: target.name
+      })
     },
     [
       findDropTarget,
@@ -1254,8 +1264,6 @@ function CanvasInner(): React.JSX.Element {
       layout,
       addReference,
       expandDirectory,
-      moveNodeTo,
-      moveNodesTo,
       rootNode,
       selectedPaths,
       updateNote
@@ -1561,6 +1569,14 @@ function CanvasInner(): React.JSX.Element {
       </DragTargetContext.Provider>
       {focusDir && breadcrumbs.length > 0 ? (
         <div className="canvas-breadcrumb">
+          <button
+            className="crumb-back"
+            title="返回上一层（Esc / Alt+←）"
+            onClick={focusUp}
+          >
+            <ChevronLeft size={12.5} strokeWidth={2.2} />
+            返回上一层
+          </button>
           <button className="crumb" onClick={() => setFocusDir(null)}>
             项目
           </button>
@@ -1630,7 +1646,11 @@ function CanvasInner(): React.JSX.Element {
               与「{addMenu.node.name}」同目录
             </div>
           ) : null}
-          {NODE_CREATE_ACTIONS.filter((action) => action.kind !== 'note').map((action) => {
+          {NODE_CREATE_ACTIONS.filter(
+            (action) =>
+              action.kind !== 'note' &&
+              (!action.folderOnly || addMenu.node.isDirectory)
+          ).map((action) => {
             const Icon = action.Icon
             return (
               <button
@@ -1682,13 +1702,13 @@ function CanvasInner(): React.JSX.Element {
             ['Ctrl / Cmd + 单击', '增加或取消选择'],
             ['Shift + 单击', '从当前节点连选到点击处'],
             ['Ctrl + A', '全选可见节点'],
-            ['Esc', '取消框选 / 清空选择 / 返回上一级'],
+            ['Esc', '取消框选 / 清空选择 / 返回上一层'],
             ['中键拖动', '平移画布'],
             ['空格 + 左键拖动', '平移画布'],
             ['滚轮', '缩放画布'],
             ['方向键', '平移画布（Shift 加速）'],
-            ['拖动节点到文件夹', '引用，原文件不动'],
-            ['Alt + 松手', '真正移动所选节点'],
+            ['拖动节点到文件夹', '移动节点，松手后确认'],
+            ['Alt + 拖动文件', '改为引用到目标文件夹，原文件不动'],
             ['节点悬浮按钮', '文件夹新建子文件夹；文件预览；更多菜单'],
             ['右键节点 / 空白', '节点菜单 / 画布菜单（含展开一层、收起全部）'],
             ['Ctrl + Z / Ctrl + Y', '撤销 / 重做'],
@@ -1823,17 +1843,48 @@ function CanvasInner(): React.JSX.Element {
           </button>
         </MenuSurface>
       ) : null}
-      {dragTargetPath ? (
+      {dragSourceNode ? (
         <div className="canvas-drag-hint">
-          {dragSourceNode?.isDirectory
-            ? altHeld
-              ? `松手移动${dragCount > 1 ? ` ${dragCount} 项` : '文件夹'}到「${dragTargetName}」`
-              : `按住 Alt 松手移动${dragCount > 1 ? ` ${dragCount} 项` : '文件夹'}到「${dragTargetName}」`
-            : altHeld
-              ? `松手移动${dragCount > 1 ? ` ${dragCount} 项` : ''}到「${dragTargetName}」`
-              : `松手引用${dragCount > 1 ? ` ${dragCount} 项` : ''}到「${dragTargetName}」· 原文件不移动 · 按住 Alt 移动`}
+          {dragTargetPath && dragTargetName ? (
+            dragSourceNode.isDirectory ? (
+              `松开左键：移动${dragCount > 1 ? ` ${dragCount} 项` : '文件夹'}到「${dragTargetName}」`
+            ) : altHeld ? (
+              `松开左键：引用${dragCount > 1 ? ` ${dragCount} 项` : ''}到「${dragTargetName}」· 原文件不移动`
+            ) : (
+              `松开左键：移动${dragCount > 1 ? ` ${dragCount} 项` : ''}到「${dragTargetName}」`
+            )
+          ) : dragSourceNode.isDirectory ? (
+            '拖到文件夹上后松开即可移动 · 松开空白处取消'
+          ) : (
+            `拖到文件夹上后松开即可移动 · 按住 Alt 改为引用 · 松开空白处取消`
+          )}
         </div>
       ) : null}
+      <ConfirmDialog
+        open={Boolean(moveConfirm)}
+        title="确认移动"
+        message={
+          moveConfirm
+            ? moveConfirm.items.length === 1
+              ? `确定把「${moveConfirm.items[0].name}」移动到「${moveConfirm.destName}」吗？\n\n文件/文件夹会从原位置移动到目标文件夹，可用 Ctrl+Z 撤销。`
+              : `确定把选中的 ${moveConfirm.items.length} 项移动到「${moveConfirm.destName}」吗？\n\n${moveConfirm.items
+                  .slice(0, 6)
+                  .map((item) => item.name)
+                  .join('、')}${
+                  moveConfirm.items.length > 6 ? ' 等' : ''
+                }\n\n文件/文件夹会从原位置移动到目标文件夹，可用 Ctrl+Z 撤销。`
+            : ''
+        }
+        confirmText="移动到这里"
+        onClose={() => setMoveConfirm(null)}
+        onConfirm={() => {
+          const pending = moveConfirm
+          setMoveConfirm(null)
+          if (!pending) return
+          if (pending.items.length === 1) void moveNodeTo(pending.items[0], pending.destDir)
+          else void moveNodesTo(pending.items, pending.destDir)
+        }}
+      />
       <PromptDialog
         open={newFolderOpen}
         title="新建文件夹"

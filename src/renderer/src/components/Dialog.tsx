@@ -255,7 +255,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="text-[12px] leading-relaxed text-muted">{message}</div>
+      <div className="whitespace-pre-line text-[12px] leading-relaxed text-muted">{message}</div>
     </Modal>
   )
 }
