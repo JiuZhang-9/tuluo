@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { errorText } from '../lib/format'
 import { createPortal } from 'react-dom'
 import {
   MiniMap,
@@ -42,7 +43,7 @@ import {
   type DirFilterKey
 } from '../store'
 import { useAppearance, type CanvasBackground, type CanvasDensity } from '../stores/appearance'
-import type { CanvasNote, FileNode, ReferenceLink } from '@shared/types'
+import type { CanvasNote, FileNode, ReferenceLink, TransferMode } from '@shared/types'
 import { buildVersionMap } from '../lib/versions'
 import { buildVersionStacks, type VersionStackView } from '../lib/versionStacks'
 import { pageCount } from '../lib/pagination'
@@ -427,6 +428,8 @@ function CanvasInner(): React.JSX.Element {
   const collapseAll = useAppStore((s) => s.collapseAll)
   const addReference = useAppStore((s) => s.addReference)
   const removeReference = useAppStore((s) => s.removeReference)
+  const selectionExtraNodes = useAppStore((s) => s.selectionExtraNodes)
+  const importExternalPaths = useAppStore((s) => s.importExternalPaths)
   const moveNodeTo = useAppStore((s) => s.moveNodeTo)
   const moveNodesTo = useAppStore((s) => s.moveNodesTo)
   const addNote = useAppStore((s) => s.addNote)
@@ -479,6 +482,12 @@ function CanvasInner(): React.JSX.Element {
     destName: string
   } | null>(null)
   const [dragTargetPath, setDragTargetPath] = useState<string | null>(null)
+  const [externalDrop, setExternalDrop] = useState<{
+    targetPath: string
+    highlightPath: string | null
+    name: string
+    hint: string
+  } | null>(null)
   const [dragEpoch, setDragEpoch] = useState(0)
   const [draggingNode, setDraggingNode] = useState(false)
   const [altHeld, setAltHeld] = useState(false)
@@ -494,6 +503,7 @@ function CanvasInner(): React.JSX.Element {
   const draggingIdsRef = useRef<Set<string>>(new Set())
   const livePositionsRef = useRef<Map<string, XYPosition>>(new Map())
   const pageFetchAttemptsRef = useRef<Set<string>>(new Set())
+  const externalDragCleanupRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     setFilterSlot(document.getElementById('canvas-filter-slot'))
@@ -1960,6 +1970,239 @@ function CanvasInner(): React.JSX.Element {
     ]
   )
 
+  const resolveExternalDragPaths = useCallback(
+    (flowNode: TuluoFlowNode): string[] => {
+      if (!rootNode) return []
+      if (flowNode.data.note) return []
+      if (flowNode.type === 'tuluoPager' || flowNode.type === 'tuluoFilter') return []
+      const stack = flowNode.data.stack
+      const reference = flowNode.data.reference
+      const clickedPath = stack?.representative.path ?? reference?.targetPath ?? flowNode.data.node.path
+      if (!clickedPath || clickedPath === rootNode.path) return []
+      if (stack) return [stack.representative.path]
+      let nodes: FileNode[] = []
+      if (selectedPaths.length > 1 && selectedPaths.includes(clickedPath)) {
+        const refByTarget = new Map<string, FileNode>()
+        for (const entry of referenceEntries.values()) {
+          refByTarget.set(entry.reference.targetPath, entry.targetNode)
+        }
+        nodes = selectedPaths
+          .map((path) => {
+            const stackId = versionStacks.stackByMember.get(path)
+            const stackView = stackId ? versionStacks.stackById.get(stackId) : undefined
+            if (stackView) return stackView.representative
+            const refNode = refByTarget.get(path)
+            if (refNode) return refNode
+            const layoutItem = layout?.byPath.get(path)
+            if (
+              layoutItem &&
+              !layoutItem.node.path.startsWith('stack:') &&
+              !layoutItem.node.path.startsWith('ref:')
+            ) {
+              return layoutItem.node
+            }
+            return selectionExtraNodes[path] ?? (path === clickedPath ? flowNode.data.node : undefined)
+          })
+          .filter((node): node is FileNode => Boolean(node))
+      } else {
+        nodes = [flowNode.data.node]
+      }
+      const paths = topLevelNodes(nodes)
+        .filter(
+          (node) =>
+            node.path &&
+            node.path !== rootNode.path &&
+            !node.path.startsWith('stack:') &&
+            !node.path.startsWith('ref:')
+        )
+        .map((node) => node.path)
+      return [...new Set(paths)]
+    },
+    [
+      rootNode,
+      selectedPaths,
+      referenceEntries,
+      versionStacks.stackByMember,
+      versionStacks.stackById,
+      layout,
+      selectionExtraNodes
+    ]
+  )
+
+  const handleFlowMouseDownCapture = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      cancelAutoFit()
+      if (event.button !== 0 || !event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (!target || typeof target.closest !== 'function') return
+      if (target.closest('button, input, textarea, select, a, .node-add-btn, .node-action')) return
+      const nodeElement = target.closest('.react-flow__node') as HTMLElement | null
+      if (!nodeElement) return
+      const nodeId = nodeElement.getAttribute('data-id')
+      if (!nodeId) return
+      const flowNode = renderedNodes.find((item) => item.id === nodeId)
+      if (!flowNode) return
+      const paths = resolveExternalDragPaths(flowNode)
+      if (paths.length === 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      externalDragCleanupRef.current?.()
+      const startX = event.clientX
+      const startY = event.clientY
+      let started = false
+      const cleanup = (): void => {
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+        window.removeEventListener('blur', onUp)
+        document.body.style.cursor = ''
+        if (externalDragCleanupRef.current === cleanup) externalDragCleanupRef.current = null
+      }
+      const onMove = (moveEvent: MouseEvent): void => {
+        if (started) return
+        if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 6) return
+        started = true
+        cleanup()
+        void window.tuluo
+          .startDrag(paths)
+          .catch((error: unknown) => notify('error', `开始拖拽失败：${errorText(error)}`))
+      }
+      const onUp = (): void => cleanup()
+      document.body.style.cursor = 'copy'
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+      window.addEventListener('blur', onUp)
+      externalDragCleanupRef.current = cleanup
+    },
+    [cancelAutoFit, renderedNodes, resolveExternalDragPaths, notify]
+  )
+
+  useEffect(
+    () => () => {
+      externalDragCleanupRef.current?.()
+    },
+    []
+  )
+
+  const resolveExternalDropTarget = useCallback(
+    (
+      clientX: number,
+      clientY: number
+    ): { targetPath: string; highlightPath: string; name: string } | null => {
+      if (!rootNode) return null
+      const element = document.elementFromPoint(clientX, clientY) as HTMLElement | null
+      const nodeElement = element?.closest('.react-flow__node') as HTMLElement | null
+      if (nodeElement) {
+        const id = nodeElement.getAttribute('data-id') ?? ''
+        const layoutItem = layout?.byPath.get(id)
+        if (layoutItem?.node.isDirectory && !id.startsWith('stack:') && !id.startsWith('ref:')) {
+          return {
+            targetPath: layoutItem.node.path,
+            highlightPath: layoutItem.node.path,
+            name: layoutItem.node.name
+          }
+        }
+        if (
+          layoutItem &&
+          !layoutItem.node.isDirectory &&
+          !id.startsWith('stack:') &&
+          !id.startsWith('ref:') &&
+          layoutItem.node.parentPath
+        ) {
+          const parent =
+            layout?.byPath.get(layoutItem.node.parentPath)?.node ??
+            fullLayout?.byPath.get(layoutItem.node.parentPath)?.node
+          if (parent?.isDirectory) {
+            return {
+              targetPath: parent.path,
+              highlightPath: parent.path,
+              name: parent.name
+            }
+          }
+          if (layoutItem.node.parentPath === rootNode.path) {
+            return {
+              targetPath: rootNode.path,
+              highlightPath: rootNode.path,
+              name: rootNode.name
+            }
+          }
+        }
+      }
+      const focused = focusDir
+        ? (layout?.byPath.get(focusDir)?.node ?? fullLayout?.byPath.get(focusDir)?.node)
+        : undefined
+      const target = focused?.isDirectory ? focused : rootNode
+      return { targetPath: target.path, highlightPath: target.path, name: target.name }
+    },
+    [focusDir, fullLayout, layout, rootNode]
+  )
+
+  const handleExternalDragOver = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      if (!Array.from(event.dataTransfer.types).includes('Files')) return
+      const resolved = resolveExternalDropTarget(event.clientX, event.clientY)
+      if (!resolved) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = event.ctrlKey ? 'copy' : 'move'
+      const hint = event.ctrlKey
+        ? `松开：复制到「${resolved.name}」`
+        : event.shiftKey
+          ? `松开：移动到「${resolved.name}」`
+          : `松开：导入到「${resolved.name}」（Ctrl 复制 · Shift 移动）`
+      setExternalDrop((previous) =>
+        previous &&
+        previous.targetPath === resolved.targetPath &&
+        previous.highlightPath === resolved.highlightPath &&
+        previous.name === resolved.name &&
+        previous.hint === hint
+          ? previous
+          : {
+              targetPath: resolved.targetPath,
+              highlightPath: resolved.highlightPath,
+              name: resolved.name,
+              hint
+            }
+      )
+    },
+    [resolveExternalDropTarget]
+  )
+
+  const handleExternalDragLeave = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+    const host = flowHostRef.current
+    if (!host) return
+    const rect = host.getBoundingClientRect()
+    if (
+      event.clientX > rect.left &&
+      event.clientX < rect.right &&
+      event.clientY > rect.top &&
+      event.clientY < rect.bottom
+    ) {
+      return
+    }
+    setExternalDrop(null)
+  }, [])
+
+  const handleExternalDrop = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      if (!Array.from(event.dataTransfer.types).includes('Files')) return
+      event.preventDefault()
+      event.stopPropagation()
+      const resolved = resolveExternalDropTarget(event.clientX, event.clientY)
+      setExternalDrop(null)
+      if (!resolved) return
+      const files = Array.from(event.dataTransfer.files)
+      const paths = files
+        .map((file) => window.tuluo.getPathForFile(file))
+        .filter((value): value is string => Boolean(value))
+      if (paths.length === 0) {
+        notify('error', '无法读取拖入的文件路径')
+        return
+      }
+      const mode: TransferMode = event.ctrlKey ? 'copy' : event.shiftKey ? 'move' : 'auto'
+      void importExternalPaths(paths, resolved.targetPath, mode)
+    },
+    [resolveExternalDropTarget, importExternalPaths, notify]
+  )
+
   useEffect(() => {
     if (focusPath) setKindFilter('all')
   }, [focusPath])
@@ -2146,12 +2389,16 @@ function CanvasInner(): React.JSX.Element {
 
   return (
     <>
-      <DragTargetContext.Provider value={dragTargetPath}>
+      <DragTargetContext.Provider value={dragTargetPath ?? externalDrop?.highlightPath ?? null}>
         <div
           ref={flowHostRef}
           className={`canvas-flow-host ${draggingNode ? 'is-dragging' : ''}`}
           onPointerDownCapture={() => cancelAutoFit()}
+          onMouseDownCapture={handleFlowMouseDownCapture}
           onWheelCapture={() => cancelAutoFit()}
+          onDragOver={handleExternalDragOver}
+          onDragLeave={handleExternalDragLeave}
+          onDrop={handleExternalDrop}
         >
           <ReactFlow
             nodes={renderedNodes}
@@ -2580,6 +2827,11 @@ function CanvasInner(): React.JSX.Element {
           ) : (
             `拖到文件夹上后松开即可移动 · 按住 Alt 改为引用 · 松开空白处取消`
           )}
+        </div>
+      ) : null}
+      {!dragSourceNode && externalDrop ? (
+        <div className="canvas-drag-hint external-drop-hint">
+          {externalDrop.hint}
         </div>
       ) : null}
       <ConfirmDialog

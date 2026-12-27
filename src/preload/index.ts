@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webFrame } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
 import type { TuluoApi } from '@shared/api'
 import type {
   AgentLogEntry,
@@ -64,6 +64,7 @@ const api: TuluoApi = {
   shellInvokeVerb: (filePath, verb) => ipcRenderer.invoke('file:shellInvokeVerb', filePath, verb),
   openWithMenuItem: (filePath, itemId) =>
     ipcRenderer.invoke('file:openWithMenuItem', filePath, itemId),
+  detectContextPresets: () => ipcRenderer.invoke('context-menu:presets'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
   onUpdateStatus: (callback) => {
@@ -86,6 +87,16 @@ const api: TuluoApi = {
   createItem: (parentPath, kind) => ipcRenderer.invoke('fs:createItem', parentPath, kind),
   duplicateNode: (targetPath) => ipcRenderer.invoke('fs:duplicate', targetPath),
   compressNode: (targetPath) => ipcRenderer.invoke('fs:compress', targetPath),
+  copyPaths: (paths, destDir) => ipcRenderer.invoke('fs:copyPaths', paths, destDir),
+  importPaths: (paths, destDir, mode) => ipcRenderer.invoke('fs:importPaths', paths, destDir, mode),
+  startDrag: (paths) => ipcRenderer.invoke('file:startDrag', paths),
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file as File)
+    } catch {
+      return ''
+    }
+  },
   openWith: (targetPath) => ipcRenderer.invoke('file:openWith', targetPath),
   openTerminal: (dirPath) => ipcRenderer.invoke('file:openTerminal', dirPath),
   renameNode: (targetPath, newName) => ipcRenderer.invoke('fs:rename', targetPath, newName),

@@ -5,11 +5,16 @@ import path from 'node:path'
 import archiver from 'archiver'
 import AdmZip from 'adm-zip'
 import * as XLSX from 'xlsx'
-import type { CreateItemKind, FileNode } from '@shared/types'
+import type { CreateItemKind, FileNode, ImportPathsResult, TransferMode } from '@shared/types'
 import { classify, extensionOf, isPathInside, normalizePath, stableIdFromStat } from './files'
 import { requireProject } from './storage'
 
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
+
+function isExistsError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code
+  return code === 'EEXIST' || code === 'ERR_FS_CP_EEXIST'
+}
 
 export function sanitizeName(input: string): string {
   const name = input.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/[. ]+$/g, '')
@@ -73,7 +78,7 @@ async function createUniqueTarget(
       await create(target)
       return target
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      if (!isExistsError(error)) throw error
     }
   }
   throw new Error('无法生成不重复的文件名')
@@ -189,7 +194,7 @@ export async function duplicateNode(targetPath: string): Promise<FileNode> {
       parent,
       `${path.basename(target)} - 副本`,
       '',
-      (pathToCreate) => fs.cp(target, pathToCreate, { recursive: true, errorOnExist: true })
+      (pathToCreate) => fs.cp(target, pathToCreate, { recursive: true, force: false, errorOnExist: true })
     )
     return toNode(dest, parent)
   }
@@ -199,6 +204,170 @@ export async function duplicateNode(targetPath: string): Promise<FileNode> {
     await fs.copyFile(target, pathToCreate, fsConstants.COPYFILE_EXCL)
   })
   return toNode(dest, parent)
+}
+
+async function pathExists(target: string): Promise<boolean> {
+  try {
+    await fs.access(target)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function splitBaseExt(name: string, isDirectory: boolean): { stem: string; ext: string } {
+  if (isDirectory) return { stem: name, ext: '' }
+  const ext = path.extname(name)
+  return { stem: path.basename(name, ext), ext }
+}
+
+async function uniquePathInDir(
+  destDir: string,
+  name: string,
+  isDirectory: boolean
+): Promise<string> {
+  let candidate = path.join(destDir, name)
+  if (!(await pathExists(candidate))) return candidate
+  const { stem, ext } = splitBaseExt(name, isDirectory)
+  for (let index = 1; index < 1000; index += 1) {
+    const nextName = index === 1 ? `${stem} - 副本${ext}` : `${stem} - 副本 ${index}${ext}`
+    candidate = path.join(destDir, nextName)
+    if (!(await pathExists(candidate))) return candidate
+  }
+  throw new Error('无法生成不重复的文件名')
+}
+
+async function copyEntryRaw(source: string, target: string, isDirectory: boolean): Promise<void> {
+  if (isDirectory) {
+    await fs.cp(source, target, { recursive: true, force: false, errorOnExist: true })
+  } else {
+    await fs.copyFile(source, target, fsConstants.COPYFILE_EXCL)
+  }
+}
+
+async function copyEntryToDir(
+  source: string,
+  destDir: string,
+  forceCopySuffix: boolean
+): Promise<FileNode> {
+  const stat = await fs.stat(source)
+  const isDirectory = stat.isDirectory()
+  const name = path.basename(source)
+  if (
+    isDirectory &&
+    (destDir.toLowerCase() === source.toLowerCase() || isPathInside(destDir, source))
+  ) {
+    throw new Error(`不能把文件夹「${name}」复制到它自己里面`)
+  }
+  const direct = path.join(destDir, name)
+  if (!forceCopySuffix && !(await pathExists(direct))) {
+    try {
+      await copyEntryRaw(source, direct, isDirectory)
+      return toNode(direct, destDir)
+    } catch (error) {
+      if (!isExistsError(error)) throw error
+    }
+  }
+  const { stem, ext } = splitBaseExt(name, isDirectory)
+  const target = await createUniqueTarget(destDir, `${stem} - 副本`, ext, (pathToCreate) =>
+    copyEntryRaw(source, pathToCreate, isDirectory)
+  )
+  return toNode(target, destDir)
+}
+
+export async function copyPaths(paths: string[], destDir: string): Promise<FileNode[]> {
+  const dest = normalizePath(destDir)
+  await projectRootFor(dest)
+  const destStat = await fs.stat(dest)
+  if (!destStat.isDirectory()) throw new Error('目标不是文件夹')
+  const unique = Array.from(
+    new Set(
+      paths
+        .filter((item) => typeof item === 'string' && item.trim())
+        .map((item) => normalizePath(item))
+    )
+  )
+  if (unique.length === 0) throw new Error('没有可粘贴的文件')
+  const created: FileNode[] = []
+  try {
+    for (const source of unique) {
+      const sameParent = path.dirname(source).toLowerCase() === dest.toLowerCase()
+      created.push(await copyEntryToDir(source, dest, sameParent))
+    }
+    return created
+  } catch (error) {
+    for (const node of created.reverse()) {
+      await fs.rm(node.path, { recursive: true, force: true }).catch(() => undefined)
+    }
+    throw error
+  }
+}
+
+export async function importPaths(
+  paths: string[],
+  destDir: string,
+  mode: TransferMode = 'auto'
+): Promise<ImportPathsResult> {
+  const dest = normalizePath(destDir)
+  await projectRootFor(dest)
+  const destStat = await fs.stat(dest)
+  if (!destStat.isDirectory()) throw new Error('目标不是文件夹')
+  const unique = Array.from(
+    new Set(
+      paths
+        .filter((item) => typeof item === 'string' && item.trim())
+        .map((item) => normalizePath(item))
+    )
+  )
+  const result: ImportPathsResult = { nodes: [], copied: 0, moved: 0, skipped: 0, errors: [] }
+  const seen = new Set<string>()
+  for (const source of unique) {
+    if (seen.has(source.toLowerCase())) continue
+    seen.add(source.toLowerCase())
+    try {
+      const stat = await fs.stat(source)
+      const isDirectory = stat.isDirectory()
+      if (isDirectory && isPathInside(dest, source)) {
+        throw new Error(`不能把文件夹「${path.basename(source)}」放到它自己里面`)
+      }
+      const resolvedMode: 'copy' | 'move' =
+        mode === 'copy' || mode === 'move'
+          ? mode
+          : path.parse(source).root.toLowerCase() === path.parse(dest).root.toLowerCase()
+            ? 'move'
+            : 'copy'
+      if (resolvedMode === 'move') {
+        if (path.dirname(source).toLowerCase() === dest.toLowerCase()) {
+          result.skipped += 1
+          continue
+        }
+        const target = await uniquePathInDir(dest, path.basename(source), isDirectory)
+        try {
+          await fs.rename(source, target)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
+          await copyEntryRaw(source, target, isDirectory)
+          await fs.rm(source, { recursive: true, force: true })
+        }
+        result.nodes.push(await toNode(target, dest))
+        result.moved += 1
+      } else {
+        const sameParent = path.dirname(source).toLowerCase() === dest.toLowerCase()
+        result.nodes.push(await copyEntryToDir(source, dest, sameParent))
+        result.copied += 1
+      }
+    } catch (error) {
+      result.skipped += 1
+      result.errors?.push(
+        `${path.basename(source)}：${error instanceof Error ? error.message : String(error)}`
+      )
+    }
+  }
+  result.skipped += unique.length - seen.size
+  if (result.nodes.length === 0 && result.errors && result.errors.length > 0) {
+    throw new Error(result.errors[0])
+  }
+  return result
 }
 
 export async function compressNode(targetPath: string): Promise<FileNode> {
@@ -368,7 +537,7 @@ export async function moveNode(targetPath: string, destDir: string): Promise<Fil
     await fs.rename(target, next)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error
-    await fs.cp(target, next, { recursive: true, errorOnExist: true })
+    await fs.cp(target, next, { recursive: true, force: false, errorOnExist: true })
     await shell.trashItem(target)
   }
   return toNode(next, dest)

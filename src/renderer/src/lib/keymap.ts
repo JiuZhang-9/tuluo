@@ -290,6 +290,48 @@ export const COMMANDS: CommandDef[] = [
         .setProjectTab(tab as 'canvas' | 'tasks' | 'reviews' | 'timeline' | 'info' | 'bookmarks')
   })),
   {
+    id: 'tab.next',
+    title: '切换到下一个项目标签页',
+    group: '项目',
+    keys: ['Mod+Tab'],
+    aliases: ['下一个标签', 'next tab', '切换项目'],
+    scope: 'global',
+    allowInInput: true,
+    when: () => useAppStore.getState().tabs.length > 1,
+    run: () => useAppStore.getState().cycleTab(1)
+  },
+  {
+    id: 'tab.prev',
+    title: '切换到上一个项目标签页',
+    group: '项目',
+    keys: ['Mod+Shift+Tab'],
+    aliases: ['上一个标签', 'previous tab', '切换项目'],
+    scope: 'global',
+    allowInInput: true,
+    when: () => useAppStore.getState().tabs.length > 1,
+    run: () => useAppStore.getState().cycleTab(-1)
+  },
+  {
+    id: 'tab.close',
+    title: '关闭当前项目标签页',
+    group: '项目',
+    keys: ['Mod+KeyW'],
+    aliases: ['关闭标签', 'close tab'],
+    scope: 'global',
+    allowInInput: true,
+    when: () => {
+      const state = useAppStore.getState()
+      return Boolean(
+        state.currentProjectId &&
+          state.tabs.some((tab) => tab.projectId === state.currentProjectId)
+      )
+    },
+    run: () => {
+      const state = useAppStore.getState()
+      if (state.currentProjectId) void state.closeTab(state.currentProjectId)
+    }
+  },
+  {
     id: 'project.search.focus',
     title: '搜索项目文件',
     group: '项目',
@@ -517,15 +559,43 @@ export const COMMANDS: CommandDef[] = [
     }
   },
   {
+    id: 'project.copy',
+    title: '复制选中项',
+    group: '项目',
+    keys: ['Mod+KeyC'],
+    aliases: ['复制', 'copy', '剪贴板'],
+    scope: 'project',
+    when: inCanvas
+  },
+  {
+    id: 'project.paste',
+    title: '粘贴',
+    group: '项目',
+    keys: ['Mod+KeyV'],
+    aliases: ['粘贴', 'paste', '剪贴板'],
+    scope: 'project',
+    when: inCanvas
+  },
+  {
+    id: 'project.copyPaths',
+    title: '复制选中项路径',
+    group: '项目',
+    keys: ['Shift+KeyC'],
+    aliases: ['复制路径', '路径', 'copy path', 'path'],
+    scope: 'project',
+    allowOnInteractive: true,
+    when: inCanvas
+  },
+  {
     id: 'project.duplicate',
-    title: '创建选中项副本',
+    title: '原地创建副本',
     group: '项目',
     keys: ['Mod+KeyD'],
     aliases: ['副本', '复制', 'duplicate', 'copy'],
     scope: 'project',
     when: inCanvas,
-    enabled: () => useAppStore.getState().selectedPaths.length === 1,
-    disabledReason: () => '请先在画布中选中 1 个项目'
+    enabled: () => useAppStore.getState().selectedPaths.length > 0,
+    disabledReason: () => '请先在画布中选中文件或文件夹'
   },
 
   // ---------- 任务 / 审查 / 时间线（上下文新建） ----------

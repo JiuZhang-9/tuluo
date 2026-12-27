@@ -237,7 +237,7 @@ export function CanvasContextMenu({
         ))}
         {availableTools.length === 0 ? (
           <div className="context-hint">
-            还没有手动添加的程序。可在「设置 → 右键菜单」中添加常用软件。
+            还没有启用的程序。可在「设置 → 右键菜单」一键启用记事本 / VS Code / 浏览器，或手动添加其他程序。
           </div>
         ) : null}
         <div className="context-sep" />

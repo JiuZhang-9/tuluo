@@ -152,6 +152,14 @@ export interface ContextMenuItem {
   target: ContextMenuItemTarget
 }
 
+export interface ContextMenuPreset {
+  id: string
+  label: string
+  description: string
+  program: string
+  target: ContextMenuItemTarget
+}
+
 export interface AppClientSettings {
   minimizeToTray: boolean
   lanAnnounce: boolean
@@ -164,6 +172,16 @@ export interface LanAnnouncement {
   body: string
   fromName: string
   ts: number
+}
+
+export type TransferMode = 'copy' | 'move' | 'auto'
+
+export interface ImportPathsResult {
+  nodes: FileNode[]
+  copied: number
+  moved: number
+  skipped: number
+  errors?: string[]
 }
 
 export interface ShellVerb {

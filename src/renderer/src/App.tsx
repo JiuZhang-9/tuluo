@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Rail } from './components/Rail'
 import { TopBar } from './components/TopBar'
+import { ProjectTabs } from './components/ProjectTabs'
 import { Toast } from './components/Toast'
 import { CommandPalette } from './components/CommandPalette'
 import { ShortcutHelp } from './components/ShortcutHelp'
@@ -48,6 +49,19 @@ export default function App(): React.JSX.Element {
   }, [])
 
   useEffect(() => {
+    const preventFileDrop = (event: DragEvent): void => {
+      if (!event.dataTransfer || !Array.from(event.dataTransfer.types).includes('Files')) return
+      event.preventDefault()
+    }
+    window.addEventListener('dragover', preventFileDrop)
+    window.addEventListener('drop', preventFileDrop)
+    return () => {
+      window.removeEventListener('dragover', preventFileDrop)
+      window.removeEventListener('drop', preventFileDrop)
+    }
+  }, [])
+
+  useEffect(() => {
     return window.tuluo.onLanAnnouncement((announcement) => {
       const from = announcement.fromName ? `${announcement.fromName}：` : ''
       const title = announcement.title
@@ -91,6 +105,7 @@ export default function App(): React.JSX.Element {
   return (
     <div className="app-shell">
       <TopBar />
+      <ProjectTabs />
       <div className="workspace">
         <Rail />
         <main

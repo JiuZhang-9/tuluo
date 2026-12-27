@@ -5,11 +5,13 @@ import type {
   CanvasNote,
   CreateItemKind,
   FileNode,
+  ImportPathsResult,
   NodeKind,
   NodeMeta,
   Project,
   ProjectData,
   ScanResult,
+  TransferMode,
   TrashEntry,
   UpdateStatus
 } from '@shared/types'
@@ -17,6 +19,7 @@ import { emptyProjectData } from '@shared/types'
 import { errorText, parentDirectories } from './lib/format'
 import { migrateNodesMeta } from './lib/nodeMeta'
 import { MAP_PAGE_SIZE, pageCount } from './lib/pagination'
+import { topLevelNodes } from './lib/selection'
 
 export { MAP_PAGE_SIZE } from './lib/pagination'
 
@@ -180,10 +183,171 @@ interface UndoAction {
   redo: () => Promise<void>
 }
 
+export interface ProjectWorkspaceSnapshot {
+  rootNode: FileNode | null
+  childrenByDir: Record<string, FileNode[]>
+  dirPaging: Record<string, DirPaging>
+  dirPages: Record<string, number>
+  dirPageCache: Record<string, DirPageCache>
+  dirFilters: Record<string, DirFilterState>
+  pinnedByDir: Record<string, FileNode[]>
+  selectionExtraNodes: Record<string, FileNode>
+  expandedDirs: Record<string, true>
+  selectedPath: string | null
+  selectedPaths: string[]
+  selectionAnchor: string | null
+  previewNode: FileNode | null
+  folderDetail: FileNode | null
+  focusPath: string | null
+  focusDir: string | null
+  projectData: ProjectData | null
+  projectTab: ProjectTab
+  searchQuery: string
+  searchResults: FileNode[]
+  searchTruncated: boolean
+  undoStack: UndoAction[]
+  redoStack: UndoAction[]
+}
+
+export interface ProjectTabEntry {
+  projectId: string
+  loaded: boolean
+  snapshot: ProjectWorkspaceSnapshot | null
+}
+
+const MAX_OPEN_TABS = 8
+const TABS_STORAGE_KEY = 'tuluo.projectTabs.v1'
+
+function readPersistedTabs(): { ids: string[]; activeId: string | null; view: ViewName } | null {
+  try {
+    const raw = window.localStorage.getItem(TABS_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object') return null
+    const value = parsed as Record<string, unknown>
+    const ids = Array.isArray(value.ids)
+      ? value.ids.filter((id): id is string => typeof id === 'string')
+      : []
+    return {
+      ids,
+      activeId: typeof value.activeId === 'string' ? value.activeId : null,
+      view: typeof value.view === 'string' ? (value.view as ViewName) : 'home'
+    }
+  } catch {
+    return null
+  }
+}
+
+function writePersistedTabs(state: Pick<AppState, 'tabs' | 'currentProjectId' | 'view'>): void {
+  try {
+    window.localStorage.setItem(
+      TABS_STORAGE_KEY,
+      JSON.stringify({
+        ids: state.tabs.map((tab) => tab.projectId),
+        activeId: state.currentProjectId,
+        view: state.view
+      })
+    )
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function captureWorkspace(state: AppState): ProjectWorkspaceSnapshot {
+  return {
+    rootNode: state.rootNode,
+    childrenByDir: state.childrenByDir,
+    dirPaging: state.dirPaging,
+    dirPages: state.dirPages,
+    dirPageCache: state.dirPageCache,
+    dirFilters: state.dirFilters,
+    pinnedByDir: state.pinnedByDir,
+    selectionExtraNodes: state.selectionExtraNodes,
+    expandedDirs: state.expandedDirs,
+    selectedPath: state.selectedPath,
+    selectedPaths: state.selectedPaths,
+    selectionAnchor: state.selectionAnchor,
+    previewNode: state.previewNode,
+    folderDetail: state.folderDetail,
+    focusPath: state.focusPath,
+    focusDir: state.focusDir,
+    projectData: state.projectData,
+    projectTab: state.projectTab,
+    searchQuery: state.searchQuery,
+    searchResults: state.searchResults,
+    searchTruncated: state.searchTruncated,
+    undoStack: state.undoStack,
+    redoStack: state.redoStack
+  }
+}
+
+function saveActiveTabEntries(state: AppState): ProjectTabEntry[] {
+  if (!state.currentProjectId) return state.tabs
+  const activeId = state.currentProjectId
+  if (!state.tabs.some((tab) => tab.projectId === activeId)) return state.tabs
+  return state.tabs.map((tab) => {
+    if (tab.projectId !== activeId) return tab
+    if (state.projectLoading) return { projectId: activeId, loaded: false, snapshot: null }
+    return { projectId: activeId, loaded: true, snapshot: captureWorkspace(state) }
+  })
+}
+
+function restoreSnapshotPatch(snapshot: ProjectWorkspaceSnapshot): Partial<AppState> {
+  return {
+    ...snapshot,
+    dirPageLoading: {},
+    loadingDirs: {},
+    loadingMoreDirs: {},
+    projectLoading: false,
+    searching: false
+  }
+}
+
+function emptyWorkspacePatch(): Partial<AppState> {
+  return {
+    currentProjectId: null,
+    rootNode: null,
+    childrenByDir: {},
+    dirPaging: {},
+    dirPages: {},
+    dirPageCache: {},
+    dirPageLoading: {},
+    dirFilters: {},
+    pinnedByDir: {},
+    selectionExtraNodes: {},
+    expandedDirs: {},
+    loadingDirs: {},
+    loadingMoreDirs: {},
+    selectedPath: null,
+    selectedPaths: [],
+    selectionAnchor: null,
+    previewNode: null,
+    folderDetail: null,
+    focusPath: null,
+    focusDir: null,
+    projectLoading: false,
+    searchQuery: '',
+    searchResults: [],
+    searchTruncated: false,
+    searching: false,
+    projectData: null,
+    projectTab: 'canvas',
+    undoStack: [],
+    redoStack: []
+  }
+}
+
+function resetWorkspaceState(): void {
+  searchToken += 1
+  pageRequestTokens.clear()
+  useAppStore.setState(emptyWorkspacePatch())
+}
+
 interface AppState {
   booted: boolean
   appInfo: AppInfo | null
   projects: Project[]
+  tabs: ProjectTabEntry[]
   view: ViewName
   currentProjectId: string | null
   rootNode: FileNode | null
@@ -219,11 +383,16 @@ interface AppState {
   projectTab: ProjectTab
   undoStack: UndoAction[]
   redoStack: UndoAction[]
+  /** Paths copied with Ctrl+C in the project canvas. */
+  fileClipboard: string[]
 
   bootstrap: () => Promise<void>
   refreshProjects: () => Promise<void>
   createProject: () => Promise<void>
   openProject: (id: string, options?: { tab?: ProjectTab }) => Promise<void>
+  switchTab: (id: string) => Promise<void>
+  closeTab: (id: string) => Promise<void>
+  cycleTab: (delta: number) => void
   refreshProject: () => Promise<boolean>
   closeProject: () => void
   removeProject: (id: string) => Promise<void>
@@ -280,6 +449,13 @@ interface AppState {
   createItemAt: (parentPath: string, kind: CreateItemKind) => Promise<FileNode | null>
   duplicateNode: (node: FileNode) => Promise<FileNode | null>
   compressNode: (node: FileNode) => Promise<FileNode | null>
+  copySelectedToClipboard: () => number
+  pasteClipboard: () => Promise<FileNode[]>
+  importExternalPaths: (
+    paths: string[],
+    destDir: string,
+    mode: TransferMode
+  ) => Promise<ImportPathsResult | null>
   duplicateNodes: (nodes: FileNode[]) => Promise<FileNode[]>
   compressNodes: (nodes: FileNode[]) => Promise<FileNode[]>
   renameNodesBatch: (entries: BatchRenameEntry[]) => Promise<BatchRenameResult>
@@ -367,6 +543,28 @@ function flattenVisible(
   }
   walk(root)
   return result
+}
+
+function resolveSelectedNodes(state: AppState): FileNode[] {
+  const known = new Map<string, FileNode>()
+  const add = (node: FileNode | null | undefined): void => {
+    if (node) known.set(node.path, node)
+  }
+  add(state.rootNode)
+  for (const list of Object.values(state.childrenByDir)) for (const node of list) add(node)
+  for (const list of Object.values(state.pinnedByDir)) for (const node of list) add(node)
+  for (const cache of Object.values(state.dirPageCache)) for (const node of cache.items) add(node)
+  for (const node of Object.values(state.selectionExtraNodes)) add(node)
+  add(state.previewNode)
+  add(state.folderDetail)
+  const nodes = state.selectedPaths
+    .map((path) => known.get(path))
+    .filter((node): node is FileNode => Boolean(node))
+  return topLevelNodes(nodes)
+}
+
+function folderLabel(dirPath: string): string {
+  return dirPath.split(/[\\/]/).filter(Boolean).pop() ?? dirPath
 }
 
 function makeRootNode(project: Project): FileNode {
@@ -674,15 +872,39 @@ function pinNodeInDir(dirPath: string, node: FileNode): void {  useAppStore.setS
   })
 }
 
+let pendingExpandedPersist: { projectId: string; expandedPaths: string[] } | null = null
+
 function schedulePersist(): void {
+  const { currentProjectId, expandedDirs } = useAppStore.getState()
+  if (!currentProjectId) return
+  pendingExpandedPersist = {
+    projectId: currentProjectId,
+    expandedPaths: Object.keys(expandedDirs)
+  }
   if (persistTimer) clearTimeout(persistTimer)
   persistTimer = setTimeout(() => {
-    const { currentProjectId, expandedDirs } = useAppStore.getState()
-    if (!currentProjectId) return
+    persistTimer = null
+    const pending = pendingExpandedPersist
+    pendingExpandedPersist = null
+    if (!pending) return
     void api
-      .updateProject(currentProjectId, { expandedPaths: Object.keys(expandedDirs) })
+      .updateProject(pending.projectId, { expandedPaths: pending.expandedPaths })
       .catch(() => undefined)
   }, 600)
+}
+
+function flushExpandedPersist(): Promise<void> {
+  if (persistTimer) {
+    clearTimeout(persistTimer)
+    persistTimer = null
+  }
+  const pending = pendingExpandedPersist
+  pendingExpandedPersist = null
+  if (!pending) return Promise.resolve()
+  return api
+    .updateProject(pending.projectId, { expandedPaths: pending.expandedPaths })
+    .then(() => undefined)
+    .catch(() => undefined)
 }
 
 async function persistExpandedFor(projectId: string): Promise<void> {
@@ -765,6 +987,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   booted: false,
   appInfo: null,
   projects: [],
+  tabs: [],
   view: 'home',
   currentProjectId: null,
   rootNode: null,
@@ -811,12 +1034,29 @@ export const useAppStore = create<AppState>()((set, get) => ({
   projectTab: 'canvas',
   undoStack: [],
   redoStack: [],
+  fileClipboard: [],
 
   bootstrap: async () => {
     if (get().booted) return
+    let restoreTabId: string | null = null
     try {
       const [appInfo, projects] = await Promise.all([api.info(), api.listProjects()])
-      set({ appInfo, projects, booted: true })
+      const persisted = readPersistedTabs()
+      const tabs: ProjectTabEntry[] = []
+      if (persisted) {
+        for (const id of persisted.ids) {
+          if (tabs.some((tab) => tab.projectId === id)) continue
+          if (!projects.some((project) => project.id === id)) continue
+          tabs.push({ projectId: id, loaded: false, snapshot: null })
+          if (tabs.length >= MAX_OPEN_TABS) break
+        }
+        if (persisted.view === 'project' && tabs.length > 0) {
+          restoreTabId =
+            tabs.find((tab) => tab.projectId === persisted.activeId)?.projectId ??
+            tabs[0].projectId
+        }
+      }
+      set({ appInfo, projects, booted: true, tabs })
     } catch (error) {
       set({ booted: true })
       get().notify('error', `启动失败：${errorText(error)}`)
@@ -859,6 +1099,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         }
       })
     }
+    if (restoreTabId) void get().switchTab(restoreTabId)
   },
 
   refreshProjects: async () => {
@@ -885,126 +1126,125 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   openProject: async (id, options) => {
-    const project = get().projects.find((p) => p.id === id)
+    const state = get()
+    const project = state.projects.find((p) => p.id === id)
     if (!project) {
       get().notify('error', '项目不存在')
       return
     }
-
-    const previousId = get().currentProjectId
-    const sameProject = previousId === id
-    flushDataSave()
-    if (previousId && previousId !== id) {
-      void api.unwatchProject(previousId)
-    }
-
-    searchToken += 1
-    pageRequestTokens.clear()
-    set({
-      currentProjectId: id,
-      view: 'project',
-      rootNode: makeRootNode(project),
-      childrenByDir: {},
-      dirPaging: {},
-      dirPages: {},
-      dirPageCache: {},
-      dirPageLoading: {},
-      dirFilters: {},
-      pinnedByDir: {},
-      selectionExtraNodes: {},
-      expandedDirs: { [project.rootPath]: true },
-      loadingDirs: {},
-      loadingMoreDirs: {},
-      selectedPath: null,
-      selectedPaths: [],
-      selectionAnchor: null,
-      previewNode: null,
-      folderDetail: null,
-      focusPath: null,
-      focusDir: null,
-      projectLoading: true,
-      searchQuery: '',
-      searchResults: [],
-      searchTruncated: false,
-      searching: false,
-      projectData: null,
-      projectTab: options?.tab ?? readSavedProjectTab(id),
-      undoStack: sameProject ? get().undoStack : [],
-      redoStack: sameProject ? get().redoStack : []
-    })
-
-    await api.watchProject(id).catch(() => undefined)
-    void get().loadProjectData(id)
-
-    void api
-      .updateProject(id, { lastOpenedAt: Date.now() })
-      .then((updated) => {
-        set((state) => ({
-          projects: state.projects.map((p) => (p.id === id ? updated : p))
-        }))
-      })
-      .catch(() => undefined)
-
-    const root = get().rootNode
-    if (!root) {
-      if (get().currentProjectId === id) set({ projectLoading: false })
-      return
-    }
-
-    try {
-      try {
-        const result = await api.scan(id, root.path, { offset: 0, limit: DIR_PAGE_SIZE })
-        if (get().currentProjectId !== id) return
-        set((state) => ({
-          childrenByDir: { ...state.childrenByDir, [root.path]: result.children },
-          dirPaging: { ...state.dirPaging, [root.path]: pagingFrom(result) }
-        }))
-        get().migrateNodeMeta(result.children)
-        if (result.truncated) {
-          get().notify('info', `项目根目录条目非常多，只读取前 ${result.total} 项`)
-        }
-      } catch (error) {
-        get().notify('error', `读取项目文件夹失败：${errorText(error)}`)
+    const existing = state.tabs.find((tab) => tab.projectId === id)
+    if (existing) {
+      if (state.currentProjectId === id) {
+        if (state.view !== 'project') set({ view: 'project' })
+        if (options?.tab) get().setProjectTab(options.tab)
         return
       }
-
-      const saved = project.expandedPaths
-        .filter((p) => p && p !== project.rootPath)
-        .sort((a, b) => a.split(/[\\/]/).length - b.split(/[\\/]/).length)
-        .slice(0, 120)
-
-      // Restore saved expanded folders a few at a time; sequential scans made
-      // projects with many expanded directories slow to open.
-      const queue = [...saved]
-      const restoreDir = async (): Promise<void> => {
-        while (queue.length > 0) {
-          if (get().currentProjectId !== id) return
-          const dirPath = queue.shift()
-          if (!dirPath) return
-          if (get().childrenByDir[dirPath]) {
-            set((state) => ({ expandedDirs: { ...state.expandedDirs, [dirPath]: true } }))
-            continue
-          }
-          try {
-            const result = await api.scan(id, dirPath, { offset: 0, limit: DIR_PAGE_SIZE })
-            if (get().currentProjectId !== id) return
-            set((state) => ({
-              childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
-              dirPaging: { ...state.dirPaging, [dirPath]: pagingFrom(result) },
-              expandedDirs: { ...state.expandedDirs, [dirPath]: true }
-            }))
-            get().migrateNodeMeta(result.children)
-          } catch {
-            // Folder may have been moved or deleted; skip it.
-          }
-        }
-      }
-      await Promise.all(
-        Array.from({ length: Math.min(6, queue.length) }, () => restoreDir())
-      )
-    } finally {
-      if (get().currentProjectId === id) set({ projectLoading: false })
+      await get().switchTab(id)
+      if (options?.tab) get().setProjectTab(options.tab)
+      return
     }
+    if (state.tabs.length >= MAX_OPEN_TABS) {
+      get().notify('info', `最多同时打开 ${MAX_OPEN_TABS} 个项目标签，请先关闭一个标签`)
+      return
+    }
+    const savedTabs = saveActiveTabEntries(state)
+    const tabs: ProjectTabEntry[] = [
+      ...savedTabs,
+      { projectId: id, loaded: true, snapshot: null }
+    ]
+    set({ tabs })
+    await loadProjectWorkspace(id, options)
+  },
+
+  switchTab: async (id) => {
+    const state = get()
+    const targetEntry = state.tabs.find((tab) => tab.projectId === id)
+    if (!targetEntry) return
+    if (state.currentProjectId === id) {
+      if (state.view !== 'project') set({ view: 'project' })
+      return
+    }
+    flushDataSave()
+    await flushExpandedPersist()
+    const savedTabs = saveActiveTabEntries(state).map((tab) =>
+      tab.projectId === id ? { projectId: id, loaded: true, snapshot: null } : tab
+    )
+    const previousId = state.currentProjectId
+    if (previousId) void api.unwatchProject(previousId)
+    searchToken += 1
+    pageRequestTokens.clear()
+    if (targetEntry.snapshot) {
+      const snapshot = targetEntry.snapshot
+      set({
+        tabs: savedTabs,
+        currentProjectId: id,
+        view: 'project',
+        ...restoreSnapshotPatch(snapshot)
+      })
+      void api.watchProject(id).catch(() => undefined)
+      const restored = get()
+      const rootPath = restored.rootNode?.path
+      if (rootPath && !restored.childrenByDir[rootPath]) void get().loadChildren(rootPath)
+      for (const dir of Object.keys(restored.expandedDirs)) {
+        if (dir !== rootPath && !restored.childrenByDir[dir]) void get().loadChildren(dir)
+      }
+      return
+    }
+    set({ tabs: savedTabs })
+    await loadProjectWorkspace(id)
+  },
+
+  closeTab: async (id) => {
+    const state = get()
+    const index = state.tabs.findIndex((tab) => tab.projectId === id)
+    if (index < 0) return
+    const remaining = state.tabs.filter((tab) => tab.projectId !== id)
+    const isActive = state.currentProjectId === id
+    if (!isActive) {
+      set({ tabs: remaining })
+      return
+    }
+    flushDataSave()
+    await flushExpandedPersist()
+    searchToken += 1
+    pageRequestTokens.clear()
+    void api.unwatchProject(id)
+    const nextTab = remaining[Math.min(index, remaining.length - 1)]
+    set({ tabs: remaining, ...emptyWorkspacePatch() })
+    if (state.view === 'project' && nextTab) {
+      await get().switchTab(nextTab.projectId)
+      return
+    }
+    if (state.view === 'project') set({ view: 'projects' })
+  },
+
+  cycleTab: (delta) => {
+    const state = get()
+    if (state.tabs.length === 0) return
+    const currentIndex = state.tabs.findIndex((tab) => tab.projectId === state.currentProjectId)
+    let nextIndex: number
+    if (currentIndex < 0) nextIndex = delta >= 0 ? 0 : state.tabs.length - 1
+    else nextIndex = (currentIndex + delta + state.tabs.length) % state.tabs.length
+    const target = state.tabs[nextIndex]
+    if (!target) return
+    if (target.projectId === state.currentProjectId) {
+      if (state.view !== 'project') set({ view: 'project' })
+      return
+    }
+    void get().switchTab(target.projectId)
+  },
+
+  closeProject: () => {
+    const state = get()
+    if (
+      state.currentProjectId &&
+      state.tabs.some((tab) => tab.projectId === state.currentProjectId)
+    ) {
+      void get().closeTab(state.currentProjectId)
+      return
+    }
+    resetWorkspaceState()
+    set({ view: 'projects' })
   },
 
   refreshProject: async () => {
@@ -1074,51 +1314,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
-  closeProject: () => {
-    searchToken += 1
-    pageRequestTokens.clear()
-    flushDataSave()
-    const projectId = get().currentProjectId
-    if (projectId) void api.unwatchProject(projectId)
-    set({
-      view: 'projects',
-      currentProjectId: null,
-      rootNode: null,
-      childrenByDir: {},
-      dirPaging: {},
-      dirPages: {},
-      dirPageCache: {},
-      dirPageLoading: {},
-      dirFilters: {},
-      pinnedByDir: {},
-      selectionExtraNodes: {},
-      expandedDirs: {},
-      loadingDirs: {},
-      loadingMoreDirs: {},
-      selectedPath: null,
-      selectedPaths: [],
-      selectionAnchor: null,
-      previewNode: null,
-      folderDetail: null,
-      focusPath: null,
-      focusDir: null,
-      projectLoading: false,
-      searchQuery: '',
-      searchResults: [],
-      searching: false,
-      projectData: null,
-      projectTab: 'canvas',
-      undoStack: [],
-      redoStack: []
-    })
-  },
-
   removeProject: async (id) => {
     try {
       await api.removeProject(id)
       const projects = await api.listProjects()
       set({ projects })
-      if (get().currentProjectId === id) get().closeProject()
+      if (get().tabs.some((tab) => tab.projectId === id)) {
+        await get().closeTab(id)
+      }
+      set((state) => ({
+        tabs: state.tabs.filter((tab) => state.projects.some((p) => p.id === tab.projectId))
+      }))
       get().notify('success', '已从图络移除项目，原文件夹不受影响')
     } catch (error) {
       get().notify('error', errorText(error))
@@ -2254,6 +2460,125 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
+  copySelectedToClipboard: () => {
+    const state = get()
+    const nodes = resolveSelectedNodes(state).filter(
+      (node) => node.path !== state.rootNode?.path
+    )
+    if (nodes.length === 0) return 0
+    const paths = nodes.map((node) => node.path)
+    set({ fileClipboard: paths })
+    get().notify('success', `已复制 ${paths.length} 项，按 Ctrl+V 粘贴`)
+    return paths.length
+  },
+
+  pasteClipboard: async () => {
+    const state = get()
+    const projectId = state.currentProjectId
+    if (!projectId || !state.rootNode || state.fileClipboard.length === 0) return []
+    const selected = resolveSelectedNodes(state)
+    let destDir = state.focusDir ?? state.rootNode.path
+    if (selected.length === 1 && selected[0].path !== state.rootNode.path) {
+      destDir = selected[0].isDirectory ? selected[0].path : selected[0].parentPath
+    }
+    try {
+      const created = await api.copyPaths(state.fileClipboard, destDir)
+      if (get().currentProjectId !== projectId) return []
+      await get().reloadDir(destDir)
+      if (created.length <= MAP_PAGE_SIZE) {
+        for (const item of created) pinNodeInDir(destDir, item)
+      }
+      const extra: Record<string, FileNode> = {}
+      for (const item of created) extra[item.path] = item
+      set({
+        selectedPaths: created.map((item) => item.path),
+        selectedPath: created[created.length - 1]?.path ?? null,
+        selectionAnchor: created[0]?.path ?? null,
+        previewNode: null,
+        folderDetail: null,
+        selectionExtraNodes: extra
+      })
+      get().migrateNodeMeta(created)
+      const createdPaths = created.map((item) => item.path)
+      let trashIds: string[] = []
+      get().pushUndo({
+        label: `粘贴 ${created.length} 项`,
+        undo: async () => {
+          const entries = await api.moveToTrash(projectId, createdPaths)
+          trashIds = entries.map((entry) => entry.id)
+          await get().reloadDir(destDir)
+        },
+        redo: async () => {
+          for (const id of trashIds) await api.restoreTrash(id)
+          await get().reloadDir(destDir)
+        }
+      })
+      get().notify(
+        'success',
+        `已粘贴 ${created.length} 项到「${folderLabel(destDir)}」`
+      )
+      return created
+    } catch (error) {
+      get().notify('error', `粘贴失败：${errorText(error)}`)
+      return []
+    }
+  },
+
+  importExternalPaths: async (paths, destDir, mode) => {
+    const state = get()
+    const projectId = state.currentProjectId
+    if (!projectId || !state.rootNode || paths.length === 0) return null
+    try {
+      const result = await api.importPaths(paths, destDir, mode)
+      if (get().currentProjectId !== projectId) return null
+      const rootPath = get().rootNode?.path ?? state.rootNode.path
+      const dirs = new Set<string>([destDir])
+      for (const source of paths) {
+        const parent = dirName(source)
+        if (isUnder(parent, rootPath) && get().childrenByDir[parent]) dirs.add(parent)
+      }
+      for (const dir of dirs) await get().reloadDir(dir)
+      const created = result.nodes
+      if (created.length > 0 && created.length <= MAP_PAGE_SIZE) {
+        for (const item of created) pinNodeInDir(destDir, item)
+      }
+      if (created.length > 0) {
+        const extra: Record<string, FileNode> = {}
+        for (const item of created) extra[item.path] = item
+        set({
+          selectedPaths: created.map((item) => item.path),
+          selectedPath: created[created.length - 1]?.path ?? null,
+          selectionAnchor: created[0]?.path ?? null,
+          previewNode: null,
+          folderDetail: null,
+          selectionExtraNodes: extra
+        })
+        get().migrateNodeMeta(created)
+      }
+      const folder = folderLabel(destDir)
+      const skippedPart = result.skipped > 0 ? `，跳过 ${result.skipped} 项` : ''
+      if (result.moved > 0 && result.copied === 0) {
+        get().notify('success', `已移动 ${result.moved} 项到「${folder}」${skippedPart}`)
+      } else if (result.copied > 0 && result.moved === 0) {
+        get().notify('success', `已复制 ${result.copied} 项到「${folder}」${skippedPart}`)
+      } else if (result.copied > 0 || result.moved > 0) {
+        get().notify(
+          'success',
+          `已复制 ${result.copied} 项、移动 ${result.moved} 项到「${folder}」${skippedPart}`
+        )
+      } else {
+        get().notify('info', `这些项目已经在「${folder}」中，没有变动`)
+      }
+      if (result.errors && result.errors.length > 0) {
+        get().notify('info', `部分项目未导入：${result.errors[0]}`)
+      }
+      return result
+    } catch (error) {
+      get().notify('error', `拖入失败：${errorText(error)}`)
+      return null
+    }
+  },
+
   duplicateNodes: async (nodes) => runBatchCreate('duplicate', nodes),
 
   compressNodes: async (nodes) => runBatchCreate('compress', nodes),
@@ -2639,3 +2964,138 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ canvasRestoreViewport: enabled })
   }
 }))
+
+async function loadProjectWorkspace(
+  id: string,
+  options?: { tab?: ProjectTab }
+): Promise<void> {
+  const get = useAppStore.getState
+  const set = useAppStore.setState
+  const project = get().projects.find((p) => p.id === id)
+  if (!project) {
+    get().notify('error', '项目不存在')
+    return
+  }
+  const previousId = get().currentProjectId
+  flushDataSave()
+  await flushExpandedPersist()
+  if (previousId && previousId !== id) {
+    void api.unwatchProject(previousId)
+  }
+  searchToken += 1
+  pageRequestTokens.clear()
+  set({
+    currentProjectId: id,
+    view: 'project',
+    rootNode: makeRootNode(project),
+    childrenByDir: {},
+    dirPaging: {},
+    dirPages: {},
+    dirPageCache: {},
+    dirPageLoading: {},
+    dirFilters: {},
+    pinnedByDir: {},
+    selectionExtraNodes: {},
+    expandedDirs: { [project.rootPath]: true },
+    loadingDirs: {},
+    loadingMoreDirs: {},
+    selectedPath: null,
+    selectedPaths: [],
+    selectionAnchor: null,
+    previewNode: null,
+    folderDetail: null,
+    focusPath: null,
+    focusDir: null,
+    projectLoading: true,
+    searchQuery: '',
+    searchResults: [],
+    searchTruncated: false,
+    searching: false,
+    projectData: null,
+    projectTab: options?.tab ?? readSavedProjectTab(id),
+    undoStack: [],
+    redoStack: []
+  })
+
+  await api.watchProject(id).catch(() => undefined)
+  void get().loadProjectData(id)
+
+  void api
+    .updateProject(id, { lastOpenedAt: Date.now() })
+    .then((updated) => {
+      set((state) => ({
+        projects: state.projects.map((p) => (p.id === id ? updated : p))
+      }))
+    })
+    .catch(() => undefined)
+
+  const root = get().rootNode
+  if (!root) {
+    if (get().currentProjectId === id) set({ projectLoading: false })
+    return
+  }
+
+  try {
+    try {
+      const result = await api.scan(id, root.path, { offset: 0, limit: DIR_PAGE_SIZE })
+      if (get().currentProjectId !== id) return
+      set((state) => ({
+        childrenByDir: { ...state.childrenByDir, [root.path]: result.children },
+        dirPaging: { ...state.dirPaging, [root.path]: pagingFrom(result) }
+      }))
+      get().migrateNodeMeta(result.children)
+      if (result.truncated) {
+        get().notify('info', `项目根目录条目非常多，只读取前 ${result.total} 项`)
+      }
+    } catch (error) {
+      get().notify('error', `读取项目文件夹失败：${errorText(error)}`)
+      return
+    }
+
+    const saved = project.expandedPaths
+      .filter((p) => p && p !== project.rootPath)
+      .sort((a, b) => a.split(/[\\/]/).length - b.split(/[\\/]/).length)
+      .slice(0, 120)
+
+    const queue = [...saved]
+    const restoreDir = async (): Promise<void> => {
+      while (queue.length > 0) {
+        if (get().currentProjectId !== id) return
+        const dirPath = queue.shift()
+        if (!dirPath) return
+        if (get().childrenByDir[dirPath]) {
+          set((state) => ({ expandedDirs: { ...state.expandedDirs, [dirPath]: true } }))
+          continue
+        }
+        try {
+          const result = await api.scan(id, dirPath, { offset: 0, limit: DIR_PAGE_SIZE })
+          if (get().currentProjectId !== id) return
+          set((state) => ({
+            childrenByDir: { ...state.childrenByDir, [dirPath]: result.children },
+            dirPaging: { ...state.dirPaging, [dirPath]: pagingFrom(result) },
+            expandedDirs: { ...state.expandedDirs, [dirPath]: true }
+          }))
+          get().migrateNodeMeta(result.children)
+        } catch {
+          // Folder may have been moved or deleted; skip it.
+        }
+      }
+    }
+    await Promise.all(
+      Array.from({ length: Math.min(6, queue.length) }, () => restoreDir())
+    )
+  } finally {
+    if (get().currentProjectId === id) set({ projectLoading: false })
+  }
+}
+
+useAppStore.subscribe((state, previous) => {
+  if (
+    state.tabs === previous.tabs &&
+    state.currentProjectId === previous.currentProjectId &&
+    state.view === previous.view
+  ) {
+    return
+  }
+  writePersistedTabs(state)
+})

@@ -21,9 +21,11 @@ import { listKnowledge, removeKnowledgePage, saveKnowledgePage } from './knowled
 import {
   batchRenameNodes,
   compressNode,
+  copyPaths,
   createFolder,
   createItem,
   duplicateNode,
+  importPaths,
   moveNode,
   renameNode,
   trashNodes
@@ -55,6 +57,7 @@ import { configureSync, disconnectSync, getSyncStatus, runSync } from './sync'
 import { emptyTrash, listTrash, moveToTrash, restoreTrash } from './trash'
 import { listArchive } from './archive'
 import { getSettings, updateSettings } from './settings'
+import { detectContextPresets } from './context-tools'
 import { setMinimizeToTray } from './tray'
 import { sendLanAnnouncement, setLanAnnounceEnabled } from './lan-announce'
 import { invokeShellVerb, listShellVerbs } from './shell-menu'
@@ -416,6 +419,32 @@ export function registerIpc(): void {
   )
   ipcMain.handle('fs:duplicate', async (_event, targetPath: string) => duplicateNode(targetPath))
   ipcMain.handle('fs:compress', async (_event, targetPath: string) => compressNode(targetPath))
+  ipcMain.handle('fs:copyPaths', async (_event, paths: string[], destDir: string) => {
+    if (!Array.isArray(paths)) throw new Error('参数无效')
+    return copyPaths(paths, destDir)
+  })
+  ipcMain.handle(
+    'fs:importPaths',
+    async (_event, paths: string[], destDir: string, mode: 'copy' | 'move' | 'auto') => {
+      if (!Array.isArray(paths)) throw new Error('参数无效')
+      return importPaths(paths, destDir, mode)
+    }
+  )
+  ipcMain.handle('file:startDrag', async (event, paths: string[]) => {
+    if (!Array.isArray(paths) || paths.length === 0) throw new Error('没有可拖出的文件')
+    const allowed: string[] = []
+    for (const item of paths.slice(0, 500)) {
+      if (typeof item !== 'string' || !item.trim()) continue
+      const target = await assertAllowed(item)
+      if (!existsSync(target)) continue
+      if (!allowed.includes(target)) allowed.push(target)
+    }
+    if (allowed.length === 0) throw new Error('没有可拖出的文件')
+    const icon = app.isPackaged
+      ? path.join(process.resourcesPath, 'icon.png')
+      : path.join(app.getAppPath(), 'build', 'icon.png')
+    event.sender.startDrag({ file: allowed[0], files: allowed, icon })
+  })
   ipcMain.handle('file:openWith', async (_event, targetPath: string) => {
     const target = await assertAllowed(targetPath)
     const stat = await fs.stat(target)
@@ -437,6 +466,7 @@ export function registerIpc(): void {
     })
     child.unref()
   })
+  ipcMain.handle('context-menu:presets', () => detectContextPresets())
   ipcMain.handle('file:openWithMenuItem', async (_event, filePath: string, itemId: string) => {
     if (typeof itemId !== 'string' || !itemId.trim()) throw new Error('参数无效')
     const target = await assertAllowed(filePath)

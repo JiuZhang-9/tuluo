@@ -1,10 +1,15 @@
 import { useMemo, useState } from 'react'
 import type { FileNode } from '@shared/types'
+import { formatBytes } from '../lib/format'
 import { metaForNode } from '../lib/nodeMeta'
 import { useCommandHandler } from '../lib/keymap'
 import { topLevelNodes } from '../lib/selection'
 import { useAppStore } from '../store'
 import { ConfirmDialog, PromptDialog } from './Dialog'
+
+/** Ctrl+D confirm thresholds: folders, large files, or many items. */
+const DUPLICATE_CONFIRM_BYTES = 100 * 1024 * 1024
+const DUPLICATE_CONFIRM_COUNT = 10
 
 function flatten(
   root: FileNode,
@@ -35,10 +40,13 @@ export function ProjectShortcuts(): React.JSX.Element {
   const trashNodes = useAppStore((s) => s.trashNodes)
   const renameNodeTo = useAppStore((s) => s.renameNodeTo)
   const duplicateNode = useAppStore((s) => s.duplicateNode)
+  const duplicateNodes = useAppStore((s) => s.duplicateNodes)
+  const notify = useAppStore((s) => s.notify)
   const setNodeMeta = useAppStore((s) => s.setNodeMeta)
   const [renameTarget, setRenameTarget] = useState<FileNode | null>(null)
   const [noteTarget, setNoteTarget] = useState<FileNode | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [duplicateConfirm, setDuplicateConfirm] = useState<FileNode[] | null>(null)
 
   const selectedNodes = useMemo(() => {
     if (!rootNode) return []
@@ -75,9 +83,49 @@ export function ProjectShortcuts(): React.JSX.Element {
     if (file) previewFile(file, { keepSelection: true })
   })
 
+  const runDuplicate = (nodes: FileNode[]): void => {
+    if (nodes.length === 0) return
+    if (nodes.length === 1) void duplicateNode(nodes[0])
+    else void duplicateNodes(nodes)
+  }
+
   useCommandHandler('project.duplicate', () => {
-    const target = selectedNodes[0]
-    if (target) void duplicateNode(target)
+    if (selectedNodes.length === 0) return
+    const folderCount = selectedNodes.filter((node) => node.isDirectory).length
+    const fileCount = selectedNodes.length - folderCount
+    const totalBytes = selectedNodes.reduce(
+      (sum, node) => sum + (node.isDirectory ? 0 : node.size),
+      0
+    )
+    const needsConfirm =
+      folderCount > 0 ||
+      selectedNodes.length >= DUPLICATE_CONFIRM_COUNT ||
+      totalBytes >= DUPLICATE_CONFIRM_BYTES
+    if (needsConfirm) setDuplicateConfirm(selectedNodes)
+    else runDuplicate(selectedNodes)
+  })
+
+  useCommandHandler('project.copy', () => {
+    useAppStore.getState().copySelectedToClipboard()
+  })
+
+  useCommandHandler('project.paste', () => {
+    if (useAppStore.getState().fileClipboard.length === 0) return
+    void useAppStore.getState().pasteClipboard()
+  })
+
+  useCommandHandler('project.copyPaths', () => {
+    const paths =
+      selectedNodes.length > 0
+        ? selectedNodes.map((node) => node.path)
+        : [useAppStore.getState().focusDir ?? rootNode?.path].filter((value): value is string =>
+            Boolean(value)
+          )
+    if (paths.length === 0) return
+    void navigator.clipboard
+      .writeText(paths.join('\n'))
+      .then(() => notify('success', `已复制 ${paths.length} 条路径`))
+      .catch(() => notify('error', '复制路径失败'))
   })
 
   const note = noteTarget
@@ -110,6 +158,39 @@ export function ProjectShortcuts(): React.JSX.Element {
         onConfirm={(value) => {
           if (noteTarget) setNodeMeta(noteTarget, { note: value })
           setNoteTarget(null)
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(duplicateConfirm)}
+        title="创建副本"
+        message={(() => {
+          if (!duplicateConfirm) return ''
+          const folderCount = duplicateConfirm.filter((node) => node.isDirectory).length
+          const fileCount = duplicateConfirm.length - folderCount
+          const totalBytes = duplicateConfirm.reduce(
+            (sum, node) => sum + (node.isDirectory ? 0 : node.size),
+            0
+          )
+          const details: string[] = []
+          if (folderCount > 0) {
+            details.push(
+              `包含 ${folderCount} 个文件夹：会递归复制文件夹里的全部内容${
+                fileCount > 0 ? `，另有 ${fileCount} 个文件` : ''
+              }，文件夹内部大小不会预先统计。`
+            )
+          } else {
+            details.push(
+              `将复制 ${fileCount} 个文件，总大小约 ${formatBytes(totalBytes)}。`
+            )
+          }
+          return `确定原地创建这 ${duplicateConfirm.length} 项的副本吗？\n\n${details.join('\n')}\n\n副本名称会追加「 - 副本」，可用 Ctrl+Z 撤销。`
+        })()}
+        confirmText="创建副本"
+        onClose={() => setDuplicateConfirm(null)}
+        onConfirm={() => {
+          const pending = duplicateConfirm
+          setDuplicateConfirm(null)
+          if (pending) runDuplicate(pending)
         }}
       />
       <ConfirmDialog

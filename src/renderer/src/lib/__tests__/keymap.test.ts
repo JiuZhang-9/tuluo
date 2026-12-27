@@ -92,6 +92,12 @@ describe('keymap registry', () => {
       'project.preview',
       'project.newFolder',
       'project.duplicate',
+      'project.copy',
+      'project.paste',
+      'project.copyPaths',
+      'tab.next',
+      'tab.prev',
+      'tab.close',
       'canvas.fit',
       'canvas.zoomReset',
       'canvas.panLeft',
@@ -117,6 +123,9 @@ describe('keymap registry', () => {
     expect(keymap.matchBinding('Mod+Shift+KeyF', keyEvent('f', 'KeyF', { ctrlKey: true }))).toBe(false)
     expect(keymap.matchBinding('Mod+Comma', keyEvent(',', 'Comma', { ctrlKey: true }))).toBe(true)
     expect(keymap.matchBinding('Shift+Digit1', keyEvent('!', 'Digit1', { shiftKey: true }))).toBe(true)
+    expect(keymap.matchBinding('Shift+KeyC', keyEvent('C', 'KeyC', { shiftKey: true }))).toBe(true)
+    expect(keymap.matchBinding('Mod+KeyC', keyEvent('C', 'KeyC', { ctrlKey: true }))).toBe(true)
+    expect(keymap.matchBinding('Mod+KeyV', keyEvent('v', 'KeyV', { ctrlKey: true }))).toBe(true)
     expect(keymap.matchBinding('Alt+ArrowLeft', keyEvent('ArrowLeft', 'ArrowLeft', { altKey: true }))).toBe(true)
     expect(keymap.matchBinding('Alt+ArrowLeft', keyEvent('ArrowLeft', 'ArrowLeft', { ctrlKey: true, altKey: true }))).toBe(false)
   })

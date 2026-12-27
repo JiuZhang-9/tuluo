@@ -4,10 +4,12 @@ import type {
   AppClientSettings,
   AppInfo,
   Contact,
+  ContextMenuPreset,
   CreateItemKind,
   DeliveryRecord,
   FileNode,
   FolderInfo,
+  ImportPathsResult,
   KnowledgePage,
   LanAnnouncement,
   LibraryItem,
@@ -60,6 +62,7 @@ export interface TuluoApi {
   shellVerbs: (filePath: string) => Promise<ShellVerb[]>
   shellInvokeVerb: (filePath: string, verb: string) => Promise<void>
   openWithMenuItem: (filePath: string, itemId: string) => Promise<void>
+  detectContextPresets: () => Promise<ContextMenuPreset[]>
   checkForUpdates: () => Promise<void>
   installUpdate: () => Promise<void>
   onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void
@@ -72,6 +75,14 @@ export interface TuluoApi {
   createItem: (parentPath: string, kind: CreateItemKind) => Promise<FileNode>
   duplicateNode: (targetPath: string) => Promise<FileNode>
   compressNode: (targetPath: string) => Promise<FileNode>
+  copyPaths: (paths: string[], destDir: string) => Promise<FileNode[]>
+  importPaths: (
+    paths: string[],
+    destDir: string,
+    mode: 'copy' | 'move' | 'auto'
+  ) => Promise<ImportPathsResult>
+  startDrag: (paths: string[]) => Promise<void>
+  getPathForFile: (file: unknown) => string
   openWith: (targetPath: string) => Promise<void>
   openTerminal: (dirPath: string) => Promise<void>
   renameNode: (targetPath: string, newName: string) => Promise<FileNode>
