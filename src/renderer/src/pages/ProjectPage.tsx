@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  Bookmark,
   CalendarRange,
   ClipboardCheck,
   FolderOpen,
@@ -25,13 +26,15 @@ import { TasksPanel } from './project/TasksPanel'
 import { ReviewsPanel } from './project/ReviewsPanel'
 import { TimelinePanel } from './project/TimelinePanel'
 import { ProjectInfoPanel } from './project/ProjectInfoPanel'
+import { BookmarksPanel } from './project/BookmarksPanel'
 
 const TABS: Array<{ id: ProjectTab; label: string; Icon: typeof LayoutGrid; key: string }> = [
   { id: 'canvas', label: '画布', Icon: LayoutGrid, key: 'Ctrl+1' },
   { id: 'tasks', label: '任务', Icon: ListTodo, key: 'Ctrl+2' },
   { id: 'reviews', label: '审查', Icon: ClipboardCheck, key: 'Ctrl+3' },
   { id: 'timeline', label: '时间轴', Icon: CalendarRange, key: 'Ctrl+4' },
-  { id: 'info', label: '信息', Icon: Info, key: 'Ctrl+5' }
+  { id: 'info', label: '信息', Icon: Info, key: 'Ctrl+5' },
+  { id: 'bookmarks', label: '书签', Icon: Bookmark, key: 'Ctrl+6' }
 ]
 
 export function ProjectPage(): React.JSX.Element {
@@ -134,6 +137,7 @@ export function ProjectPage(): React.JSX.Element {
   const hasInspector = Boolean(previewNode || folderDetail)
   const taskCount = projectData?.tasks.length ?? 0
   const reviewCount = projectData?.reviews.length ?? 0
+  const bookmarkCount = projectData?.bookmarks?.length ?? 0
 
   return (
     <div className="project-page">
@@ -157,6 +161,7 @@ export function ProjectPage(): React.JSX.Element {
                   <span className="tab-label">{tab.label}</span>
                   {tab.id === 'tasks' && taskCount > 0 ? <em>{taskCount}</em> : null}
                   {tab.id === 'reviews' && reviewCount > 0 ? <em>{reviewCount}</em> : null}
+                  {tab.id === 'bookmarks' && bookmarkCount > 0 ? <em>{bookmarkCount}</em> : null}
                 </button>
               )
             })}
@@ -278,6 +283,13 @@ export function ProjectPage(): React.JSX.Element {
             aria-hidden={projectTab !== 'info'}
           >
             <ProjectInfoPanel />
+          </div>
+          <div
+            className={`proj-tab-layer ${projectTab === 'bookmarks' ? 'active' : ''}`}
+            inert={projectTab !== 'bookmarks'}
+            aria-hidden={projectTab !== 'bookmarks'}
+          >
+            <BookmarksPanel />
           </div>
         </div>
       </div>

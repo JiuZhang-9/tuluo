@@ -85,6 +85,7 @@ describe('keymap registry', () => {
       'project.tab.canvas',
       'project.tab.tasks',
       'project.tab.info',
+      'project.tab.bookmarks',
       'project.rename',
       'project.delete',
       'project.note',

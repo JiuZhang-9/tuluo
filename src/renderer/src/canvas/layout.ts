@@ -127,8 +127,11 @@ export function buildLayout(
     return PAGER_GAP + PAGER_HEIGHT
   }
 
+  const hasFilterBar = (node: FileNode): boolean =>
+    isExpandedDir(node) && Object.prototype.hasOwnProperty.call(filterByDir, node.path)
+
   const filterHeightOf = (node: FileNode): number => {
-    if (!isExpandedDir(node)) return 0
+    if (!hasFilterBar(node)) return 0
     return FILTER_GAP + FILTER_HEIGHT
   }
 
@@ -160,7 +163,7 @@ export function buildLayout(
 
     if (children.length === 0) {
       centerY = top + block / 2
-      if (isExpandedDir(node)) {
+      if (hasFilterBar(node)) {
         const filterTop = top + block / 2 - FILTER_HEIGHT / 2
         const filter = filterByDir[node.path]
         filters.push({
@@ -203,17 +206,19 @@ export function buildLayout(
           loading: Boolean(pager.loading)
         })
       }
-      const filter = filterByDir[node.path]
-      filters.push({
-        dirPath: node.path,
-        x: xOfDepth(depth + 1),
-        y: cursor - V_GAP + pagerHeight + FILTER_GAP,
-        width: FILTER_WIDTH,
-        height: FILTER_HEIGHT,
-        active: filter?.key ?? null,
-        loading: Boolean(filter?.loading),
-        total: filter?.total ?? null
-      })
+      if (hasFilterBar(node)) {
+        const filter = filterByDir[node.path]
+        filters.push({
+          dirPath: node.path,
+          x: xOfDepth(depth + 1),
+          y: cursor - V_GAP + pagerHeight + FILTER_GAP,
+          width: FILTER_WIDTH,
+          height: FILTER_HEIGHT,
+          active: filter?.key ?? null,
+          loading: Boolean(filter?.loading),
+          total: filter?.total ?? null
+        })
+      }
       centerY = (centers[0] + centers[centers.length - 1]) / 2
     }
 

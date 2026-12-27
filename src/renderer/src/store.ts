@@ -35,9 +35,9 @@ export type ViewName =
   | 'agent'
   | 'settings'
 
-export type ProjectTab = 'canvas' | 'tasks' | 'reviews' | 'timeline' | 'info'
+export type ProjectTab = 'canvas' | 'tasks' | 'reviews' | 'timeline' | 'info' | 'bookmarks'
 
-const PROJECT_TABS: ProjectTab[] = ['canvas', 'tasks', 'reviews', 'timeline', 'info']
+const PROJECT_TABS: ProjectTab[] = ['canvas', 'tasks', 'reviews', 'timeline', 'info', 'bookmarks']
 
 function readSavedProjectTab(projectId: string): ProjectTab {
   try {
@@ -156,6 +156,7 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 }
 
 const pageRequestTokens = new Map<string, number>()
+const allChildrenLoads = new Map<string, Promise<void>>()
 
 function pagingFrom(result: ScanResult): DirPaging {
   return {
@@ -231,6 +232,7 @@ interface AppState {
   setCanvasAutoFocus: (enabled: boolean) => void
   loadChildren: (dirPath: string) => Promise<void>
   loadMoreChildren: (dirPath: string, limit?: number) => Promise<number>
+  loadAllChildren: (dirPath: string) => Promise<void>
   setDirPage: (dirPath: string, page: number) => Promise<boolean>
   setDirFilter: (dirPath: string, key: DirFilterKey | 'all') => Promise<void>
   selectAllInFolder: (dirPath: string) => Promise<number>
@@ -1207,6 +1209,36 @@ export const useAppStore = create<AppState>()((set, get) => ({
         return { loadingMoreDirs }
       })
     }
+  },
+
+  loadAllChildren: (dirPath) => {
+    const existing = allChildrenLoads.get(dirPath)
+    if (existing) return existing
+    const job = (async () => {
+      const projectId = get().currentProjectId
+      if (!projectId) return
+      for (let guard = 0; guard < 24; guard += 1) {
+        if (get().currentProjectId !== projectId) return
+        let paging = get().dirPaging[dirPath]
+        if (!paging) {
+          await get().loadChildren(dirPath)
+          paging = get().dirPaging[dirPath]
+          if (!paging) return
+        }
+        if (!paging.hasMore) return
+        if (get().loadingMoreDirs[dirPath] || get().loadingDirs[dirPath]) {
+          await new Promise((resolve) => setTimeout(resolve, 120))
+          continue
+        }
+        const loaded = await get().loadMoreChildren(dirPath, 5000)
+        if (loaded === 0) return
+      }
+    })()
+    allChildrenLoads.set(dirPath, job)
+    void job.finally(() => {
+      if (allChildrenLoads.get(dirPath) === job) allChildrenLoads.delete(dirPath)
+    })
+    return job
   },
 
   setDirPage: async (dirPath, page) => {

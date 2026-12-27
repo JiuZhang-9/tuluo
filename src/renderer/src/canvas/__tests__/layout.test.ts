@@ -229,13 +229,22 @@ describe('buildLayout', () => {
       root,
       { [root.path]: [emptyFolder, folder], [folder.path]: [] },
       { [root.path]: true, [emptyFolder.path]: true, [folder.path]: true },
-      {}
+      {},
+      false,
+      {},
+      { [emptyFolder.path]: {} }
     )
-    expect(withEmpty.filters.map((bar) => bar.dirPath).sort()).toEqual(
-      [emptyFolder.path, root.path, folder.path].sort()
-    )
+    expect(withEmpty.filters.map((bar) => bar.dirPath)).toEqual([emptyFolder.path])
     const emptyBar = withEmpty.filters.find((bar) => bar.dirPath === emptyFolder.path)
     expect(emptyBar?.active).toBeNull()
     expect(emptyBar?.total).toBeNull()
+
+    const noEligibleFilters = buildLayout(
+      root,
+      { [root.path]: [emptyFolder, folder], [folder.path]: [] },
+      { [root.path]: true, [emptyFolder.path]: true, [folder.path]: true },
+      {}
+    )
+    expect(noEligibleFilters.filters).toHaveLength(0)
   })
 })

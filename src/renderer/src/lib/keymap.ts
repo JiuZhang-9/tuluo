@@ -272,7 +272,8 @@ export const COMMANDS: CommandDef[] = [
     ['tasks', '任务', 'Digit2'],
     ['reviews', '审查', 'Digit3'],
     ['timeline', '时间线', 'Digit4'],
-    ['info', '信息', 'Digit5']
+    ['info', '信息', 'Digit5'],
+    ['bookmarks', '书签', 'Digit6']
   ].map(([tab, title, digit]): CommandDef => ({
     id: `project.tab.${tab}`,
     title: `切换到${title}`,
@@ -283,7 +284,10 @@ export const COMMANDS: CommandDef[] = [
     when: inProject,
     enabled: () => useAppStore.getState().projectTab !== tab,
     disabledReason: () => `当前已在${title}`,
-    run: () => useAppStore.getState().setProjectTab(tab as 'canvas' | 'tasks' | 'reviews' | 'timeline' | 'info')
+    run: () =>
+      useAppStore
+        .getState()
+        .setProjectTab(tab as 'canvas' | 'tasks' | 'reviews' | 'timeline' | 'info' | 'bookmarks')
   })),
   {
     id: 'project.search.focus',

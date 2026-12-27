@@ -709,18 +709,28 @@ function CanvasInner(): React.JSX.Element {
 
   const filterBarStates = useMemo<Record<string, FilterBarState>>(() => {
     const map: Record<string, FilterBarState> = {}
+    for (const [dir, paging] of Object.entries(dirPaging)) {
+      const filter = dirFilters[dir]
+      // Same threshold as the paginator: only folders with more than one
+      // page (over 10 items) need a type filter bar. Once a filter is active
+      // keep the bar reachable so it can always be cleared.
+      if (!filter && paging.total <= MAP_PAGE_SIZE) continue
+      map[dir] = {
+        key: filter?.key ?? null,
+        total: filter?.total ?? null,
+        loading: Boolean(dirPageLoading[dir])
+      }
+    }
     for (const [dir, filter] of Object.entries(dirFilters)) {
+      if (map[dir]) continue
       map[dir] = {
         key: filter.key,
         total: filter.total,
         loading: Boolean(dirPageLoading[dir])
       }
     }
-    for (const dir of Object.keys(dirPageLoading)) {
-      if (!map[dir]) map[dir] = { key: null, loading: true }
-    }
     return map
-  }, [dirFilters, dirPageLoading])
+  }, [dirPaging, dirFilters, dirPageLoading])
 
   const displayedChildren = filteredChildren
 
