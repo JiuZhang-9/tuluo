@@ -12,6 +12,7 @@ import {
   type NodeMouseHandler,
   type OnNodeDrag,
   type OnNodesChange,
+  type Viewport,
   type XYPosition
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -55,7 +56,7 @@ import { NodeInfoModal } from './NodeInfoModal'
 import { NODE_CREATE_ACTIONS } from './nodeCreateActions'
 import { VersionStackDialog } from './VersionStackDialog'
 import { NoteEditorDialog } from './NoteEditorDialog'
-import { MenuSurface } from '../components/MenuSurface'
+import { ContextSubmenu, MenuSurface } from '../components/MenuSurface'
 import {
   buildLayout,
   type FilterBarState,
@@ -130,6 +131,55 @@ const BRANCH_COLORS = [
 
 function branchColorForIndex(index: number): string {
   return BRANCH_COLORS[index % BRANCH_COLORS.length]
+}
+
+interface CanvasViewportMemory {
+  focusDir: string | null
+  viewport?: Viewport
+}
+
+function canvasMemoryKey(projectId: string): string {
+  return `tuluo.canvasMemory.${projectId}`
+}
+
+function readCanvasMemory(projectId: string | null): CanvasViewportMemory | null {
+  if (!projectId) return null
+  try {
+    const raw = window.localStorage.getItem(canvasMemoryKey(projectId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object') return null
+    const value = parsed as Record<string, unknown>
+    const focusDir = typeof value.focusDir === 'string' && value.focusDir ? value.focusDir : null
+    const rawViewport = value.viewport as Record<string, unknown> | undefined
+    let viewport: Viewport | undefined
+    if (rawViewport && typeof rawViewport === 'object') {
+      const { x, y, zoom } = rawViewport
+      if (
+        typeof x === 'number' &&
+        Number.isFinite(x) &&
+        typeof y === 'number' &&
+        Number.isFinite(y) &&
+        typeof zoom === 'number' &&
+        Number.isFinite(zoom) &&
+        zoom >= 0.05 &&
+        zoom <= 4
+      ) {
+        viewport = { x, y, zoom }
+      }
+    }
+    return { focusDir, ...(viewport ? { viewport } : {}) }
+  } catch {
+    return null
+  }
+}
+
+function writeCanvasMemory(projectId: string, memory: CanvasViewportMemory): void {
+  try {
+    window.localStorage.setItem(canvasMemoryKey(projectId), JSON.stringify(memory))
+  } catch {
+    // ignore storage failures
+  }
 }
 
 function compactDateTime(timestamp: number): string {
@@ -345,6 +395,10 @@ function CanvasInner(): React.JSX.Element {
   const selectionAnchor = useAppStore((s) => s.selectionAnchor)
   const projectLoading = useAppStore((s) => s.projectLoading)
   const canvasAutoFocus = useAppStore((s) => s.canvasAutoFocus)
+  const canvasRestoreViewport = useAppStore((s) => s.canvasRestoreViewport)
+  const projectTab = useAppStore((s) => s.projectTab)
+  const canvasView = useAppearance((s) => s.canvasView)
+  const canvasVisible = projectTab === 'canvas' && canvasView === 'map'
   const focusPath = useAppStore((s) => s.focusPath)
   const searchQuery = useAppStore((s) => s.searchQuery)
   const searchResults = useAppStore((s) => s.searchResults)
@@ -1219,16 +1273,63 @@ function CanvasInner(): React.JSX.Element {
   }, [])
 
   const nodesInitialized = useNodesInitialized()
-  const fitNowRef = useRef<() => void>(() => undefined)
+  const fitNowRef = useRef<() => Promise<unknown>>(() => Promise.resolve())
   fitNowRef.current = () => {
-    if (!layout || !rootNode) return
-    void fitView({ padding: 0.22, ...smoothViewportOptions(SMOOTH_FIT_DURATION) })
+    if (!layout || !rootNode) return Promise.resolve()
+    return fitView({ padding: 0.22, ...smoothViewportOptions(SMOOTH_FIT_DURATION) })
   }
   const autoFitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoFitPendingRef = useRef(false)
   const initialFitDoneRef = useRef(false)
   const prevExpandedDirsRef = useRef(expandedDirs)
   const prevFocusDirRef = useRef(focusDir)
+  const projectIdRef = useRef(currentProjectId)
+  projectIdRef.current = currentProjectId
+  const focusDirRef = useRef(focusDir)
+  focusDirRef.current = focusDir
+  const memoryRef = useRef<CanvasViewportMemory | null>(null)
+  if (memoryRef.current === null) {
+    memoryRef.current = readCanvasMemory(currentProjectId) ?? { focusDir: null }
+  }
+  const latestViewportRef = useRef<Viewport | null>(null)
+  const initialScopeCheckedRef = useRef(false)
+  const skipNextFocusFitRef = useRef(false)
+  const viewportReadyRef = useRef(false)
+  const restoringViewportRef = useRef(false)
+  const restoreEnabledRef = useRef(canvasRestoreViewport)
+  restoreEnabledRef.current = canvasRestoreViewport
+  const canvasVisibleRef = useRef(canvasVisible)
+  canvasVisibleRef.current = canvasVisible
+
+  const persistViewport = useCallback((viewport: Viewport): void => {
+    latestViewportRef.current = viewport
+    if (!canvasVisibleRef.current) return
+    if (!initialFitDoneRef.current || !viewportReadyRef.current || restoringViewportRef.current) {
+      return
+    }
+    const projectId = projectIdRef.current
+    if (!projectId) return
+    const memory: CanvasViewportMemory = {
+      focusDir: focusDirRef.current ?? null,
+      viewport
+    }
+    memoryRef.current = memory
+    writeCanvasMemory(projectId, memory)
+  }, [])
+
+  const handleViewportMove = useCallback(
+    (_event: MouseEvent | TouchEvent | null, viewport: Viewport): void => {
+      latestViewportRef.current = viewport
+    },
+    []
+  )
+
+  const handleViewportMoveEnd = useCallback(
+    (_event: MouseEvent | TouchEvent | null, viewport: Viewport): void => {
+      persistViewport(viewport)
+    },
+    [persistViewport]
+  )
 
   const cancelAutoFit = useCallback(() => {
     autoFitPendingRef.current = false
@@ -1255,19 +1356,121 @@ function CanvasInner(): React.JSX.Element {
     [runScheduledFit]
   )
 
+  // Apply the remembered subgraph scope once after the saved expanded folders
+  // have been restored, then restore that scope's viewport (or fit on first open).
+  useEffect(() => {
+    if (initialScopeCheckedRef.current) return
+    if (!canvasVisible) return
+    if (projectLoading || !rootNode || !fullLayout) return
+    initialScopeCheckedRef.current = true
+    const memory = memoryRef.current ?? { focusDir: null }
+    if (!restoreEnabledRef.current) {
+      memoryRef.current = { focusDir: null }
+      return
+    }
+    const savedFocus = memory.focusDir
+    if (
+      savedFocus &&
+      savedFocus !== rootNode.path &&
+      expandedDirs[savedFocus] &&
+      fullLayout.byPath.has(savedFocus)
+    ) {
+      skipNextFocusFitRef.current = true
+      setFocusDir(savedFocus)
+    } else if (savedFocus) {
+      // The remembered folder no longer exists; its viewport is not valid for root.
+      memoryRef.current = { focusDir: null }
+    }
+  }, [canvasVisible, projectLoading, rootNode, fullLayout, expandedDirs, setFocusDir])
+
   useEffect(() => {
     if (initialFitDoneRef.current) return
+    if (!canvasVisible) return
+    if (!initialScopeCheckedRef.current) return
     if (projectLoading || focusPath || !layout || renderedNodes.length === 0) return
+    const targetFocus = memoryRef.current?.focusDir ?? null
+    if ((focusDir ?? null) !== targetFocus) return
     const timer = setTimeout(
       () => {
         if (initialFitDoneRef.current) return
         initialFitDoneRef.current = true
-        fitNowRef.current()
+        const memory = memoryRef.current
+        const savedViewport =
+          restoreEnabledRef.current &&
+          memory &&
+          (memory.focusDir ?? null) === (focusDirRef.current ?? null)
+            ? memory.viewport
+            : undefined
+        if (savedViewport) {
+          restoringViewportRef.current = true
+          latestViewportRef.current = savedViewport
+          void setViewport(savedViewport, { duration: 0 })
+          window.requestAnimationFrame(() => {
+            window.setTimeout(() => {
+              restoringViewportRef.current = false
+              viewportReadyRef.current = true
+              const latest = latestViewportRef.current
+              const projectId = projectIdRef.current
+              if (latest && projectId) {
+                const next: CanvasViewportMemory = {
+                  focusDir: focusDirRef.current ?? null,
+                  viewport: latest
+                }
+                memoryRef.current = next
+                writeCanvasMemory(projectId, next)
+              }
+            }, 90)
+          })
+        } else {
+          // Wait for the fit animation before marking the viewport ready so
+          // an early move-end event cannot persist the pre-fit {0,0,1} view.
+          void fitNowRef.current().then(() => {
+            if (restoringViewportRef.current) return
+            viewportReadyRef.current = true
+            persistViewport(getViewport())
+          })
+        }
       },
-      nodesInitialized ? 40 : 320
+      nodesInitialized ? 60 : 320
     )
     return () => clearTimeout(timer)
-  }, [projectLoading, focusPath, layout, nodesInitialized, renderedNodes.length])
+  }, [
+    canvasVisible,
+    projectLoading,
+    focusPath,
+    layout,
+    nodesInitialized,
+    renderedNodes.length,
+    focusDir,
+    setViewport,
+    getViewport,
+    persistViewport
+  ])
+
+  useEffect(() => {
+    if (!initialFitDoneRef.current || !viewportReadyRef.current) return
+    const projectId = projectIdRef.current
+    if (!projectId) return
+    const nextFocus = focusDir ?? null
+    if ((memoryRef.current?.focusDir ?? null) === nextFocus) return
+    const memory: CanvasViewportMemory = { focusDir: nextFocus }
+    memoryRef.current = memory
+    writeCanvasMemory(projectId, memory)
+  }, [focusDir])
+
+  useEffect(
+    () => () => {
+      const projectId = projectIdRef.current
+      const viewport = latestViewportRef.current
+      if (!projectId || !viewport || !initialFitDoneRef.current) return
+      if (restoringViewportRef.current || !canvasVisibleRef.current) return
+      writeCanvasMemory(projectId, {
+        focusDir: focusDirRef.current ?? null,
+        viewport
+      })
+    },
+    []
+  )
 
   useEffect(() => {
     if (!autoFitPendingRef.current) return
@@ -1291,6 +1494,10 @@ function CanvasInner(): React.JSX.Element {
     const previous = prevFocusDirRef.current
     prevFocusDirRef.current = focusDir
     if (previous === focusDir) return
+    if (skipNextFocusFitRef.current) {
+      skipNextFocusFitRef.current = false
+      return
+    }
     if (!initialFitDoneRef.current) return
     if (focusPath) return
     scheduleAutoFit(140)
@@ -1957,6 +2164,8 @@ function CanvasInner(): React.JSX.Element {
             onNodeDragStart={onNodeDragStart}
             onNodeDrag={onNodeDrag}
             onNodeDragStop={onNodeDragStop}
+            onMove={handleViewportMove}
+            onMoveEnd={handleViewportMoveEnd}
             onMouseDown={onPaneMouseDown}
             onPaneContextMenu={onPaneContextMenu}
             onPaneClick={() => {
@@ -2292,43 +2501,49 @@ function CanvasInner(): React.JSX.Element {
           >
             添加书签
           </button>
-          <button
-            className="context-item"
-            title="使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框"
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'compress' }))
-              setBatchMenu(null)
-            }}
-          >
-            压缩为 ZIP
-          </button>
-          <button
-            className="context-item"
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'move' }))
-              setBatchMenu(null)
-            }}
-          >
-            移动到…
-          </button>
-          <button
-            className="context-item"
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'color' }))
-              setBatchMenu(null)
-            }}
-          >
-            批量颜色
-          </button>
-          <button
-            className="context-item"
-            onClick={() => {
-              window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'deliver' }))
-              setBatchMenu(null)
-            }}
-          >
-            打包交付
-          </button>
+          <ContextSubmenu label="批量处理" Icon={Archive} hint="压缩、移动、打包交付与批量颜色">
+            <button
+              type="button"
+              className="context-item"
+              title="使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'compress' }))
+                setBatchMenu(null)
+              }}
+            >
+              压缩为 ZIP
+            </button>
+            <button
+              type="button"
+              className="context-item"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'move' }))
+                setBatchMenu(null)
+              }}
+            >
+              移动到…
+            </button>
+            <button
+              type="button"
+              className="context-item"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'deliver' }))
+                setBatchMenu(null)
+              }}
+            >
+              打包交付
+            </button>
+            <button
+              type="button"
+              className="context-item"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('tuluo:batch-action', { detail: 'color' }))
+                setBatchMenu(null)
+              }}
+            >
+              批量颜色
+            </button>
+          </ContextSubmenu>
           <div className="context-sep" />
           <button
             className="context-item danger"

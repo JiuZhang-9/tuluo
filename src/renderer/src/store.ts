@@ -208,6 +208,7 @@ interface AppState {
   focusDir: string | null
   projectLoading: boolean
   canvasAutoFocus: boolean
+  canvasRestoreViewport: boolean
   searchQuery: string
   searchResults: FileNode[]
   searchTruncated: boolean
@@ -230,6 +231,7 @@ interface AppState {
   showProjectOrList: () => void
   setProjectTab: (tab: ProjectTab) => void
   setCanvasAutoFocus: (enabled: boolean) => void
+  setCanvasRestoreViewport: (enabled: boolean) => void
   loadChildren: (dirPath: string) => Promise<void>
   loadMoreChildren: (dirPath: string, limit?: number) => Promise<number>
   loadAllChildren: (dirPath: string) => Promise<void>
@@ -788,6 +790,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
   canvasAutoFocus: (() => {
     try {
       return window.localStorage.getItem('tuluo.canvasAutoFocus') !== 'false'
+    } catch {
+      return true
+    }
+  })(),
+  canvasRestoreViewport: (() => {
+    try {
+      return window.localStorage.getItem('tuluo.canvasRestoreViewport') !== 'false'
     } catch {
       return true
     }
@@ -1466,6 +1475,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       await get().loadChildren(dirPath)
     }
     set((state) => ({ expandedDirs: { ...state.expandedDirs, [dirPath]: true } }))
+    schedulePersist()
   },
 
   toggleDir: async (node) => {
@@ -1623,7 +1633,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   closePreview: () => set({ previewNode: null }),
 
-  setFocusDir: (path) =>
+  setFocusDir: (path) => {
     set({
       focusDir: path,
       selectedPath: null,
@@ -1632,7 +1642,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
       previewNode: null,
       folderDetail: null,
       selectionExtraNodes: {}
-    }),
+    })
+    schedulePersist()
+  },
 
   focusUp: () => {
     const { focusDir, rootNode } = get()
@@ -1647,6 +1659,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       folderDetail: null,
       selectionExtraNodes: {}
     })
+    schedulePersist()
   },
 
   clearFocus: () => set({ focusPath: null }),
@@ -2615,5 +2628,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
       // ignore storage errors
     }
     set({ canvasAutoFocus: enabled })
+  },
+
+  setCanvasRestoreViewport: (enabled) => {
+    try {
+      window.localStorage.setItem('tuluo.canvasRestoreViewport', enabled ? 'true' : 'false')
+    } catch {
+      // ignore storage errors
+    }
+    set({ canvasRestoreViewport: enabled })
   }
 }))

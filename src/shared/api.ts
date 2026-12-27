@@ -59,6 +59,7 @@ export interface TuluoApi {
   onLanAnnouncement: (callback: (announcement: LanAnnouncement) => void) => () => void
   shellVerbs: (filePath: string) => Promise<ShellVerb[]>
   shellInvokeVerb: (filePath: string, verb: string) => Promise<void>
+  openWithMenuItem: (filePath: string, itemId: string) => Promise<void>
   checkForUpdates: () => Promise<void>
   installUpdate: () => Promise<void>
   onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void

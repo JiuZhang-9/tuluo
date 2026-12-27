@@ -82,6 +82,36 @@ function looksBinary(buffer: Buffer): boolean {
   return zeros > 0
 }
 
+/** Split optional tool arguments, keeping quoted groups intact. */
+function splitProgramArgs(input: string | undefined): string[] {
+  if (!input) return []
+  const args: string[] = []
+  let current = ''
+  let quote: '"' | "'" | null = null
+  let active = false
+  for (const char of input) {
+    if (quote) {
+      if (char === quote) quote = null
+      else current += char
+      active = true
+    } else if (char === '"' || char === "'") {
+      quote = char
+      active = true
+    } else if (/\s/.test(char)) {
+      if (active) {
+        args.push(current)
+        current = ''
+        active = false
+      }
+    } else {
+      current += char
+      active = true
+    }
+  }
+  if (active) args.push(current)
+  return args
+}
+
 export function registerIpc(): void {
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
@@ -129,7 +159,8 @@ export function registerIpc(): void {
   const clientSettings = (settings: Awaited<ReturnType<typeof getSettings>>): AppClientSettings => ({
     minimizeToTray: settings.minimizeToTray,
     lanAnnounce: settings.lanAnnounce,
-    fileOpeners: settings.fileOpeners
+    fileOpeners: settings.fileOpeners,
+    contextMenuItems: settings.contextMenuItems
   })
 
   ipcMain.handle('app:settings:get', async () => clientSettings(await getSettings()))
@@ -143,6 +174,9 @@ export function registerIpc(): void {
       if (typeof patch.lanAnnounce === 'boolean') update.lanAnnounce = patch.lanAnnounce
       if (patch.fileOpeners && typeof patch.fileOpeners === 'object') {
         update.fileOpeners = patch.fileOpeners
+      }
+      if (Array.isArray(patch.contextMenuItems)) {
+        update.contextMenuItems = patch.contextMenuItems
       }
       const next = await updateSettings(update)
       if (typeof patch.minimizeToTray === 'boolean') {
@@ -402,6 +436,32 @@ export function registerIpc(): void {
       stdio: 'ignore'
     })
     child.unref()
+  })
+  ipcMain.handle('file:openWithMenuItem', async (_event, filePath: string, itemId: string) => {
+    if (typeof itemId !== 'string' || !itemId.trim()) throw new Error('参数无效')
+    const target = await assertAllowed(filePath)
+    const settings = await getSettings()
+    const item = settings.contextMenuItems.find((entry) => entry.id === itemId)
+    if (!item) throw new Error('这个自定义工具已不存在，请在设置中重新添加')
+    const stat = await fs.stat(target)
+    if (stat.isDirectory() ? item.target === 'file' : item.target === 'folder') {
+      throw new Error('这个工具不适用于当前选中的项目类型')
+    }
+    if (!existsSync(item.program)) {
+      throw new Error('找不到程序文件，请在设置中重新选择程序')
+    }
+    const args = [...splitProgramArgs(item.args), target]
+    try {
+      const child = spawn(item.program, args, {
+        cwd: stat.isDirectory() ? target : path.dirname(target),
+        detached: true,
+        stdio: 'ignore'
+      })
+      child.on('error', () => undefined)
+      child.unref()
+    } catch (error) {
+      throw new Error(`启动程序失败：${error instanceof Error ? error.message : String(error)}`)
+    }
   })
   ipcMain.handle('fs:rename', async (_event, targetPath: string, newName: string) => {
     const updated = await renameNode(targetPath, newName)

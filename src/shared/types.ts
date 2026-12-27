@@ -142,10 +142,21 @@ export interface NodeMeta {
   updatedAt?: number
 }
 
+export type ContextMenuItemTarget = 'file' | 'folder' | 'both'
+
+export interface ContextMenuItem {
+  id: string
+  label: string
+  program: string
+  args?: string
+  target: ContextMenuItemTarget
+}
+
 export interface AppClientSettings {
   minimizeToTray: boolean
   lanAnnounce: boolean
   fileOpeners: Record<string, string>
+  contextMenuItems: ContextMenuItem[]
 }
 
 export interface LanAnnouncement {

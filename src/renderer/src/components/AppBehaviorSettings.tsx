@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
-import { FileCog, FolderOpen, Power, Radio, Send, X } from 'lucide-react'
-import type { AppClientSettings } from '@shared/types'
+import { AppWindow, FileCog, FolderOpen, Send, X } from 'lucide-react'
+import type {
+  AppClientSettings,
+  ContextMenuItem,
+  ContextMenuItemTarget
+} from '@shared/types'
 import { errorText } from '../lib/format'
 import { useAppStore } from '../store'
 
@@ -58,6 +62,10 @@ export function AppBehaviorSettings(): React.JSX.Element {
   const [busy, setBusy] = useState<string | null>(null)
   const [newExt, setNewExt] = useState('')
   const [newProgram, setNewProgram] = useState('')
+  const [newToolLabel, setNewToolLabel] = useState('')
+  const [newToolProgram, setNewToolProgram] = useState('')
+  const [newToolArgs, setNewToolArgs] = useState('')
+  const [newToolTarget, setNewToolTarget] = useState<ContextMenuItemTarget>('file')
   const [lanTitle, setLanTitle] = useState('')
   const [lanBody, setLanBody] = useState('')
 
@@ -121,6 +129,54 @@ export function AppBehaviorSettings(): React.JSX.Element {
   const normalizeExt = (value: string): string => value.trim().toLowerCase().replace(/^\./, '')
   const openers = client?.fileOpeners ?? {}
   const openerEntries = Object.entries(openers).sort(([a], [b]) => a.localeCompare(b))
+  const tools = client?.contextMenuItems ?? []
+  const targetLabel: Record<ContextMenuItemTarget, string> = {
+    file: '文件',
+    folder: '文件夹',
+    both: '两者'
+  }
+
+  const addTool = async (): Promise<void> => {
+    const label = newToolLabel.trim()
+    if (!label) {
+      notify('error', '请输入右键菜单里显示的名称，例如 VS Code')
+      return
+    }
+    if (!newToolProgram) {
+      notify('error', '请先选择要启动的程序（.exe）')
+      return
+    }
+    if (tools.length >= 20) {
+      notify('info', '最多添加 20 个自定义右键程序')
+      return
+    }
+    const item: ContextMenuItem = {
+      id: crypto.randomUUID(),
+      label: label.slice(0, 40),
+      program: newToolProgram,
+      ...(newToolArgs.trim() ? { args: newToolArgs.trim().slice(0, 500) } : {}),
+      target: newToolTarget
+    }
+    const ok = await patchSettings(
+      'context-tools',
+      { contextMenuItems: [...tools, item] },
+      `已添加右键工具「${item.label}」`
+    )
+    if (ok) {
+      setNewToolLabel('')
+      setNewToolProgram('')
+      setNewToolArgs('')
+      setNewToolTarget('file')
+    }
+  }
+
+  const removeTool = (item: ContextMenuItem): void => {
+    void patchSettings(
+      `context-tool-${item.id}`,
+      { contextMenuItems: tools.filter((tool) => tool.id !== item.id) },
+      `已移除右键工具「${item.label}」`
+    )
+  }
 
   const addOpener = async (): Promise<void> => {
     const ext = normalizeExt(newExt)
@@ -273,6 +329,95 @@ export function AppBehaviorSettings(): React.JSX.Element {
             </button>
           </div>
         ) : null}
+      </SettingsBlock>
+
+      <SettingsBlock
+        title="右键菜单 · 手动添加的程序"
+        description="右键菜单不再自动读取 Windows 系统和其他软件菜单（读取慢、条目杂且可能失败）。在这里手动添加常用程序后，右键文件或文件夹时会在「打开方式」二级菜单中显示，点击即可用该程序打开。"
+      >
+        {tools.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-line-2 px-3 py-3 text-[11px] leading-relaxed text-dim">
+            还没有自定义程序。添加后，右键菜单的「打开方式 ▸」里会出现它们；路径会自动作为最后一个参数传给程序。
+          </div>
+        ) : (
+          <div className="opener-list !mt-0">
+            {tools.map((item) => (
+              <div key={item.id} className="opener-row context-tool-row">
+                <span className="context-tool-icon">
+                  <AppWindow size={13.5} />
+                </span>
+                <span className="context-tool-name" title={item.label}>
+                  {item.label}
+                </span>
+                <span className="context-tool-target">{targetLabel[item.target]}</span>
+                <span className="opener-path" title={item.args ? `${item.program} ${item.args}` : item.program}>
+                  {item.program}
+                  {item.args ? ` ${item.args}` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn h-7 w-7"
+                  title={`移除「${item.label}」`}
+                  aria-label={`移除 ${item.label}`}
+                  disabled={busy === `context-tool-${item.id}`}
+                  onClick={() => removeTool(item)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="opener-add context-tool-add">
+          <input
+            className="input w-[150px]"
+            value={newToolLabel}
+            placeholder="显示名称，如 VS Code"
+            maxLength={40}
+            onChange={(event) => setNewToolLabel(event.target.value)}
+          />
+          <select
+            className="input w-[92px]"
+            value={newToolTarget}
+            aria-label="适用对象"
+            onChange={(event) => setNewToolTarget(event.target.value as ContextMenuItemTarget)}
+          >
+            <option value="file">文件</option>
+            <option value="folder">文件夹</option>
+            <option value="both">文件和文件夹</option>
+          </select>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void chooseProgram(setNewToolProgram)}
+          >
+            <FolderOpen size={13} />
+            {newToolProgram ? '更换程序…' : '选择程序…'}
+          </button>
+          <input
+            className="input min-w-[160px] flex-1"
+            value={newToolArgs}
+            placeholder="附加参数（可选，路径自动追加到末尾）"
+            maxLength={500}
+            onChange={(event) => setNewToolArgs(event.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy === 'context-tools'}
+            onClick={() => void addTool()}
+          >
+            添加
+          </button>
+        </div>
+        {newToolProgram ? (
+          <div className="opener-path mt-1.5 text-[10px]">{newToolProgram}</div>
+        ) : null}
+        <div className="mt-2 text-[10px] leading-relaxed text-dim">
+          最多 20 个；程序路径和参数只保存在本机设置，不会上传。点击后图络会把选中的文件或文件夹路径作为最后一个参数启动该程序；
+          如果启动失败，请检查程序路径是否仍然有效，或重新选择程序。
+        </div>
       </SettingsBlock>
 
       <SettingsBlock

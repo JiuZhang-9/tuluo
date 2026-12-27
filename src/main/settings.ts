@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
+import type { ContextMenuItem, ContextMenuItemTarget } from '@shared/types'
 
 export interface AppSettings {
   mcpEnabled: boolean
@@ -17,6 +18,7 @@ export interface AppSettings {
   minimizeToTray: boolean
   lanAnnounce: boolean
   fileOpeners: Record<string, string>
+  contextMenuItems: ContextMenuItem[]
 }
 
 function normalizeOpeners(raw: unknown): Record<string, string> {
@@ -27,6 +29,30 @@ function normalizeOpeners(raw: unknown): Record<string, string> {
     if (!/^[a-z0-9]{1,16}$/.test(key)) continue
     if (typeof rawValue !== 'string' || !rawValue.trim()) continue
     result[key] = rawValue.trim()
+  }
+  return result
+}
+
+function normalizeContextMenuItems(raw: unknown): ContextMenuItem[] {
+  if (!Array.isArray(raw)) return []
+  const result: ContextMenuItem[] = []
+  const seen = new Set<string>()
+  for (const entry of raw.slice(0, 24)) {
+    if (!entry || typeof entry !== 'object') continue
+    const item = entry as Record<string, unknown>
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 40) : ''
+    const program = typeof item.program === 'string' ? item.program.trim().slice(0, 1000) : ''
+    if (!label || !program) continue
+    let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 80) : ''
+    if (!id || seen.has(id)) id = randomUUID()
+    seen.add(id)
+    const target: ContextMenuItemTarget =
+      item.target === 'folder' || item.target === 'both' || item.target === 'file'
+        ? item.target
+        : 'file'
+    const args =
+      typeof item.args === 'string' && item.args.trim() ? item.args.trim().slice(0, 500) : undefined
+    result.push({ id, label, program, ...(args ? { args } : {}), target })
   }
   return result
 }
@@ -56,7 +82,8 @@ function defaults(): AppSettings {
     lastSyncError: '',
     minimizeToTray: false,
     lanAnnounce: false,
-    fileOpeners: {}
+    fileOpeners: {},
+    contextMenuItems: []
   }
 }
 
@@ -84,7 +111,8 @@ function normalize(raw: unknown): AppSettings {
     lastSyncError: typeof value.lastSyncError === 'string' ? value.lastSyncError : '',
     minimizeToTray: value.minimizeToTray === true,
     lanAnnounce: value.lanAnnounce === true,
-    fileOpeners: normalizeOpeners(value.fileOpeners)
+    fileOpeners: normalizeOpeners(value.fileOpeners),
+    contextMenuItems: normalizeContextMenuItems(value.contextMenuItems)
   }
 }
 

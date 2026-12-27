@@ -103,6 +103,8 @@ export function SettingsPage(): React.JSX.Element {
   const installUpdate = useAppStore((s) => s.installUpdate)
   const canvasAutoFocus = useAppStore((s) => s.canvasAutoFocus)
   const setCanvasAutoFocus = useAppStore((s) => s.setCanvasAutoFocus)
+  const canvasRestoreViewport = useAppStore((s) => s.canvasRestoreViewport)
+  const setCanvasRestoreViewport = useAppStore((s) => s.setCanvasRestoreViewport)
   const notify = useAppStore((s) => s.notify)
   const theme = useAppearance((s) => s.theme)
   const dock = useAppearance((s) => s.dock)
@@ -345,6 +347,25 @@ export function SettingsPage(): React.JSX.Element {
                   aria-label="展开/收起文件夹时自动聚焦画布"
                   className="app-switch"
                   onClick={() => setCanvasAutoFocus(!canvasAutoFocus)}
+                >
+                  <span />
+                </button>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-copy">
+                  <div className="setting-title">打开项目时恢复上次画布位置</div>
+                  <div className="setting-desc">
+                    每个项目单独记住上次浏览的文件夹子图层级、缩放和平移位置，重新打开时直接回到原处，不再自动适应画布；关闭后每次打开都会适应当前画布。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={canvasRestoreViewport}
+                  aria-label="打开项目时恢复上次画布位置"
+                  className="app-switch"
+                  onClick={() => setCanvasRestoreViewport(!canvasRestoreViewport)}
                 >
                   <span />
                 </button>

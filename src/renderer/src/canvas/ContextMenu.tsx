@@ -1,31 +1,36 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
+  AppWindow,
   Archive,
   ArrowUpRight,
   Bookmark,
-  ChevronRight,
   Copy,
   Eye,
+  ExternalLink,
   FileSearch,
   Focus,
   FolderOpen,
   FolderPlus,
   Images,
+  Info,
   Layers,
   Link2,
+  MoreHorizontal,
   MoveRight,
   Pencil,
+  Settings,
   StickyNote,
+  Terminal,
   Trash2
 } from 'lucide-react'
-import type { FileNode, ShellVerb } from '@shared/types'
+import type { ContextMenuItem, FileNode } from '@shared/types'
 import { errorText } from '../lib/format'
+import { runCommand } from '../lib/keymap'
 import type { VersionStackView } from '../lib/versionStacks'
 import { versionGroupMembers } from '../lib/versions'
 import { metaForNode } from '../lib/nodeMeta'
 import { useAppStore } from '../store'
-import { MenuSurface } from '../components/MenuSurface'
-import { NODE_CONTEXT_ACTIONS } from './nodeContextActions'
+import { ContextSubmenu, MenuSurface } from '../components/MenuSurface'
 import type { NodeDialogType } from './NodeDialogs'
 
 const COLORS = ['#2c55d9', '#2379ae', '#157f70', '#9c6e0c', '#b94e30', '#7a5b82']
@@ -56,34 +61,47 @@ export function CanvasContextMenu({
   const removeBookmark = useAppStore((s) => s.removeBookmark)
   const setFocusDir = useAppStore((s) => s.setFocusDir)
   const expandDirectory = useAppStore((s) => s.expandDirectory)
+  const duplicateNode = useAppStore((s) => s.duplicateNode)
+  const compressNode = useAppStore((s) => s.compressNode)
   const notify = useAppStore((s) => s.notify)
 
   const meta = projectData ? metaForNode(projectData.nodeMeta, node) : undefined
   const siblings = childrenByDir[node.parentPath] ?? []
   const versions = versionGroupMembers(node, siblings)
-  const [shellOpen, setShellOpen] = useState(false)
-  const [shellLoading, setShellLoading] = useState(false)
-  const [shellVerbs, setShellVerbs] = useState<ShellVerb[]>([])
-  const [shellError, setShellError] = useState<string | null>(null)
+  const bookmarked = Boolean(
+    projectData?.bookmarks?.some((bookmark) => bookmark.path === node.path)
+  )
+  const [customTools, setCustomTools] = useState<ContextMenuItem[]>([])
 
-  const toggleShellMenu = (): void => {
-    if (shellOpen) {
-      setShellOpen(false)
-      return
-    }
-    setShellOpen(true)
-    if (shellVerbs.length > 0 || shellLoading) return
-    setShellLoading(true)
-    setShellError(null)
+  useEffect(() => {
+    let active = true
     void window.tuluo
-      .shellVerbs(node.path)
-      .then((verbs) => setShellVerbs(verbs))
-      .catch((error: unknown) => setShellError(errorText(error)))
-      .finally(() => setShellLoading(false))
-  }
+      .getAppSettings()
+      .then((settings) => {
+        if (active) setCustomTools(settings.contextMenuItems ?? [])
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const availableTools = customTools.filter(
+    (tool) => tool.target === 'both' || tool.target === (node.isDirectory ? 'folder' : 'file')
+  )
 
   const openWithSystem = (): void => {
     void window.tuluo.openFile(node.path).catch((error: unknown) => notify('error', errorText(error)))
+  }
+
+  const chooseOtherApp = (): void => {
+    void window.tuluo.openWith(node.path).catch((error: unknown) => notify('error', errorText(error)))
+  }
+
+  const openWithTool = (tool: ContextMenuItem): void => {
+    void window.tuluo
+      .openWithMenuItem(node.path, tool.id)
+      .catch((error: unknown) => notify('error', `启动「${tool.label}」失败：${errorText(error)}`))
   }
 
   const reveal = (): void => {
@@ -109,6 +127,26 @@ export function CanvasContextMenu({
     onClose()
   }
 
+  const enterFolder = (): void => {
+    void (async () => {
+      await expandDirectory(node.path)
+      setFocusDir(node.path)
+    })()
+    onClose()
+  }
+
+  const openTerminal = (): void => {
+    void window.tuluo
+      .openTerminal(node.path)
+      .catch((error: unknown) => notify('error', errorText(error)))
+  }
+
+  const toggleBookmark = (): void => {
+    if (bookmarked) removeBookmark(node.path)
+    else addBookmarks([node])
+    onClose()
+  }
+
   return (
     <MenuSurface x={x} y={y} onClose={onClose}>
       <div className="context-title" title={node.path}>
@@ -122,6 +160,7 @@ export function CanvasContextMenu({
 
       {!node.isDirectory ? (
         <button
+          type="button"
           className="context-item"
           onClick={() => {
             previewFile(node)
@@ -131,16 +170,91 @@ export function CanvasContextMenu({
           <FileSearch size={13.5} /> 预览
         </button>
       ) : null}
-      <button
-        className="context-item"
-        onClick={() => {
-          openWithSystem()
-          onClose()
-        }}
+
+      <ContextSubmenu
+        label="打开方式"
+        Icon={node.isDirectory ? FolderOpen : ArrowUpRight}
+        hint={
+          node.isDirectory
+            ? '用资源管理器或手动添加的程序打开此文件夹'
+            : '用系统默认应用、其他应用或手动添加的程序打开'
+        }
       >
-        <ArrowUpRight size={13.5} /> {node.isDirectory ? '在资源管理器中打开' : '用系统应用打开'}
-      </button>
+        {node.isDirectory ? (
+          <button
+            type="button"
+            className="context-item"
+            onClick={() => {
+              openWithSystem()
+              onClose()
+            }}
+          >
+            <FolderOpen size={13.5} /> 用资源管理器打开
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="context-item"
+              onClick={() => {
+                openWithSystem()
+                onClose()
+              }}
+            >
+              <ArrowUpRight size={13.5} /> 用系统默认应用打开
+            </button>
+            <button
+              type="button"
+              className="context-item"
+              title="打开 Windows 的「打开方式」选择其他应用"
+              onClick={() => {
+                chooseOtherApp()
+                onClose()
+              }}
+            >
+              <ExternalLink size={13.5} /> 选择其他应用…
+            </button>
+          </>
+        )}
+        {availableTools.length > 0 ? <div className="context-sep" /> : null}
+        {availableTools.map((tool) => (
+          <button
+            key={tool.id}
+            type="button"
+            className="context-item"
+            title={`${tool.program}${tool.args ? ` ${tool.args}` : ''}\n路径会作为最后一个参数传入`}
+            onClick={() => {
+              openWithTool(tool)
+              onClose()
+            }}
+          >
+            <AppWindow size={13.5} />
+            <span className="context-item-label">{tool.label}</span>
+            <span className="context-tool-path">
+              {tool.program.split(/[\\/]/).pop()}
+            </span>
+          </button>
+        ))}
+        {availableTools.length === 0 ? (
+          <div className="context-hint">
+            还没有手动添加的程序。可在「设置 → 右键菜单」中添加常用软件。
+          </div>
+        ) : null}
+        <div className="context-sep" />
+        <button
+          type="button"
+          className="context-item"
+          onClick={() => {
+            onClose()
+            runCommand('global.settings')
+          }}
+        >
+          <Settings size={13.5} /> 管理自定义程序…
+        </button>
+      </ContextSubmenu>
+
       <button
+        type="button"
         className="context-item"
         onClick={() => {
           reveal()
@@ -149,187 +263,169 @@ export function CanvasContextMenu({
       >
         <FolderOpen size={13.5} /> 在文件夹中显示
       </button>
-      <button
-        className="context-item"
-        onClick={() => {
-          copyName()
-          onClose()
-        }}
-      >
-        <Copy size={13.5} /> 复制文件名
-      </button>
-      <button
-        className="context-item"
-        onClick={() => {
-          copyPath()
-          onClose()
-        }}
-      >
-        <Copy size={13.5} /> 复制路径
-      </button>
 
-      <div className="context-sep" />
-
-      {NODE_CONTEXT_ACTIONS.filter((action) => action.visible(node)).map((action) => {
-        const Icon = action.Icon
-        return (
-          <button
-            key={action.id}
-            className="context-item"
-            title={action.hint}
-            onClick={() => {
-              void action.run(node, { openInfo: (target) => onOpenInfo?.(target) })
-              onClose()
-            }}
-          >
-            <Icon size={13.5} /> {action.label}
-          </button>
-        )
-      })}
-
-      <div className="context-sep" />
-
-      {node.isDirectory ? (
-        <>
-          <button
-            className="context-item"
-            onClick={() => {
-              void (async () => {
-                await expandDirectory(node.path)
-                setFocusDir(node.path)
-              })()
-              onClose()
-            }}
-          >
-            <Focus size={13.5} /> 进入文件夹子图
-          </button>
-          <button className="context-item" onClick={() => requestDialog('album')}>
-            <Images size={13.5} /> 打开相册
-          </button>
-          <button className="context-item" onClick={() => requestDialog('new-folder')}>
-            <FolderPlus size={13.5} /> 新建子文件夹
-          </button>
-        </>
-      ) : (
-        <button className="context-item" onClick={() => requestDialog('reference')}>
-          <Link2 size={13.5} /> 引用到…
-        </button>
-      )}
-      <button className="context-item" onClick={() => requestDialog('rename')}>
-        <Pencil size={13.5} /> 重命名
-      </button>
-      <button className="context-item" onClick={() => requestDialog('move')}>
-        <MoveRight size={13.5} /> 移动到…
-      </button>
-      <button className="context-item" onClick={() => requestDialog('deliver')}>
-        <Archive size={13.5} /> 打包交付…
-      </button>
-      <button className="context-item" onClick={() => requestDialog('note')}>
-        <StickyNote size={13.5} /> {meta?.note ? '编辑备注' : '添加备注'}
-      </button>
-      <button
-        className="context-item"
-        title="书签显示在底部栏：单击跳转定位到该文件夹或文件，双击直接打开"
-        onClick={() => {
-          if (projectData?.bookmarks?.some((bookmark) => bookmark.path === node.path)) {
-            removeBookmark(node.path)
-          } else {
-            addBookmarks([node])
-          }
-          onClose()
-        }}
-      >
-        <Bookmark size={13.5} />{' '}
-        {projectData?.bookmarks?.some((bookmark) => bookmark.path === node.path)
-          ? '移除书签'
-          : '添加书签'}
-      </button>
-
-      <div className="context-sep" />
-      {selectionCount <= 1 ? (
-        <>
-          <button
-            className="context-item"
-            title="读取 Windows 为该项目注册的系统与已安装软件右键菜单项（由 Shell.Application 枚举）"
-            onClick={toggleShellMenu}
-          >
-            <ChevronRight size={13.5} className={shellOpen ? 'chevron-rot' : undefined} />
-            系统与其他软件菜单
-          </button>
-          {shellOpen ? (
-            <div className="shell-verb-list">
-              {shellLoading ? (
-                <div className="shell-verb-hint">正在读取系统右键菜单…</div>
-              ) : shellError ? (
-                <div className="shell-verb-hint">读取失败：{shellError}</div>
-              ) : shellVerbs.length === 0 ? (
-                <div className="shell-verb-hint">没有发现额外的系统或第三方菜单项</div>
-              ) : (
-                shellVerbs.map((verb) => (
-                  <button
-                    key={verb.id}
-                    type="button"
-                    className="context-item shell-verb-item"
-                    onClick={() => {
-                      onClose()
-                      void window.tuluo.shellInvokeVerb(node.path, verb.id).catch((error: unknown) =>
-                        notify('error', `系统菜单执行失败：${errorText(error)}`)
-                      )
-                    }}
-                  >
-                    {verb.label}
-                  </button>
-                ))
-              )}
-            </div>
-          ) : null}
-        </>
-      ) : null}
-      <div className="context-sep" />
-      <div className="px-2.5 pb-1 pt-0.5 text-[9.5px] uppercase tracking-wider text-dim">
-        节点颜色
-      </div>
-      <div className="flex items-center gap-1.5 px-2.5 pb-2">
-        {COLORS.map((color) => (
-          <button
-            key={color}
-            className="color-dot"
-            style={{
-              background: color,
-              boxShadow: meta?.color === color ? `0 0 0 2px ${color}55` : undefined
-            }}
-            title={color}
-            onClick={() => {
-              setNodeMeta(node, { color: meta?.color === color ? undefined : color })
-              onClose()
-            }}
-          />
-        ))}
+      <ContextSubmenu label="复制" Icon={Copy} hint="复制文件名或完整路径">
         <button
-          className="ml-1 text-[9.5px] text-dim hover:text-text"
-          onClick={() => {
-            setNodeMeta(node, { color: undefined })
-            onClose()
-          }}
-        >
-          清除
-        </button>
-      </div>
-
-      {versions.length >= 2 ? (
-        <button
+          type="button"
           className="context-item"
           onClick={() => {
-            markFinalVersion(node, versions.map((item) => item.node))
+            copyName()
             onClose()
           }}
         >
-          <Archive size={13.5} /> 标记为定稿版本
+          <Copy size={13.5} /> 复制文件名
         </button>
-      ) : null}
+        <button
+          type="button"
+          className="context-item"
+          onClick={() => {
+            copyPath()
+            onClose()
+          }}
+        >
+          <Copy size={13.5} /> 复制路径
+        </button>
+      </ContextSubmenu>
 
       <div className="context-sep" />
-      <button className="context-item danger" onClick={() => requestDialog('delete')}>
+
+      <button
+        type="button"
+        className="context-item"
+        title="书签显示在底部栏和「书签」页签：单击跳转定位，双击直接打开"
+        onClick={toggleBookmark}
+      >
+        <Bookmark size={13.5} /> {bookmarked ? '移除书签' : '添加书签'}
+      </button>
+      <button type="button" className="context-item" onClick={() => requestDialog('rename')}>
+        <Pencil size={13.5} /> 重命名
+      </button>
+
+      <ContextSubmenu
+        label="更多操作"
+        Icon={MoreHorizontal}
+        hint="创建副本、压缩、引用、打包交付与移动"
+      >
+        <button
+          type="button"
+          className="context-item"
+          title="在当前文件夹创建副本 (Ctrl+D)"
+          onClick={() => {
+            onClose()
+            void duplicateNode(node)
+          }}
+        >
+          <Copy size={13.5} /> 创建副本
+        </button>
+        <button
+          type="button"
+          className="context-item"
+          title="使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框"
+          onClick={() => {
+            onClose()
+            void compressNode(node)
+          }}
+        >
+          <Archive size={13.5} /> 压缩为 ZIP
+        </button>
+        {!node.isDirectory ? (
+          <button type="button" className="context-item" onClick={() => requestDialog('reference')}>
+            <Link2 size={13.5} /> 引用到…
+          </button>
+        ) : null}
+        <button type="button" className="context-item" onClick={() => requestDialog('deliver')}>
+          <Archive size={13.5} /> 打包交付…
+        </button>
+        <button type="button" className="context-item" onClick={() => requestDialog('move')}>
+          <MoveRight size={13.5} /> 移动到…
+        </button>
+      </ContextSubmenu>
+
+      {node.isDirectory ? (
+        <ContextSubmenu label="文件夹" Icon={FolderOpen} hint="子图、相册、子文件夹与终端">
+          <button type="button" className="context-item" onClick={enterFolder}>
+            <Focus size={13.5} /> 进入文件夹子图
+          </button>
+          <button type="button" className="context-item" onClick={() => requestDialog('album')}>
+            <Images size={13.5} /> 打开相册
+          </button>
+          <button type="button" className="context-item" onClick={() => requestDialog('new-folder')}>
+            <FolderPlus size={13.5} /> 新建子文件夹
+          </button>
+          <button
+            type="button"
+            className="context-item"
+            onClick={() => {
+              openTerminal()
+              onClose()
+            }}
+          >
+            <Terminal size={13.5} /> 在终端中打开
+          </button>
+        </ContextSubmenu>
+      ) : null}
+
+      <ContextSubmenu label="标记与颜色" Icon={StickyNote} hint="备注、定稿版本与节点颜色">
+        <button type="button" className="context-item" onClick={() => requestDialog('note')}>
+          <StickyNote size={13.5} /> {meta?.note ? '编辑备注' : '添加备注'}
+        </button>
+        {versions.length >= 2 ? (
+          <button
+            type="button"
+            className="context-item"
+            onClick={() => {
+              markFinalVersion(node, versions.map((item) => item.node))
+              onClose()
+            }}
+          >
+            <Archive size={13.5} /> 标记为定稿版本
+          </button>
+        ) : null}
+        <div className="context-sep" />
+        <div className="context-hint">节点颜色</div>
+        <div className="submenu-color-row">
+          {COLORS.map((color) => (
+            <button
+              key={color}
+              type="button"
+              className="color-dot"
+              style={{
+                background: color,
+                boxShadow: meta?.color === color ? `0 0 0 2px ${color}55` : undefined
+              }}
+              title={color}
+              onClick={() => {
+                setNodeMeta(node, { color: meta?.color === color ? undefined : color })
+                onClose()
+              }}
+            />
+          ))}
+          <button
+            type="button"
+            className="context-item ml-1"
+            style={{ width: 'auto', padding: '4px 6px' }}
+            onClick={() => {
+              setNodeMeta(node, { color: undefined })
+              onClose()
+            }}
+          >
+            清除
+          </button>
+        </div>
+      </ContextSubmenu>
+
+      <div className="context-sep" />
+      <button
+        type="button"
+        className="context-item"
+        onClick={() => {
+          onOpenInfo?.(node)
+          onClose()
+        }}
+      >
+        <Info size={13.5} /> 属性…
+      </button>
+      <button type="button" className="context-item danger" onClick={() => requestDialog('delete')}>
         <Trash2 size={13.5} /> 删除到图络回收站
       </button>
     </MenuSurface>

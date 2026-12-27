@@ -62,6 +62,8 @@ const api: TuluoApi = {
   },
   shellVerbs: (filePath) => ipcRenderer.invoke('file:shellVerbs', filePath),
   shellInvokeVerb: (filePath, verb) => ipcRenderer.invoke('file:shellInvokeVerb', filePath, verb),
+  openWithMenuItem: (filePath, itemId) =>
+    ipcRenderer.invoke('file:openWithMenuItem', filePath, itemId),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
   onUpdateStatus: (callback) => {
