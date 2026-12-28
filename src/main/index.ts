@@ -4,6 +4,7 @@ import path from 'node:path'
 import { registerFileProtocol, registerFileScheme } from './protocol'
 import { registerIpc } from './ipc'
 import { initUpdater } from './updater'
+import { ensureShortcutsAfterUpdate } from './shortcuts'
 import { startMcpServer } from './mcp'
 import { startSyncScheduler } from './sync'
 import { backupDataOncePerDay } from './backup'
@@ -185,6 +186,7 @@ app.whenReady().then(async () => {
   registerFileProtocol()
   registerIpc()
   await initWindowBehavior()
+  ensureShortcutsAfterUpdate()
 
   mainWindow = createWindow()
   initUpdater()
