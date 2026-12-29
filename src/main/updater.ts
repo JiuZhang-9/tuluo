@@ -1,5 +1,6 @@
 import { app, BrowserWindow, net } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { UpdateStatus } from '@shared/types'
@@ -167,7 +168,8 @@ export function initUpdater(): void {
   initialized = true
 
   autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
+  // 由 installUpdate 先退出应用再启动安装包，避免应用仍占用文件时安装器就开始卸载旧版
+  autoUpdater.autoInstallOnAppQuit = false
   autoUpdater.allowDowngrade = false
   autoUpdater.allowPrerelease = false
   autoUpdater.disableDifferentialDownload = true
@@ -235,9 +237,50 @@ export async function checkForUpdates(manual: boolean): Promise<void> {
   }
 }
 
+function psQuote(value: string): string {
+  return value.replace(/'/g, "''")
+}
+
+/**
+ * 更新安装必须等旧进程完全退出后再运行安装包。
+ * 直接 quitAndInstall 会在 app 退出前就启动 NSIS，
+ * 旧卸载器遇到被占用的 TuLuo.exe 会把主程序排进重启删除队列，下次开机就被系统删掉。
+ */
 export async function installUpdate(): Promise<void> {
   if (!downloaded) throw new Error('更新尚未下载完成')
-  setImmediate(() => {
-    autoUpdater.quitAndInstall(false, true)
-  })
+  const helper = (autoUpdater as unknown as { downloadedUpdateHelper?: { file?: string | null } | null })
+    .downloadedUpdateHelper
+  const installer = helper?.file ?? ''
+  if (!installer || !fs.existsSync(installer)) throw new Error('找不到已下载的更新安装包')
+
+  try {
+    const scriptPath = path.join(app.getPath('userData'), 'install-update.ps1')
+    const script = [
+      "$ErrorActionPreference = 'SilentlyContinue'",
+      `$installer = '${psQuote(installer)}'`,
+      "Get-Process -Name 'TuLuo' -ErrorAction SilentlyContinue | ForEach-Object { try { $_.WaitForExit(20000) | Out-Null } catch {} }",
+      '$deadline = (Get-Date).AddSeconds(15)',
+      "while ((Get-Process -Name 'TuLuo' -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 300 }",
+      "Start-Process -FilePath $installer -ArgumentList '/S','--updated','--force-run'"
+    ].join('\r\n')
+    fs.writeFileSync(scriptPath, `\ufeff${script}`, 'utf8')
+    const powershell = path.join(
+      process.env.SystemRoot || 'C:\\Windows',
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe'
+    )
+    const child = spawn(
+      powershell,
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
+      { detached: true, stdio: 'ignore', windowsHide: true }
+    )
+    child.unref()
+    log(`update ${app.getVersion()} -> installer scheduled after exit: ${installer}`)
+    setImmediate(() => app.quit())
+  } catch (error) {
+    log(`install helper failed: ${errorMessage(error)}, fallback to quitAndInstall`)
+    setImmediate(() => autoUpdater.quitAndInstall(true, true))
+  }
 }
