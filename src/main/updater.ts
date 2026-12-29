@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { UpdateStatus } from '@shared/types'
 import { parseLatestYml, type UpdateFeedFile } from './update-feed'
+import { buildUpdateHelperScript, buildUpdateHelperVbs } from './update-helper'
 
 const OWNER = 'JiuZhang-9'
 const REPO = 'tuluo'
@@ -237,10 +238,6 @@ export async function checkForUpdates(manual: boolean): Promise<void> {
   }
 }
 
-function psQuote(value: string): string {
-  return value.replace(/'/g, "''")
-}
-
 /**
  * 更新安装必须等旧进程完全退出后再运行安装包。
  * 直接 quitAndInstall 会在 app 退出前就启动 NSIS，
@@ -253,54 +250,52 @@ export async function installUpdate(): Promise<void> {
   const installer = helper?.file ?? ''
   if (!installer || !fs.existsSync(installer)) throw new Error('找不到已下载的更新安装包')
 
+  const userData = app.getPath('userData')
+  const systemRoot = process.env.SystemRoot || 'C:\\Windows'
+  const wscript = path.join(systemRoot, 'System32', 'wscript.exe')
+  if (!fs.existsSync(wscript)) {
+    throw new Error('找不到 Windows 脚本宿主 wscript.exe，无法启动更新安装')
+  }
+  const powershell = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+
   try {
-    const userData = app.getPath('userData')
     const scriptPath = path.join(userData, 'install-update.ps1')
+    const vbsPath = path.join(userData, 'install-update.vbs')
     const helperLogPath = path.join(userData, 'install-update.log')
-    const script = [
-      "$ErrorActionPreference = 'SilentlyContinue'",
-      `$installer = '${psQuote(installer)}'`,
-      `$logFile = '${psQuote(helperLogPath)}'`,
-      "function Log([string]$message) { Add-Content -Path $logFile -Value ((Get-Date).ToString('o') + ' ' + $message) -Encoding UTF8 }",
-      "Log ('helper started; installer exists: ' + (Test-Path -LiteralPath $installer))",
-      'try {',
-      "  Get-Process -Name 'TuLuo' -ErrorAction SilentlyContinue | ForEach-Object { try { $_.WaitForExit(20000) | Out-Null } catch {} }",
-      '  $deadline = (Get-Date).AddSeconds(15)',
-      "  while ((Get-Process -Name 'TuLuo' -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 300 }",
-      "  Log 'TuLuo exited; starting installer'",
-      "  $proc = Start-Process -FilePath $installer -ArgumentList '/S','--updated','--force-run' -PassThru",
-      "  Log ('installer started pid=' + $proc.Id)",
-      '} catch {',
-      "  Log ('error: ' + $_.Exception.Message)",
-      '}'
-    ].join('\r\n')
+    const script = buildUpdateHelperScript({ installerPath: installer, logPath: helperLogPath })
     fs.writeFileSync(scriptPath, `\ufeff${script}`, 'utf8')
+    const vbs = buildUpdateHelperVbs({ powershellPath: powershell, scriptPath })
+    fs.writeFileSync(vbsPath, `\ufeff${vbs}`, 'utf16le')
 
     // 不能用 spawn(..., { detached: true }) 直接起 powershell：在 Electron 进程里
     // PowerShell 会以退出码 0 立即返回而不执行脚本；改用 wscript 启动隐藏的 PowerShell，
     // 它不随 Electron 退出而结束，并能等旧进程退出后再运行安装包并自动重启。
-    const vbsPath = path.join(userData, 'install-update.vbs')
-    const vbs = [
-      'Set sh = CreateObject("WScript.Shell")',
-      `sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""${scriptPath}""", 0, False`
-    ].join('\r\n')
-    fs.writeFileSync(vbsPath, `\ufeff${vbs}`, 'utf16le')
-
-    const wscript = path.join(
-      process.env.SystemRoot || 'C:\\Windows',
-      'System32',
-      'wscript.exe'
-    )
     const child = spawn(wscript, [vbsPath], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true
     })
+    child.on('error', (error) => {
+      log(`install helper process error: ${errorMessage(error)}`)
+    })
+    // 必须确认脚本宿主真的启动后再退出应用，否则应用关了却没有安装器接手。
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('更新助手启动超时')), 5000)
+      child.once('spawn', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+      child.once('error', (error) => {
+        clearTimeout(timer)
+        reject(error)
+      })
+    })
     child.unref()
     log(`update ${app.getVersion()} -> installer scheduled after exit: ${installer}`)
     setImmediate(() => app.quit())
   } catch (error) {
-    log(`install helper failed: ${errorMessage(error)}, fallback to quitAndInstall`)
-    setImmediate(() => autoUpdater.quitAndInstall(true, true))
+    const message = errorMessage(error)
+    log(`install helper failed: ${message}`)
+    throw new Error(`启动更新助手失败：${message}`)
   }
 }
