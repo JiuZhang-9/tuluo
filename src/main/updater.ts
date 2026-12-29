@@ -254,28 +254,48 @@ export async function installUpdate(): Promise<void> {
   if (!installer || !fs.existsSync(installer)) throw new Error('找不到已下载的更新安装包')
 
   try {
-    const scriptPath = path.join(app.getPath('userData'), 'install-update.ps1')
+    const userData = app.getPath('userData')
+    const scriptPath = path.join(userData, 'install-update.ps1')
+    const helperLogPath = path.join(userData, 'install-update.log')
     const script = [
       "$ErrorActionPreference = 'SilentlyContinue'",
       `$installer = '${psQuote(installer)}'`,
-      "Get-Process -Name 'TuLuo' -ErrorAction SilentlyContinue | ForEach-Object { try { $_.WaitForExit(20000) | Out-Null } catch {} }",
-      '$deadline = (Get-Date).AddSeconds(15)',
-      "while ((Get-Process -Name 'TuLuo' -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 300 }",
-      "Start-Process -FilePath $installer -ArgumentList '/S','--updated','--force-run'"
+      `$logFile = '${psQuote(helperLogPath)}'`,
+      "function Log([string]$message) { Add-Content -Path $logFile -Value ((Get-Date).ToString('o') + ' ' + $message) -Encoding UTF8 }",
+      "Log ('helper started; installer exists: ' + (Test-Path -LiteralPath $installer))",
+      'try {',
+      "  Get-Process -Name 'TuLuo' -ErrorAction SilentlyContinue | ForEach-Object { try { $_.WaitForExit(20000) | Out-Null } catch {} }",
+      '  $deadline = (Get-Date).AddSeconds(15)',
+      "  while ((Get-Process -Name 'TuLuo' -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 300 }",
+      "  Log 'TuLuo exited; starting installer'",
+      "  $proc = Start-Process -FilePath $installer -ArgumentList '/S','--updated','--force-run' -PassThru",
+      "  Log ('installer started pid=' + $proc.Id)",
+      '} catch {',
+      "  Log ('error: ' + $_.Exception.Message)",
+      '}'
     ].join('\r\n')
     fs.writeFileSync(scriptPath, `\ufeff${script}`, 'utf8')
-    const powershell = path.join(
+
+    // 不能用 spawn(..., { detached: true }) 直接起 powershell：在 Electron 进程里
+    // PowerShell 会以退出码 0 立即返回而不执行脚本；改用 wscript 启动隐藏的 PowerShell，
+    // 它不随 Electron 退出而结束，并能等旧进程退出后再运行安装包并自动重启。
+    const vbsPath = path.join(userData, 'install-update.vbs')
+    const vbs = [
+      'Set sh = CreateObject("WScript.Shell")',
+      `sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""${scriptPath}""", 0, False`
+    ].join('\r\n')
+    fs.writeFileSync(vbsPath, `\ufeff${vbs}`, 'utf16le')
+
+    const wscript = path.join(
       process.env.SystemRoot || 'C:\\Windows',
       'System32',
-      'WindowsPowerShell',
-      'v1.0',
-      'powershell.exe'
+      'wscript.exe'
     )
-    const child = spawn(
-      powershell,
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
-      { detached: true, stdio: 'ignore', windowsHide: true }
-    )
+    const child = spawn(wscript, [vbsPath], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    })
     child.unref()
     log(`update ${app.getVersion()} -> installer scheduled after exit: ${installer}`)
     setImmediate(() => app.quit())
