@@ -51,6 +51,7 @@ import { metaForNode } from '../lib/nodeMeta'
 import { topLevelNodes } from '../lib/selection'
 import { runCommand, useCommandHandler } from '../lib/keymap'
 import { BatchBar } from './BatchBar'
+import { CompressConfirmDialog } from './CompressConfirm'
 import { CanvasContextMenu, VersionStackContextMenu } from './ContextMenu'
 import { NodeDialogs, type NodeDialogState, type NodeDialogType } from './NodeDialogs'
 import { NodeInfoModal } from './NodeInfoModal'
@@ -133,6 +134,10 @@ const BRANCH_COLORS = [
 function branchColorForIndex(index: number): string {
   return BRANCH_COLORS[index % BRANCH_COLORS.length]
 }
+
+type AutoFitPlan =
+  | { kind: 'all' }
+  | { kind: 'toggle'; expanded: string[]; collapsed: string[] }
 
 interface CanvasViewportMemory {
   focusDir: string | null
@@ -422,7 +427,8 @@ function CanvasInner(): React.JSX.Element {
   const expandDirectory = useAppStore((s) => s.expandDirectory)
   const toggleDir = useAppStore((s) => s.toggleDir)
   const duplicateNode = useAppStore((s) => s.duplicateNode)
-  const compressNode = useAppStore((s) => s.compressNode)
+  const compressNodes = useAppStore((s) => s.compressNodes)
+  const selectCurrentLevel = useAppStore((s) => s.selectCurrentLevel)
   const selectAllVisible = useAppStore((s) => s.selectAllVisible)
   const createFolderAt = useAppStore((s) => s.createFolderAt)
   const collapseAll = useAppStore((s) => s.collapseAll)
@@ -434,6 +440,7 @@ function CanvasInner(): React.JSX.Element {
   const moveNodesTo = useAppStore((s) => s.moveNodesTo)
   const addNote = useAppStore((s) => s.addNote)
   const updateNote = useAppStore((s) => s.updateNote)
+  const removeNote = useAppStore((s) => s.removeNote)
   const createItemAt = useAppStore((s) => s.createItemAt)
   const currentProjectId = useAppStore((s) => s.currentProjectId)
   const refreshProject = useAppStore((s) => s.refreshProject)
@@ -457,6 +464,11 @@ function CanvasInner(): React.JSX.Element {
     y: number
   } | null>(null)
   const [noteEditing, setNoteEditing] = useState<CanvasNote | null>(null)
+  const [compressConfirm, setCompressConfirm] = useState<FileNode[] | null>(null)
+  const [notePlacing, setNotePlacing] = useState(false)
+  const [notePointer, setNotePointer] = useState<{ x: number; y: number } | null>(null)
+  const newNoteIdRef = useRef<string | null>(null)
+  const notePlacementClickGuardRef = useRef(false)
   const [canvasMenu, setCanvasMenu] = useState<{ x: number; y: number } | null>(null)
   const [batchMenu, setBatchMenu] = useState<{ x: number; y: number } | null>(null)
   const [newFolderOpen, setNewFolderOpen] = useState(false)
@@ -844,6 +856,47 @@ function CanvasInner(): React.JSX.Element {
     ]
   )
 
+  const requestCompress = useCallback((nodes: FileNode[]) => {
+    if (nodes.length > 0) setCompressConfirm(nodes)
+  }, [])
+
+  const startNotePlacement = useCallback(() => {
+    setMenu(null)
+    setCanvasMenu(null)
+    setAddMenu(null)
+    setBatchMenu(null)
+    setStackMenu(null)
+    setNotePointer(null)
+    setNotePlacing(true)
+  }, [])
+
+  const cancelNotePlacement = useCallback(() => {
+    setNotePlacing(false)
+    setNotePointer(null)
+  }, [])
+
+  const placeNoteAt = useCallback(
+    (clientX: number, clientY: number): void => {
+      const position = screenToFlowPosition({ x: clientX, y: clientY })
+      const note = addNote({
+        text: '',
+        color: '#f0b86e',
+        x: Math.round(position.x - 110),
+        y: Math.round(position.y - 38),
+        nodePath: focusDir ?? rootNode?.path
+      })
+      setNotePlacing(false)
+      setNotePointer(null)
+      window.setTimeout(() => {
+        notePlacementClickGuardRef.current = false
+      }, 600)
+      if (!note) return
+      newNoteIdRef.current = note.id
+      setNoteEditing(note)
+    },
+    [addNote, screenToFlowPosition, focusDir, rootNode?.path]
+  )
+
   const handleCreateAction = useCallback(
     async (action: (typeof NODE_CREATE_ACTIONS)[number]) => {
       const current = addMenu
@@ -851,37 +904,75 @@ function CanvasInner(): React.JSX.Element {
       setAddMenu(null)
       const source = current.node
       if (action.kind === 'note') {
-        const item = layout?.byPath.get(source.path)
-        let x: number
-        let y: number
-        if (item) {
-          x = item.x + item.width + 90
-          y = item.y + Math.max(0, (item.height - 76) / 2)
-        } else {
-          const rect = flowHostRef.current?.getBoundingClientRect()
-          const center = screenToFlowPosition({
-            x: rect ? rect.left + rect.width / 2 : window.innerWidth / 2,
-            y: rect ? rect.top + rect.height / 2 : window.innerHeight / 2
-          })
-          x = center.x - 110
-          y = center.y - 38
-        }
-        const note = addNote({
-          text: '',
-          color: '#f0b86e',
-          x: Math.round(x),
-          y: Math.round(y),
-          nodePath: focusDir ?? rootNode?.path
-        })
-        if (note) setNoteEditing(note)
+        startNotePlacement()
         return
       }
       const targetDir = source.isDirectory ? source.path : source.parentPath
       if (!targetDir) return
       await createItemAt(targetDir, action.kind)
     },
-    [addMenu, layout, screenToFlowPosition, addNote, createItemAt, focusDir, rootNode?.path]
+    [addMenu, createItemAt, startNotePlacement]
   )
+
+  useEffect(() => {
+    if (!notePlacing) return
+    const previousCursor = document.body.style.cursor
+    document.body.style.cursor = 'crosshair'
+    const onPointerMove = (event: PointerEvent): void => {
+      setNotePointer({ x: event.clientX, y: event.clientY })
+    }
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.button === 2) {
+        event.preventDefault()
+        event.stopPropagation()
+        event.stopImmediatePropagation()
+        cancelNotePlacement()
+        return
+      }
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
+      const host = flowHostRef.current
+      if (host) {
+        const rect = host.getBoundingClientRect()
+        const inside =
+          event.clientX >= rect.left &&
+          event.clientX <= rect.right &&
+          event.clientY >= rect.top &&
+          event.clientY <= rect.bottom
+        if (!inside) {
+          cancelNotePlacement()
+          return
+        }
+      }
+      notePlacementClickGuardRef.current = true
+      placeNoteAt(event.clientX, event.clientY)
+    }
+    const onContextMenu = (event: MouseEvent): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
+      cancelNotePlacement()
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelNotePlacement()
+    }
+    window.addEventListener('pointermove', onPointerMove, true)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('contextmenu', onContextMenu, true)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      document.body.style.cursor = previousCursor
+      window.removeEventListener('pointermove', onPointerMove, true)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('contextmenu', onContextMenu, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [notePlacing, cancelNotePlacement, placeNoteAt])
 
   const overview = useMemo(() => {
     if (!rootNode) {
@@ -1286,10 +1377,44 @@ function CanvasInner(): React.JSX.Element {
   const fitNowRef = useRef<() => Promise<unknown>>(() => Promise.resolve())
   fitNowRef.current = () => {
     if (!layout || !rootNode) return Promise.resolve()
+    const plan = autoFitPlanRef.current
+    if (plan.kind === 'toggle') {
+      const ids = new Set<string>()
+      // 展开：聚焦被展开的节点以及它展开出来的可见节点（整棵可见子树）。
+      for (const dirPath of plan.expanded) {
+        const dirItem = layout.byPath.get(dirPath)
+        if (dirItem) ids.add(dirItem.node.path)
+        for (const item of layout.nodes) {
+          if (item.node.path === dirPath || isUnderPath(item.node.path, dirPath)) {
+            ids.add(item.node.path)
+          }
+        }
+      }
+      // 收起：聚焦收起后仍可见的同层节点（收起节点本身及其同级节点）。
+      for (const dirPath of plan.collapsed) {
+        const dirItem = layout.byPath.get(dirPath)
+        if (!dirItem) continue
+        ids.add(dirItem.node.path)
+        for (const item of layout.nodes) {
+          if (item.node.parentPath === dirItem.node.parentPath) ids.add(item.node.path)
+        }
+      }
+      if (ids.size > 0) {
+        return fitView({
+          nodes: [...ids].map((id) => ({ id })),
+          padding: 0.32,
+          maxZoom: 1,
+          ...smoothViewportOptions(SMOOTH_FOCUS_DURATION)
+        })
+      }
+    }
     return fitView({ padding: 0.22, ...smoothViewportOptions(SMOOTH_FIT_DURATION) })
   }
   const autoFitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoFitPendingRef = useRef(false)
+  const autoFitPlanRef = useRef<AutoFitPlan>({ kind: 'all' })
+  const loadingDirsRef = useRef(loadingDirs)
+  loadingDirsRef.current = loadingDirs
   const initialFitDoneRef = useRef(false)
   const prevExpandedDirsRef = useRef(expandedDirs)
   const prevFocusDirRef = useRef(focusDir)
@@ -1352,13 +1477,23 @@ function CanvasInner(): React.JSX.Element {
   const runScheduledFit = useCallback(() => {
     autoFitTimerRef.current = null
     if (!autoFitPendingRef.current) return
+    const plan = autoFitPlanRef.current
+    if (
+      plan.kind === 'toggle' &&
+      plan.expanded.some((dirPath) => loadingDirsRef.current[dirPath])
+    ) {
+      autoFitPendingRef.current = true
+      autoFitTimerRef.current = setTimeout(runScheduledFit, 120)
+      return
+    }
     autoFitPendingRef.current = false
     fitNowRef.current()
   }, [])
 
   const scheduleAutoFit = useCallback(
-    (delay = 130) => {
+    (delay = 130, plan: AutoFitPlan = { kind: 'all' }) => {
       if (!initialFitDoneRef.current) return
+      autoFitPlanRef.current = plan
       autoFitPendingRef.current = true
       if (autoFitTimerRef.current) clearTimeout(autoFitTimerRef.current)
       autoFitTimerRef.current = setTimeout(runScheduledFit, delay)
@@ -1484,7 +1619,7 @@ function CanvasInner(): React.JSX.Element {
 
   useEffect(() => {
     if (!autoFitPendingRef.current) return
-    scheduleAutoFit(120)
+    scheduleAutoFit(120, autoFitPlanRef.current)
   }, [layout, loadingDirs, scheduleAutoFit])
 
   useEffect(() => {
@@ -1493,7 +1628,12 @@ function CanvasInner(): React.JSX.Element {
     if (previous === expandedDirs) return
     if (!initialFitDoneRef.current) return
     if (!canvasAutoFocus) return
-    scheduleAutoFit(140)
+    const prev = previous as Record<string, true | undefined>
+    const next = expandedDirs as Record<string, true | undefined>
+    const expanded = Object.keys(next).filter((dirPath) => next[dirPath] && !prev[dirPath])
+    const collapsed = Object.keys(prev).filter((dirPath) => prev[dirPath] && !next[dirPath])
+    if (expanded.length === 0 && collapsed.length === 0) return
+    scheduleAutoFit(140, { kind: 'toggle', expanded, collapsed })
   }, [expandedDirs, scheduleAutoFit, canvasAutoFocus])
 
   useEffect(() => {
@@ -1586,6 +1726,7 @@ function CanvasInner(): React.JSX.Element {
     (_event, node) => {
       if (node.type === 'tuluoPager' || node.type === 'tuluoFilter') return
       if (node.data.note) {
+        newNoteIdRef.current = null
         setNoteEditing(node.data.note)
         return
       }
@@ -1613,6 +1754,7 @@ function CanvasInner(): React.JSX.Element {
       event.preventDefault()
       if (node.type === 'tuluoPager' || node.type === 'tuluoFilter') return
       if (node.data.note) {
+        newNoteIdRef.current = null
         setNoteEditing(node.data.note)
         return
       }
@@ -1696,6 +1838,11 @@ function CanvasInner(): React.JSX.Element {
       }
       const previousUserSelect = document.body.style.userSelect
       document.body.style.userSelect = 'none'
+      window.getSelection()?.removeAllRanges()
+      const onSelectStart = (selectEvent: Event): void => {
+        selectEvent.preventDefault()
+      }
+      document.addEventListener('selectstart', onSelectStart, true)
 
       const cardById = new Map<string, HTMLElement>()
       host.querySelectorAll<HTMLElement>('.react-flow__node').forEach((element) => {
@@ -1753,7 +1900,9 @@ function CanvasInner(): React.JSX.Element {
         window.removeEventListener('mousemove', onMove)
         window.removeEventListener('mouseup', onUp)
         window.removeEventListener('keydown', onKey, true)
+        document.removeEventListener('selectstart', onSelectStart, true)
         document.body.style.userSelect = previousUserSelect
+        window.getSelection()?.removeAllRanges()
       }
 
       const clearPreview = (): void => {
@@ -1763,6 +1912,10 @@ function CanvasInner(): React.JSX.Element {
       }
 
       const onMove = (moveEvent: MouseEvent): void => {
+        const selection = window.getSelection()
+        if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
+          selection.removeAllRanges()
+        }
         update(moveEvent.clientX, moveEvent.clientY)
       }
       const onUp = (upEvent: MouseEvent): void => {
@@ -2310,6 +2463,10 @@ function CanvasInner(): React.JSX.Element {
     setNewFolderOpen(true)
   })
 
+  useCommandHandler('project.selectAll', () => {
+    void selectCurrentLevel()
+  })
+
   useCommandHandler('project.focus', () => {
     focusSelectionOrAll()
   })
@@ -2355,24 +2512,6 @@ function CanvasInner(): React.JSX.Element {
     if (canvasAutoFocus) scheduleAutoFit(160)
   }, [layout, expandDirectory, scheduleAutoFit, canvasAutoFocus])
 
-  const addNoteAtCenter = useCallback(() => {
-    const rect = flowHostRef.current?.getBoundingClientRect()
-    const centerX = rect ? rect.left + rect.width / 2 : window.innerWidth / 2
-    const centerY = rect ? rect.top + rect.height / 2 : window.innerHeight / 2
-    const position = screenToFlowPosition({
-      x: centerX - 110,
-      y: centerY - 40
-    })
-    const note = addNote({
-      text: '',
-      color: '#f0b86e',
-      x: Math.round(position.x),
-      y: Math.round(position.y),
-      nodePath: focusDir ?? rootNode?.path
-    })
-    if (note) setNoteEditing(note)
-  }, [addNote, screenToFlowPosition, focusDir, rootNode?.path])
-
   const dragCount =
     dragSourceNode && selectedPaths.includes(dragSourceNode.path)
       ? Math.max(1, selectedPaths.length)
@@ -2392,8 +2531,14 @@ function CanvasInner(): React.JSX.Element {
       <DragTargetContext.Provider value={dragTargetPath ?? externalDrop?.highlightPath ?? null}>
         <div
           ref={flowHostRef}
-          className={`canvas-flow-host ${draggingNode ? 'is-dragging' : ''}`}
+          className={`canvas-flow-host ${draggingNode ? 'is-dragging' : ''} ${notePlacing ? 'is-placing-note' : ''}`}
           onPointerDownCapture={() => cancelAutoFit()}
+          onClickCapture={(event) => {
+            if (!notePlacementClickGuardRef.current) return
+            notePlacementClickGuardRef.current = false
+            event.preventDefault()
+            event.stopPropagation()
+          }}
           onMouseDownCapture={handleFlowMouseDownCapture}
           onWheelCapture={() => cancelAutoFit()}
           onDragOver={handleExternalDragOver}
@@ -2509,7 +2654,7 @@ function CanvasInner(): React.JSX.Element {
           )
         : null}
       <div ref={marqueeRef} className="canvas-marquee" style={{ display: 'none' }} />
-      <BatchBar />
+      <BatchBar onRequestCompress={requestCompress} />
       {menu ? (
         <CanvasContextMenu
           node={menu.node}
@@ -2521,6 +2666,7 @@ function CanvasInner(): React.JSX.Element {
             setNodeDialog({ type, node: menu.node })
           }}
           onOpenInfo={(node) => setInfoNode(node)}
+          onRequestCompress={requestCompress}
         />
       ) : null}
       {addMenu ? (
@@ -2583,7 +2729,7 @@ function CanvasInner(): React.JSX.Element {
                 onClick={() => {
                   const target = addMenu.node
                   setAddMenu(null)
-                  void compressNode(target)
+                  requestCompress([target])
                 }}
               >
                 <Archive size={13.5} /> 压缩为 ZIP
@@ -2641,6 +2787,15 @@ function CanvasInner(): React.JSX.Element {
         </MenuSurface>
       ) : null}
       <NodeDialogs dialog={nodeDialog} onClose={() => setNodeDialog(null)} />
+      <CompressConfirmDialog
+        nodes={compressConfirm}
+        onClose={() => setCompressConfirm(null)}
+        onConfirm={() => {
+          const pending = compressConfirm
+          setCompressConfirm(null)
+          if (pending) void compressNodes(pending)
+        }}
+      />
       <NodeInfoModal node={infoNode} onClose={() => setInfoNode(null)} />
       {stackMenu ? (
         <VersionStackContextMenu
@@ -2667,7 +2822,7 @@ function CanvasInner(): React.JSX.Element {
           <button
             className="context-item"
             onClick={() => {
-              addNoteAtCenter()
+              startNotePlacement()
               setCanvasMenu(null)
             }}
           >
@@ -2920,16 +3075,62 @@ function CanvasInner(): React.JSX.Element {
           </button>
         </MenuSurface>
       ) : null}
-      <button className="canvas-add-note" title="添加便签" onClick={addNoteAtCenter}>
+      {notePlacing ? (
+        <div
+          className="canvas-note canvas-note-placement-preview"
+          style={{
+            position: 'fixed',
+            left: notePointer?.x ?? -9999,
+            top: notePointer?.y ?? -9999,
+            transform: 'translate(-50%, -50%)',
+            width: 220,
+            minHeight: 76,
+            zIndex: 80,
+            pointerEvents: 'none',
+            borderColor: '#f0b86e99'
+          }}
+        >
+          <div className="canvas-note-pin" style={{ background: '#f0b86e' }} />
+          <div className="canvas-note-text empty">便签 · 单击放置 · 右键取消</div>
+        </div>
+      ) : null}
+      <button
+        className={`canvas-add-note ${notePlacing ? 'active' : ''}`}
+        title="添加便签（点击后在画布上左键放置，右键取消）"
+        onClick={() => {
+          if (notePlacing) cancelNotePlacement()
+          else startNotePlacement()
+        }}
+      >
         <StickyNote size={13} />
         便签
       </button>
       <NoteEditorDialog
         open={Boolean(noteEditing)}
         note={noteEditing}
-        onClose={() => setNoteEditing(null)}
+        onClose={() => {
+          const current = noteEditing
+          if (current && newNoteIdRef.current === current.id) {
+            const live = useAppStore
+              .getState()
+              .projectData?.notes.find((item) => item.id === current.id)
+            if (!(live?.text ?? current.text ?? '').trim()) removeNote(current.id)
+            newNoteIdRef.current = null
+          }
+          setNoteEditing(null)
+        }}
         onSave={(text) => {
-          if (noteEditing) updateNote(noteEditing.id, { text })
+          if (!noteEditing) return
+          const isNew = newNoteIdRef.current === noteEditing.id
+          if (isNew) {
+            newNoteIdRef.current = null
+            if (!text.trim()) {
+              removeNote(noteEditing.id)
+              setNoteEditing(null)
+              return
+            }
+          }
+          updateNote(noteEditing.id, { text })
         }}
       />
       {overview.folders + overview.files === 0 ? (

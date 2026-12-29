@@ -29,7 +29,7 @@ const TYPE_COLOR: Record<LibraryType, string> = {
 function kindForPath(filePath: string | undefined): NodeKind {
   if (!filePath) return 'text'
   const ext = filePath.split('.').pop()?.toLowerCase() ?? ''
-  if (/^(png|jpe?g|gif|webp|bmp|svg|heic|tiff?)$/.test(ext)) return 'image'
+  if (/^(png|jpe?g|gif|webp|bmp|svg|heic|tiff?|psd|psb)$/.test(ext)) return 'image'
   if (/^(mp4|mov|mkv|avi|webm|m4v|wmv)$/.test(ext)) return 'video'
   if (/^(mp3|wav|flac|aac|m4a|ogg)$/.test(ext)) return 'audio'
   if (ext === 'pdf') return 'pdf'

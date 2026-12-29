@@ -95,6 +95,7 @@ describe('keymap registry', () => {
       'project.copy',
       'project.paste',
       'project.copyPaths',
+      'project.selectAll',
       'tab.next',
       'tab.prev',
       'tab.close',

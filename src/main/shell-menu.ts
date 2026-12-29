@@ -74,7 +74,11 @@ throw '未找到该右键菜单项'
 `
 
 function cleanLabel(raw: string): string {
-  return raw.replace(/&/g, '').replace(/\(&[A-Za-z0-9]\)/g, '').trim()
+  return raw
+    .replace(/&/g, '')
+    .replace(/\(&[A-Za-z0-9]\)/g, '')
+    .replace(/(?:\([A-Za-z0-9]\)|（[A-Za-z0-9]）)\s*$/g, '')
+    .trim()
 }
 
 const IGNORED_LABELS = new Set([

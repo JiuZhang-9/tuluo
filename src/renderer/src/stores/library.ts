@@ -46,7 +46,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
             ? 'image'
             : /案例|参考|实例/.test(base)
               ? 'case'
-              : /\.(png|jpe?g|gif|webp|bmp|svg|heic|tiff?)$/.test(lower)
+              : /\.(png|jpe?g|gif|webp|bmp|svg|heic|tiff?|psd|psb)$/.test(lower)
                 ? 'image'
                 : /\.(xlsx?|csv|numbers)$/.test(lower)
                   ? 'data'

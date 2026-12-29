@@ -430,6 +430,34 @@ export function registerIpc(): void {
       return importPaths(paths, destDir, mode)
     }
   )
+  ipcMain.handle('clipboard:writeFiles', async (_event, paths: string[]) => {
+    if (!Array.isArray(paths)) throw new Error('参数无效')
+    const allowed: string[] = []
+    for (const item of paths.slice(0, 500)) {
+      if (typeof item !== 'string' || !item.trim()) continue
+      const target = await assertAllowed(item)
+      if (!existsSync(target)) continue
+      if (!allowed.includes(target)) allowed.push(target)
+    }
+    if (allowed.length === 0) throw new Error('没有可复制的文件')
+    // 写入 Windows 系统剪贴板的文件列表（CF_HDROP），
+    // 资源管理器、微信、QQ 等软件即可在图络之外直接 Ctrl+V 粘贴这些文件。
+    const quoted = allowed.map((item) => `'${item.replace(/'/g, "''")}'`).join(',')
+    const script = `Set-Clipboard -Path @(${quoted})`
+    const encoded = Buffer.from(script, 'utf16le').toString('base64')
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+        { windowsHide: true, stdio: 'ignore' }
+      )
+      child.on('error', (error) => reject(new Error(`写入系统剪贴板失败：${error.message}`)))
+      child.on('exit', (code) => {
+        if (code === 0) resolve()
+        else reject(new Error(`写入系统剪贴板失败（退出码 ${code}）`))
+      })
+    })
+  })
   ipcMain.handle('file:startDrag', async (event, paths: string[]) => {
     if (!Array.isArray(paths) || paths.length === 0) throw new Error('没有可拖出的文件')
     const allowed: string[] = []

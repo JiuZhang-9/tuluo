@@ -14,7 +14,7 @@ import { MapPage } from './pages/MapPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { SearchPage } from './pages/SearchPage'
-import { SettingsPage } from './pages/SettingsPage'
+import { SettingsWindow } from './pages/SettingsPage'
 import { TrashPage } from './pages/TrashPage'
 import { useKnowledgeStore } from './stores/knowledge'
 import { useLibraryStore } from './stores/library'
@@ -86,7 +86,7 @@ export default function App(): React.JSX.Element {
       case 'search':
         return <SearchPage />
       case 'settings':
-        return <SettingsPage />
+        return <HomePage />
       case 'library':
         return <LibraryPage />
       case 'knowledge':
@@ -125,6 +125,7 @@ export default function App(): React.JSX.Element {
       </div>
       <CommandPalette />
       <ShortcutHelp />
+      <SettingsWindow />
       <Toast />
     </div>
   )

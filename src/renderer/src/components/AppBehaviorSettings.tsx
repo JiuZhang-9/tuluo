@@ -12,16 +12,18 @@ import { useAppStore } from '../store'
 const QUICK_EXTENSIONS = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'png', 'jpg', 'mp4', 'dwg']
 
 function SettingsBlock({
+  id,
   title,
   description,
   children
 }: {
+  id?: string
   title: string
   description?: string
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <section className="card settings-card overflow-hidden">
+    <section id={id} className="card settings-card overflow-hidden">
       <div className="border-b border-line px-5 py-4">
         <div className="text-[13px] font-semibold text-text">{title}</div>
         {description ? (
@@ -287,6 +289,7 @@ export function AppBehaviorSettings(): React.JSX.Element {
   return (
     <>
       <SettingsBlock
+        id="settings-behavior"
         title="启动与系统行为"
         description="开机启动、关闭窗口行为与局域网公告提醒保存在本机。"
       >
@@ -378,6 +381,7 @@ export function AppBehaviorSettings(): React.JSX.Element {
       </SettingsBlock>
 
       <SettingsBlock
+        id="settings-context-menu"
         title="右键菜单 · 快捷命令"
         description="不需要手动找程序：图络会自动检测电脑里已有的常用软件，打开右侧开关即可在右键「打开方式」二级菜单中出现。识别不到的软件再展开下方高级选项手动添加。"
       >
@@ -539,6 +543,7 @@ export function AppBehaviorSettings(): React.JSX.Element {
       </SettingsBlock>
 
       <SettingsBlock
+        id="settings-openers"
         title="文件类型默认打开方式"
         description="为特定扩展名指定打开程序；未设置的类型继续使用 Windows 默认程序。双击、Enter 和「用系统应用打开」都会遵循这里的设置。"
       >

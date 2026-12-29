@@ -23,9 +23,8 @@ import {
   Terminal,
   Trash2
 } from 'lucide-react'
-import type { ContextMenuItem, FileNode } from '@shared/types'
+import type { ContextMenuItem, FileNode, ShellVerb } from '@shared/types'
 import { errorText } from '../lib/format'
-import { runCommand } from '../lib/keymap'
 import type { VersionStackView } from '../lib/versionStacks'
 import { versionGroupMembers } from '../lib/versions'
 import { metaForNode } from '../lib/nodeMeta'
@@ -35,6 +34,70 @@ import type { NodeDialogType } from './NodeDialogs'
 
 const COLORS = ['#2c55d9', '#2379ae', '#157f70', '#9c6e0c', '#b94e30', '#7a5b82']
 
+/**
+ * 读取并展示 Windows 资源管理器为该文件/文件夹注册的右键菜单项。
+ * 仅在子菜单展开时挂载，避免每次打开右键都等待 PowerShell。
+ */
+function ShellVerbsMenu({
+  node,
+  onClose,
+  notify
+}: {
+  node: FileNode
+  onClose: () => void
+  notify: (kind: 'success' | 'error' | 'info', text: string) => void
+}): React.JSX.Element {
+  const [verbs, setVerbs] = useState<ShellVerb[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    setVerbs(null)
+    setError(null)
+    void window.tuluo
+      .shellVerbs(node.path)
+      .then((list) => {
+        if (active) setVerbs(list)
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(errorText(reason))
+      })
+    return () => {
+      active = false
+    }
+  }, [node.path])
+
+  if (error) return <div className="context-hint">读取系统菜单失败：{error}</div>
+  if (verbs === null) return <div className="context-hint">正在读取 Windows 系统菜单…</div>
+  if (verbs.length === 0) {
+    return (
+      <div className="context-hint">
+        没有发现额外的系统右键菜单项（打开 / 删除 / 重命名 / 属性已在上方菜单提供）
+      </div>
+    )
+  }
+  return (
+    <>
+      {verbs.map((verb) => (
+        <button
+          key={verb.id}
+          type="button"
+          className="context-item"
+          title={verb.label}
+          onClick={() => {
+            onClose()
+            void window.tuluo.shellInvokeVerb(node.path, verb.id).catch((reason: unknown) => {
+              notify('error', `系统菜单执行失败：${errorText(reason)}`)
+            })
+          }}
+        >
+          {verb.label}
+        </button>
+      ))}
+    </>
+  )
+}
+
 export function CanvasContextMenu({
   node,
   x,
@@ -42,7 +105,8 @@ export function CanvasContextMenu({
   selectionCount = 0,
   onClose,
   onRequestDialog,
-  onOpenInfo
+  onOpenInfo,
+  onRequestCompress
 }: {
   node: FileNode
   x: number
@@ -51,6 +115,7 @@ export function CanvasContextMenu({
   onClose: () => void
   onRequestDialog: (type: NodeDialogType) => void
   onOpenInfo?: (node: FileNode) => void
+  onRequestCompress: (nodes: FileNode[]) => void
 }): React.JSX.Element {
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const projectData = useAppStore((s) => s.projectData)
@@ -62,7 +127,6 @@ export function CanvasContextMenu({
   const setFocusDir = useAppStore((s) => s.setFocusDir)
   const expandDirectory = useAppStore((s) => s.expandDirectory)
   const duplicateNode = useAppStore((s) => s.duplicateNode)
-  const compressNode = useAppStore((s) => s.compressNode)
   const notify = useAppStore((s) => s.notify)
 
   const meta = projectData ? metaForNode(projectData.nodeMeta, node) : undefined
@@ -246,11 +310,23 @@ export function CanvasContextMenu({
           className="context-item"
           onClick={() => {
             onClose()
-            runCommand('global.settings')
+            useAppStore.getState().openSettings('settings-context-menu')
           }}
         >
           <Settings size={13.5} /> 管理自定义程序…
         </button>
+      </ContextSubmenu>
+
+      <ContextSubmenu
+        label="Windows 系统菜单"
+        Icon={AppWindow}
+        hint={
+          node.isDirectory
+            ? 'Windows 资源管理器为此文件夹注册的右键功能（系统与该文件类型关联的软件）'
+            : 'Windows 资源管理器为此文件注册的右键功能（系统与该文件类型关联的软件）'
+        }
+      >
+        <ShellVerbsMenu node={node} onClose={onClose} notify={notify} />
       </ContextSubmenu>
 
       <button
@@ -323,7 +399,7 @@ export function CanvasContextMenu({
           title="使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框"
           onClick={() => {
             onClose()
-            void compressNode(node)
+            onRequestCompress([node])
           }}
         >
           <Archive size={13.5} /> 压缩为 ZIP
@@ -490,6 +566,13 @@ export function VersionStackContextMenu({
       >
         <ArrowUpRight size={13.5} /> 用系统应用打开
       </button>
+      <ContextSubmenu
+        label="Windows 系统菜单"
+        Icon={AppWindow}
+        hint="Windows 资源管理器为此文件注册的右键功能"
+      >
+        <ShellVerbsMenu node={current} onClose={onClose} notify={notify} />
+      </ContextSubmenu>
       <button
         className="context-item"
         onClick={() => {

@@ -90,6 +90,7 @@ const api: TuluoApi = {
   copyPaths: (paths, destDir) => ipcRenderer.invoke('fs:copyPaths', paths, destDir),
   importPaths: (paths, destDir, mode) => ipcRenderer.invoke('fs:importPaths', paths, destDir, mode),
   startDrag: (paths) => ipcRenderer.invoke('file:startDrag', paths),
+  clipboardWriteFiles: (paths) => ipcRenderer.invoke('clipboard:writeFiles', paths),
   getPathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file as File)

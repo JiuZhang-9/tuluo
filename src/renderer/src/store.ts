@@ -349,6 +349,8 @@ interface AppState {
   projects: Project[]
   tabs: ProjectTabEntry[]
   view: ViewName
+  settingsOpen: boolean
+  settingsSection: string | null
   currentProjectId: string | null
   rootNode: FileNode | null
   childrenByDir: Record<string, FileNode[]>
@@ -397,6 +399,8 @@ interface AppState {
   closeProject: () => void
   removeProject: (id: string) => Promise<void>
   setView: (view: ViewName) => void
+  openSettings: (section?: string) => void
+  closeSettings: () => void
   showProjectOrList: () => void
   setProjectTab: (tab: ProjectTab) => void
   setCanvasAutoFocus: (enabled: boolean) => void
@@ -406,7 +410,7 @@ interface AppState {
   loadAllChildren: (dirPath: string) => Promise<void>
   setDirPage: (dirPath: string, page: number) => Promise<boolean>
   setDirFilter: (dirPath: string, key: DirFilterKey | 'all') => Promise<void>
-  selectAllInFolder: (dirPath: string) => Promise<number>
+  selectCurrentLevel: () => Promise<number>
   expandDirectory: (dirPath: string) => Promise<void>
   toggleDir: (node: FileNode) => Promise<void>
   collapseAll: (keepPath: string) => void
@@ -989,6 +993,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   projects: [],
   tabs: [],
   view: 'home',
+  settingsOpen: false,
+  settingsSection: null,
   currentProjectId: null,
   rootNode: null,
   childrenByDir: {},
@@ -1331,7 +1337,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
-  setView: (view) => set({ view }),
+  setView: (view) => {
+    if (view === 'settings') {
+      set({ settingsOpen: true, settingsSection: null })
+      return
+    }
+    set({ view })
+  },
+
+  openSettings: (section) => set({ settingsOpen: true, settingsSection: section ?? null }),
+
+  closeSettings: () => set({ settingsOpen: false, settingsSection: null }),
 
   showProjectOrList: () => {
     const state = get()
@@ -1615,30 +1631,46 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
-  selectAllInFolder: async (dirPath) => {
-    const projectId = get().currentProjectId
-    if (!projectId) return 0
+  selectCurrentLevel: async () => {
+    const state = get()
+    const projectId = state.currentProjectId
+    const rootNode = state.rootNode
+    if (!projectId || !rootNode) return 0
+    let targetDir: string | null = null
+    const selectedNodes = resolveSelectedNodes(state).filter((node) => node.path !== rootNode.path)
+    const parents = new Set(selectedNodes.map((node) => node.parentPath))
+    if (parents.size === 1 && selectedNodes.length > 0) targetDir = selectedNodes[0].parentPath
+    else if (state.focusDir) targetDir = state.focusDir
+    else targetDir = rootNode.path
+    if (!targetDir) return 0
     try {
-      const activeFilter = get().dirFilters[dirPath]
+      const activeFilter = state.dirFilters[targetDir]
       const filterKinds = activeFilter ? DIR_FILTER_KINDS[activeFilter.key] : undefined
-      const files: FileNode[] = []
+      const entries: FileNode[] = []
       let offset = 0
       let guard = 0
       while (guard < 8) {
         guard += 1
-        const page = await api.scan(projectId, dirPath, {
+        const page = await api.scan(projectId, targetDir, {
           offset,
           limit: 5000,
           ...(filterKinds ? { kinds: filterKinds } : {})
         })
         if (get().currentProjectId !== projectId) return 0
-        for (const child of page.children) {
-          if (!child.isDirectory) files.push(child)
-        }
+        for (const child of page.children) entries.push(child)
         if (!page.hasMore || page.limit <= 0) break
         offset = page.offset + page.limit
       }
-      if (files.length === 0) {
+      const files = entries.filter((entry) => !entry.isDirectory)
+      const folders = entries.filter((entry) => entry.isDirectory)
+      const currentSelection = get().selectedPaths
+      const sameAsFilesOnly =
+        files.length > 0 &&
+        currentSelection.length === files.length &&
+        files.every((file) => currentSelection.includes(file.path))
+      const includeFolders = files.length === 0 || sameAsFilesOnly
+      const chosen = includeFolders ? [...files, ...folders] : files
+      if (chosen.length === 0) {
         get().notify(
           'info',
           activeFilter
@@ -1649,11 +1681,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
       }
       const extra: Record<string, FileNode> = {}
       const paths: string[] = []
-      for (const file of files) {
-        if (extra[file.path]) continue
-        extra[file.path] = file
-        paths.push(file.path)
+      for (const item of chosen) {
+        if (extra[item.path]) continue
+        extra[item.path] = item
+        paths.push(item.path)
       }
+      const folderCount = includeFolders ? folders.length : 0
       set({
         selectedPaths: paths,
         selectedPath: paths[paths.length - 1] ?? null,
@@ -1662,10 +1695,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
         folderDetail: null,
         selectionExtraNodes: extra
       })
-      get().migrateNodeMeta(files)
+      get().migrateNodeMeta(chosen)
+      const label = activeFilter ? `全部${DIR_FILTER_LABELS[activeFilter.key]}` : '全部'
       get().notify(
         'success',
-        `已选择当前层级${activeFilter ? `全部${DIR_FILTER_LABELS[activeFilter.key]}` : '全部'} ${paths.length} 个文件`
+        includeFolders
+          ? `已选择当前层级${label} ${paths.length} 项${folderCount > 0 ? `（含 ${folderCount} 个文件夹）` : ''}`
+          : `已选择当前层级${label} ${paths.length} 个文件`
       )
       return paths.length
     } catch (error) {
@@ -2468,7 +2504,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (nodes.length === 0) return 0
     const paths = nodes.map((node) => node.path)
     set({ fileClipboard: paths })
-    get().notify('success', `已复制 ${paths.length} 项，按 Ctrl+V 粘贴`)
+    void window.tuluo
+      .clipboardWriteFiles(paths)
+      .then(() => {
+        get().notify(
+          'success',
+          `已复制 ${paths.length} 项：可在其他软件直接粘贴，也可在图络内按 Ctrl+V 粘贴`
+        )
+      })
+      .catch((error: unknown) => {
+        get().notify('error', `写入系统剪贴板失败：${errorText(error)}`)
+      })
     return paths.length
   },
 

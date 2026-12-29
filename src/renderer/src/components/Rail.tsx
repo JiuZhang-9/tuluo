@@ -39,6 +39,8 @@ const NAV_RESOURCES: NavItem[] = [
 export function Rail(): React.JSX.Element {
   const view = useAppStore((s) => s.view)
   const setView = useAppStore((s) => s.setView)
+  const openSettings = useAppStore((s) => s.openSettings)
+  const settingsOpen = useAppStore((s) => s.settingsOpen)
   const showProjectOrList = useAppStore((s) => s.showProjectOrList)
   const railExpanded = useAppearance((s) => s.railExpanded)
 
@@ -75,11 +77,11 @@ export function Rail(): React.JSX.Element {
       <span className="rail-spacer" />
       <button
         type="button"
-        className={`rail-btn ${view === 'settings' ? 'active' : ''}`}
+        className={`rail-btn ${settingsOpen ? 'active' : ''}`}
         aria-label="设置"
-        aria-current={view === 'settings' ? 'page' : undefined}
+        aria-current={settingsOpen ? 'page' : undefined}
         title="设置 (Ctrl+,)"
-        onClick={() => setView('settings')}
+        onClick={() => openSettings()}
       >
         <Settings size={18} strokeWidth={1.7} className="flex-none" />
         <span className="rail-label">设置</span>

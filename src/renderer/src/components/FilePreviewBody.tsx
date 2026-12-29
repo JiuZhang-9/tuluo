@@ -22,7 +22,9 @@ function ImagePreview({ node }: { node: FileNode }): React.JSX.Element {
         <div className="max-w-[320px] text-[12px] leading-relaxed text-muted">
           {node.ext === 'heic' || node.ext === 'heif'
             ? 'HEIC/HEIF 需要 Windows 的「HEIF 图像扩展」和「HEVC 视频扩展」。安装后重新打开预览，或直接用系统应用打开。'
-            : '可以尝试用系统应用打开这张图片。'}
+            : node.ext === 'psd' || node.ext === 'psb'
+              ? 'PSD/PSB 是 Photoshop 工程文件，无法直接在这里解码预览，可以用系统应用或 Photoshop 打开。'
+              : '可以尝试用系统应用打开这张图片。'}
         </div>
         <button className="btn" onClick={() => void window.tuluo.openFile(node.path).catch(() => undefined)}>
           用系统应用打开

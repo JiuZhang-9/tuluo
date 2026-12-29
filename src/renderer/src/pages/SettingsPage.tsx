@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import {
@@ -10,12 +10,19 @@ import {
   FolderOpen,
   GitBranch,
   History,
+  Info,
+  Keyboard,
   KeyRound,
   Loader2,
   Lock,
+  Monitor,
+  Palette,
   RefreshCw,
+  Settings,
   ShieldCheck,
-  Unplug
+  SlidersHorizontal,
+  Unplug,
+  X
 } from 'lucide-react'
 import type { SyncStatus } from '@shared/types'
 import { AppBehaviorSettings } from '../components/AppBehaviorSettings'
@@ -24,6 +31,7 @@ import { Logo } from '../components/Logo'
 import { ShortcutSettings } from '../components/ShortcutSettings'
 import { CHANGELOG } from '../lib/changelog'
 import { formatDate } from '../lib/format'
+import { useOverlayEscape } from '../lib/overlay'
 import {
   useAppearance,
   type CanvasBackground,
@@ -67,16 +75,18 @@ const THEME_OPTIONS: Array<{
 ]
 
 function Section({
+  id,
   title,
   description,
   children
 }: {
+  id?: string
   title: string
   description?: string
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <section className="card settings-card overflow-hidden">
+    <section id={id} className="card settings-card overflow-hidden">
       <div className="border-b border-line px-5 py-4">
         <div className="text-[13px] font-semibold text-text">{title}</div>
         {description ? <div className="mt-1 text-[11.5px] leading-relaxed text-dim">{description}</div> : null}
@@ -85,6 +95,24 @@ function Section({
     </section>
   )
 }
+
+const SETTINGS_SECTIONS: Array<{
+  id: string
+  label: string
+  desc: string
+  Icon: React.ComponentType<{ size?: number; strokeWidth?: number }>
+}> = [
+  { id: 'settings-theme', label: '外观主题', desc: '主题配色', Icon: Palette },
+  { id: 'settings-layout', label: '布局与画布', desc: '画布视图、背景与缩放', Icon: SlidersHorizontal },
+  { id: 'settings-shortcuts', label: '快捷键', desc: '逐项自定义按键', Icon: Keyboard },
+  { id: 'settings-behavior', label: '系统行为', desc: '开机启动、托盘与公告', Icon: Monitor },
+  { id: 'settings-context-menu', label: '右键菜单', desc: '快捷命令与自定义程序', Icon: Settings },
+  { id: 'settings-openers', label: '默认打开方式', desc: '按文件类型指定程序', Icon: FolderOpen },
+  { id: 'settings-about', label: '关于与更新', desc: '版本、仓库与自动更新', Icon: Info },
+  { id: 'settings-data', label: '数据与存储', desc: '本机数据目录', Icon: Database },
+  { id: 'settings-sync', label: '加密同步', desc: '多电脑加密同步', Icon: Cloud },
+  { id: 'settings-changelog', label: '更新日志', desc: '历史版本说明', Icon: History }
+]
 
 const BG_MODES: Array<{ id: CanvasBackground; label: string }> = [
   { id: 'dots', label: '点点' },
@@ -96,7 +124,7 @@ function renderMarkdown(content: string): string {
   return DOMPurify.sanitize(marked.parse(content) as string)
 }
 
-export function SettingsPage(): React.JSX.Element {
+function SettingsContent(): React.JSX.Element {
   const appInfo = useAppStore((s) => s.appInfo)
   const updateStatus = useAppStore((s) => s.updateStatus)
   const checkUpdates = useAppStore((s) => s.checkUpdates)
@@ -262,17 +290,8 @@ export function SettingsPage(): React.JSX.Element {
   }
 
   return (
-    <div className="scroll-area h-full">
-      <div className="mx-auto w-full max-w-[920px] px-8 py-8">
-        <div className="page-head-modern">
-          <div>
-            <h1>设置</h1>
-            <p>外观主题、画布背景、界面缩放、快捷键、系统行为与数据位置。</p>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-4">
-          <Section title="外观主题" description="三套配色共用同一套布局与组件；跟随系统在浅色时用白模、深色时用声呐，案卷为独立主题。">
+    <div className="flex flex-col gap-4">
+          <Section id="settings-theme" title="外观主题" description="三套配色共用同一套布局与组件；跟随系统在浅色时用白模、深色用声呐，案卷为独立主题。">
             <div className="theme-grid">
               {THEME_OPTIONS.map((option) => (
                 <button
@@ -297,7 +316,7 @@ export function SettingsPage(): React.JSX.Element {
             </div>
           </Section>
 
-          <Section title="布局与画布" description="详情栏位置与画布视图独立于主题，任意主题都可以自由搭配。">
+          <Section id="settings-layout" title="布局与画布" description="详情栏位置与画布视图独立于主题，任意主题都可以自由搭配。">
             <div className="setting-list">
               <div className="setting-row">
                 <div className="setting-copy">
@@ -440,13 +459,13 @@ export function SettingsPage(): React.JSX.Element {
             </div>
           </Section>
 
-          <Section title="快捷键" description="所有快捷键集中在同一套注册表里，可以在下面逐项修改；修改后命令面板、帮助面板和全局按键立即生效。">
+          <Section id="settings-shortcuts" title="快捷键" description="所有快捷键集中在同一套注册表里，可以在下面逐项修改；修改后命令面板、帮助面板和全局按键立即生效。">
             <ShortcutSettings />
           </Section>
 
           <AppBehaviorSettings />
 
-          <Section title="关于图络" description="让项目文件夹自己组成一张可展开、可检索的思维导图。">
+          <Section id="settings-about" title="关于图络" description="让项目文件夹自己组成一张可展开、可检索的思维导图。">
             <div className="about-hero">
               <div className="about-mark" aria-hidden="true">
                 <Logo size={24} />
@@ -539,7 +558,7 @@ export function SettingsPage(): React.JSX.Element {
             </div>
           </Section>
 
-          <Section title="数据与存储" description="项目文件不会被复制或移动，图络只保存项目引用和画布状态。">
+          <Section id="settings-data" title="数据与存储" description="项目文件不会被复制或移动，图络只保存项目引用和画布状态。">
             <div className="flex items-start gap-3">
               <div className="mt-0.5 grid h-8 w-8 flex-none place-items-center rounded-lg border border-white/8 bg-white/[0.03]">
                 <Database size={15} className="text-blue" />
@@ -562,6 +581,7 @@ export function SettingsPage(): React.JSX.Element {
           </Section>
 
           <Section
+            id="settings-sync"
             title="加密同步"
             description="把项目元数据、任务、审查、备注和知识库加密后放进 OneDrive / Nutstore / WPS 等同步文件夹，实现多台电脑之间的端到端加密同步。"
           >
@@ -655,7 +675,7 @@ export function SettingsPage(): React.JSX.Element {
             </div>
           </Section>
 
-          <Section title="更新日志" description="每个版本的主要变更；默认折叠，点击展开查看详细说明。">
+          <Section id="settings-changelog" title="更新日志" description="每个版本的主要变更；默认折叠，点击展开查看详细说明。">
             <details id="settings-changelog" className="settings-changelog">
               <summary>更新日志 · 共 {CHANGELOG.length} 个版本</summary>
               <div className="changelog-list">
@@ -674,9 +694,6 @@ export function SettingsPage(): React.JSX.Element {
               </div>
             </details>
           </Section>
-        </div>
-      </div>
-
       <ConfirmDialog
         open={syncConfirm}
         title="断开加密同步"
@@ -686,6 +703,101 @@ export function SettingsPage(): React.JSX.Element {
         onClose={() => setSyncConfirm(false)}
         onConfirm={() => void disconnect()}
       />
+    </div>
+  )
+}
+
+export function SettingsWindow(): React.JSX.Element | null {
+  const open = useAppStore((s) => s.settingsOpen)
+  const section = useAppStore((s) => s.settingsSection)
+  const closeSettings = useAppStore((s) => s.closeSettings)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [active, setActive] = useState('settings-theme')
+  useOverlayEscape(open, closeSettings, 'modal')
+
+  const jumpTo = (id: string): void => {
+    setActive(id)
+    const root = scrollRef.current
+    if (!root) return
+    const target = root.querySelector<HTMLElement>(`#${id}`)
+    if (!target) return
+    const rootRect = root.getBoundingClientRect()
+    const targetRect = target.getBoundingClientRect()
+    const top = root.scrollTop + (targetRect.top - rootRect.top) - 12
+    root.scrollTop = Math.max(0, top)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const id =
+      section && SETTINGS_SECTIONS.some((item) => item.id === section)
+        ? section
+        : 'settings-theme'
+    setActive(id)
+    const timer = window.setTimeout(() => jumpTo(id), 40)
+    return () => window.clearTimeout(timer)
+  }, [open, section])
+
+  if (!open) return null
+
+  return (
+    <div
+      className="settings-window-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) closeSettings()
+      }}
+    >
+      <div className="settings-window" role="dialog" aria-modal="true" aria-label="设置">
+        <aside className="settings-window-sidebar">
+          <div className="settings-window-brand">
+            <span className="settings-window-brand-mark">
+              <Settings size={15} />
+            </span>
+            <div>
+              <div className="settings-window-brand-title">设置</div>
+              <div className="settings-window-brand-sub">悬浮窗口 · 关闭后回到原页面</div>
+            </div>
+          </div>
+          <nav className="settings-window-nav" aria-label="设置模块">
+            {SETTINGS_SECTIONS.map((item) => {
+              const Icon = item.Icon
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`settings-nav-item ${active === item.id ? 'active' : ''}`}
+                  title={item.desc}
+                  onClick={() => jumpTo(item.id)}
+                >
+                  <Icon size={14} />
+                  <span>{item.label}</span>
+                </button>
+              )
+            })}
+          </nav>
+        </aside>
+        <div className="settings-window-main">
+          <div className="settings-window-head">
+            <div>
+              <div className="settings-window-title">设置</div>
+              <div className="settings-window-desc">
+                外观主题、画布背景、界面缩放、快捷键、系统行为与数据位置。
+              </div>
+            </div>
+            <button
+              className="icon-btn"
+              title="关闭设置 (Esc)"
+              aria-label="关闭设置"
+              onClick={closeSettings}
+            >
+              <X size={15} />
+            </button>
+          </div>
+          <div ref={scrollRef} className="settings-window-scroll">
+            <SettingsContent />
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

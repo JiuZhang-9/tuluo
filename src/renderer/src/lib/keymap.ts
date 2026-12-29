@@ -138,7 +138,7 @@ export const COMMANDS: CommandDef[] = [
     aliases: ['设置', 'settings', 'preferences', '主题'],
     scope: 'global',
     allowInInput: true,
-    run: () => useAppStore.getState().setView('settings')
+    run: () => useAppStore.getState().openSettings()
   },
   {
     id: 'global.toggleRail',
@@ -584,6 +584,15 @@ export const COMMANDS: CommandDef[] = [
     aliases: ['复制路径', '路径', 'copy path', 'path'],
     scope: 'project',
     allowOnInteractive: true,
+    when: inCanvas
+  },
+  {
+    id: 'project.selectAll',
+    title: '全选当前层级',
+    group: '项目',
+    keys: ['Mod+KeyA'],
+    aliases: ['全选', 'select all', '全选当前层级'],
+    scope: 'project',
     when: inCanvas
   },
   {

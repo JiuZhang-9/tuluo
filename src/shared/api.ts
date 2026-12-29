@@ -82,6 +82,7 @@ export interface TuluoApi {
     mode: 'copy' | 'move' | 'auto'
   ) => Promise<ImportPathsResult>
   startDrag: (paths: string[]) => Promise<void>
+  clipboardWriteFiles: (paths: string[]) => Promise<void>
   getPathForFile: (file: unknown) => string
   openWith: (targetPath: string) => Promise<void>
   openTerminal: (dirPath: string) => Promise<void>

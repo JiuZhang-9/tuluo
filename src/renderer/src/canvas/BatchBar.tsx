@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Archive, BookmarkPlus, Copy, ListChecks, Loader2, MoveRight, Palette, Pencil, Trash2, X } from 'lucide-react'
 import type { FileNode } from '@shared/types'
 import { BatchRenameDialog } from '../components/BatchRenameDialog'
@@ -28,7 +29,11 @@ function flattenSelected(
   return result
 }
 
-export function BatchBar(): React.JSX.Element | null {
+export function BatchBar({
+  onRequestCompress
+}: {
+  onRequestCompress: (nodes: FileNode[]) => void
+}): React.JSX.Element | null {
   const rootNode = useAppStore((s) => s.rootNode)
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const expandedDirs = useAppStore((s) => s.expandedDirs)
@@ -39,26 +44,45 @@ export function BatchBar(): React.JSX.Element | null {
   const moveNodesTo = useAppStore((s) => s.moveNodesTo)
   const trashNodes = useAppStore((s) => s.trashNodes)
   const duplicateNodes = useAppStore((s) => s.duplicateNodes)
-  const compressNodes = useAppStore((s) => s.compressNodes)
-  const selectAllInFolder = useAppStore((s) => s.selectAllInFolder)
+  const selectCurrentLevel = useAppStore((s) => s.selectCurrentLevel)
   const clearSelection = useAppStore((s) => s.clearSelection)
   const notify = useAppStore((s) => s.notify)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showColors, setShowColors] = useState(false)
+  const [colorAnchor, setColorAnchor] = useState<{ left: number; bottom: number } | null>(null)
   const [moveOpen, setMoveOpen] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
   const [selectingAll, setSelectingAll] = useState(false)
   const colorPopoverRef = useRef<HTMLDivElement>(null)
+  const colorButtonRef = useRef<HTMLButtonElement>(null)
   useOverlayEscape(showColors, () => setShowColors(false), 'popup')
 
   useEffect(() => {
     if (!showColors) return
     const onDown = (event: MouseEvent): void => {
-      if (!colorPopoverRef.current?.contains(event.target as Node)) setShowColors(false)
+      const target = event.target as Node
+      if (colorPopoverRef.current?.contains(target)) return
+      if (colorButtonRef.current?.contains(target)) return
+      setShowColors(false)
     }
     document.addEventListener('mousedown', onDown)
     return () => document.removeEventListener('mousedown', onDown)
   }, [showColors])
+
+  const toggleColors = (): void => {
+    if (showColors) {
+      setShowColors(false)
+      return
+    }
+    const rect = colorButtonRef.current?.getBoundingClientRect()
+    if (rect) {
+      setColorAnchor({
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - 264)),
+        bottom: window.innerHeight - rect.top + 8
+      })
+    }
+    setShowColors(true)
+  }
 
   const nodes = useMemo(() => {
     if (!rootNode || !currentProjectId) return []
@@ -83,28 +107,9 @@ export function BatchBar(): React.JSX.Element | null {
 
   const selectAllCurrentLevel = useCallback((): void => {
     if (selectingAll) return
-    let targetDir: string | null = null
-    const parents = new Set(nodes.map((node) => node.parentPath))
-    if (parents.size === 1) {
-      targetDir = nodes[0].parentPath
-    } else {
-      const state = useAppStore.getState()
-      if (state.focusDir) targetDir = state.focusDir
-      else if (
-        state.rootNode &&
-        selectedPaths.length === 1 &&
-        selectedPaths[0] === state.rootNode.path
-      ) {
-        targetDir = state.rootNode.path
-      }
-    }
-    if (!targetDir) {
-      notify('info', '请先选中同一文件夹里的项目，或进入文件夹子图后再全选')
-      return
-    }
     setSelectingAll(true)
-    void selectAllInFolder(targetDir).finally(() => setSelectingAll(false))
-  }, [nodes, selectedPaths, selectingAll, selectAllInFolder, notify])
+    void selectCurrentLevel().finally(() => setSelectingAll(false))
+  }, [selectingAll, selectCurrentLevel])
 
   const deliver = useCallback((): void => {
     if (!currentProjectId) return
@@ -131,11 +136,11 @@ export function BatchBar(): React.JSX.Element | null {
       else if (detail === 'color') setShowColors(true)
       else if (detail === 'rename') setRenameOpen(true)
       else if (detail === 'duplicate') void duplicateNodes(nodes)
-      else if (detail === 'compress') void compressNodes(nodes)
+      else if (detail === 'compress') onRequestCompress(nodes)
     }
     window.addEventListener('tuluo:batch-action', handler)
     return () => window.removeEventListener('tuluo:batch-action', handler)
-  }, [deliver, duplicateNodes, compressNodes, nodes])
+  }, [deliver, duplicateNodes, onRequestCompress, nodes])
 
   return (
     <>
@@ -153,7 +158,7 @@ export function BatchBar(): React.JSX.Element | null {
         <div className="h-4 w-px bg-white/10" />
         <button
           className="btn h-7 gap-1.5 px-2.5 text-[11px]"
-          title="选择当前文件夹内的所有文件（跨页全选，不受分页限制）"
+          title="全选当前层级（Ctrl+A）：第一次只选文件，再点一次把文件夹也选上"
           disabled={selectingAll}
           onClick={selectAllCurrentLevel}
         >
@@ -195,47 +200,57 @@ export function BatchBar(): React.JSX.Element | null {
           className="btn h-7 gap-1.5 px-2.5 text-[11px]"
           title="使用图络内置 ZIP 压缩（archiver，最高压缩级别 level 9），不调用 Windows 系统压缩对话框"
           disabled={nodes.length === 0}
-          onClick={() => void compressNodes(nodes)}
+          onClick={() => onRequestCompress(nodes)}
         >
           <Archive size={12.5} />
           压缩为 ZIP
         </button>
-        <div className="relative">
-          <button
-            className="btn h-7 gap-1.5 px-2.5 text-[11px]"
-            onClick={() => setShowColors((value) => !value)}
-          >
-            <Palette size={12.5} />
-            颜色
-          </button>
-          {showColors ? (
-            <div
-              ref={colorPopoverRef}
-              className="absolute bottom-9 left-0 flex items-center gap-1.5 rounded-lg border border-white/10 bg-raised p-2 shadow-xl"
-            >
-              {COLORS.map((color) => (
-                <button
-                  key={color}
-                  className="color-dot"
-                  style={{ background: color }}
-                  onClick={() => {
-                    setNodesColor(nodes, color)
-                    setShowColors(false)
-                  }}
-                />
-              ))}
-              <button
-                className="ml-1 text-[9.5px] text-dim hover:text-text"
-                onClick={() => {
-                  setNodesColor(nodes, undefined)
-                  setShowColors(false)
+        <button
+          ref={colorButtonRef}
+          className="btn h-7 gap-1.5 px-2.5 text-[11px]"
+          onClick={toggleColors}
+        >
+          <Palette size={12.5} />
+          颜色
+        </button>
+        {showColors && colorAnchor
+          ? createPortal(
+              <div
+                ref={colorPopoverRef}
+                className="color-popover"
+                style={{
+                  position: 'fixed',
+                  left: colorAnchor.left,
+                  bottom: colorAnchor.bottom
                 }}
               >
-                清除
-              </button>
-            </div>
-          ) : null}
-        </div>
+                {COLORS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    className="color-dot"
+                    style={{ background: color }}
+                    title={color}
+                    onClick={() => {
+                      setNodesColor(nodes, color)
+                      setShowColors(false)
+                    }}
+                  />
+                ))}
+                <button
+                  type="button"
+                  className="color-popover-clear"
+                  onClick={() => {
+                    setNodesColor(nodes, undefined)
+                    setShowColors(false)
+                  }}
+                >
+                  清除
+                </button>
+              </div>,
+              document.body
+            )
+          : null}
         <button className="btn h-7 gap-1.5 px-2.5 text-[11px]" onClick={() => setMoveOpen(true)}>
           <MoveRight size={12.5} />
           移动到…
