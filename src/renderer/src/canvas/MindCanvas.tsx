@@ -58,6 +58,7 @@ import { NodeInfoModal } from './NodeInfoModal'
 import { NODE_CREATE_ACTIONS } from './nodeCreateActions'
 import { VersionStackDialog } from './VersionStackDialog'
 import { NoteEditorDialog } from './NoteEditorDialog'
+import { ShellContextManager } from './ShellContextManager'
 import { ContextSubmenu, MenuSurface } from '../components/MenuSurface'
 import {
   buildLayout,
@@ -465,6 +466,7 @@ function CanvasInner(): React.JSX.Element {
   } | null>(null)
   const [noteEditing, setNoteEditing] = useState<CanvasNote | null>(null)
   const [compressConfirm, setCompressConfirm] = useState<FileNode[] | null>(null)
+  const [shellManagerNode, setShellManagerNode] = useState<FileNode | null>(null)
   const [notePlacing, setNotePlacing] = useState(false)
   const [notePointer, setNotePointer] = useState<{ x: number; y: number } | null>(null)
   const newNoteIdRef = useRef<string | null>(null)
@@ -2667,6 +2669,7 @@ function CanvasInner(): React.JSX.Element {
           }}
           onOpenInfo={(node) => setInfoNode(node)}
           onRequestCompress={requestCompress}
+          onOpenShellManager={(node) => setShellManagerNode(node)}
         />
       ) : null}
       {addMenu ? (
@@ -2804,6 +2807,7 @@ function CanvasInner(): React.JSX.Element {
           y={stackMenu.y}
           onClose={() => setStackMenu(null)}
           onManage={openStackDialog}
+          onOpenShellManager={(node) => setShellManagerNode(node)}
         />
       ) : null}
       <VersionStackDialog stack={stackView} onClose={() => setStackView(null)} />
@@ -3105,6 +3109,10 @@ function CanvasInner(): React.JSX.Element {
         <StickyNote size={13} />
         便签
       </button>
+      <ShellContextManager
+        node={shellManagerNode}
+        onClose={() => setShellManagerNode(null)}
+      />
       <NoteEditorDialog
         open={Boolean(noteEditing)}
         note={noteEditing}

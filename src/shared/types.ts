@@ -160,11 +160,26 @@ export interface ContextMenuPreset {
   target: ContextMenuItemTarget
 }
 
+export type ShellContextTarget = 'file' | 'folder'
+
+export interface ShellContextItem {
+  id: string
+  /** 规范化标签路径（\u001f 分隔），调用时用于匹配 Windows 菜单项 */
+  verbId: string
+  /** 展示用标签模板（{name} / {stem} 会被替换成当前节点名称） */
+  label: string
+  /** 应用对象：文件节点或文件夹节点 */
+  target: ShellContextTarget
+  /** 文件节点的扩展名（小写、不含点）；文件夹为空字符串 */
+  ext: string
+}
+
 export interface AppClientSettings {
   minimizeToTray: boolean
   lanAnnounce: boolean
   fileOpeners: Record<string, string>
   contextMenuItems: ContextMenuItem[]
+  shellContextItems: ShellContextItem[]
 }
 
 export interface LanAnnouncement {
@@ -187,6 +202,8 @@ export interface ImportPathsResult {
 export interface ShellVerb {
   id: string
   label: string
+  /** 原始标签路径，如 ["7-Zip", "添加到压缩包..."] */
+  labels?: string[]
 }
 
 export type TaskStatus = 'todo' | 'doing' | 'done'

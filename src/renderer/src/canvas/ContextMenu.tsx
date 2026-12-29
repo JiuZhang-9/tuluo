@@ -18,12 +18,14 @@ import {
   MoreHorizontal,
   MoveRight,
   Pencil,
+  Play,
+  Plus,
   Settings,
   StickyNote,
   Terminal,
   Trash2
 } from 'lucide-react'
-import type { ContextMenuItem, FileNode, ShellVerb } from '@shared/types'
+import type { ContextMenuItem, FileNode, ShellContextItem } from '@shared/types'
 import { errorText } from '../lib/format'
 import type { VersionStackView } from '../lib/versionStacks'
 import { versionGroupMembers } from '../lib/versions'
@@ -31,71 +33,14 @@ import { metaForNode } from '../lib/nodeMeta'
 import { useAppStore } from '../store'
 import { ContextSubmenu, MenuSurface } from '../components/MenuSurface'
 import type { NodeDialogType } from './NodeDialogs'
+import { formatShellItemLabel } from './ShellContextManager'
 
 const COLORS = ['#2c55d9', '#2379ae', '#157f70', '#9c6e0c', '#b94e30', '#7a5b82']
 
-/**
- * 读取并展示 Windows 资源管理器为该文件/文件夹注册的右键菜单项。
- * 仅在子菜单展开时挂载，避免每次打开右键都等待 PowerShell。
- */
-function ShellVerbsMenu({
-  node,
-  onClose,
-  notify
-}: {
-  node: FileNode
-  onClose: () => void
-  notify: (kind: 'success' | 'error' | 'info', text: string) => void
-}): React.JSX.Element {
-  const [verbs, setVerbs] = useState<ShellVerb[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    let active = true
-    setVerbs(null)
-    setError(null)
-    void window.tuluo
-      .shellVerbs(node.path)
-      .then((list) => {
-        if (active) setVerbs(list)
-      })
-      .catch((reason: unknown) => {
-        if (active) setError(errorText(reason))
-      })
-    return () => {
-      active = false
-    }
-  }, [node.path])
-
-  if (error) return <div className="context-hint">读取系统菜单失败：{error}</div>
-  if (verbs === null) return <div className="context-hint">正在读取 Windows 系统菜单…</div>
-  if (verbs.length === 0) {
-    return (
-      <div className="context-hint">
-        没有发现额外的系统右键菜单项（打开 / 删除 / 重命名 / 属性已在上方菜单提供）
-      </div>
-    )
-  }
-  return (
-    <>
-      {verbs.map((verb) => (
-        <button
-          key={verb.id}
-          type="button"
-          className="context-item"
-          title={verb.label}
-          onClick={() => {
-            onClose()
-            void window.tuluo.shellInvokeVerb(node.path, verb.id).catch((reason: unknown) => {
-              notify('error', `系统菜单执行失败：${errorText(reason)}`)
-            })
-          }}
-        >
-          {verb.label}
-        </button>
-      ))}
-    </>
-  )
+function shellItemsForNode(items: ShellContextItem[], node: FileNode): ShellContextItem[] {
+  if (node.isDirectory) return items.filter((item) => item.target === 'folder')
+  const ext = node.ext.toLowerCase()
+  return items.filter((item) => item.target === 'file' && item.ext === ext)
 }
 
 export function CanvasContextMenu({
@@ -106,7 +51,8 @@ export function CanvasContextMenu({
   onClose,
   onRequestDialog,
   onOpenInfo,
-  onRequestCompress
+  onRequestCompress,
+  onOpenShellManager
 }: {
   node: FileNode
   x: number
@@ -116,6 +62,7 @@ export function CanvasContextMenu({
   onRequestDialog: (type: NodeDialogType) => void
   onOpenInfo?: (node: FileNode) => void
   onRequestCompress: (nodes: FileNode[]) => void
+  onOpenShellManager: (node: FileNode) => void
 }): React.JSX.Element {
   const childrenByDir = useAppStore((s) => s.childrenByDir)
   const projectData = useAppStore((s) => s.projectData)
@@ -136,13 +83,16 @@ export function CanvasContextMenu({
     projectData?.bookmarks?.some((bookmark) => bookmark.path === node.path)
   )
   const [customTools, setCustomTools] = useState<ContextMenuItem[]>([])
+  const [shellItems, setShellItems] = useState<ShellContextItem[]>([])
 
   useEffect(() => {
     let active = true
     void window.tuluo
       .getAppSettings()
       .then((settings) => {
-        if (active) setCustomTools(settings.contextMenuItems ?? [])
+        if (!active) return
+        setCustomTools(settings.contextMenuItems ?? [])
+        setShellItems(settings.shellContextItems ?? [])
       })
       .catch(() => undefined)
     return () => {
@@ -153,6 +103,7 @@ export function CanvasContextMenu({
   const availableTools = customTools.filter(
     (tool) => tool.target === 'both' || tool.target === (node.isDirectory ? 'folder' : 'file')
   )
+  const nodeShellItems = shellItemsForNode(shellItems, node)
 
   const openWithSystem = (): void => {
     void window.tuluo.openFile(node.path).catch((error: unknown) => notify('error', errorText(error)))
@@ -317,18 +268,6 @@ export function CanvasContextMenu({
         </button>
       </ContextSubmenu>
 
-      <ContextSubmenu
-        label="Windows 系统菜单"
-        Icon={AppWindow}
-        hint={
-          node.isDirectory
-            ? 'Windows 资源管理器为此文件夹注册的右键功能（系统与该文件类型关联的软件）'
-            : 'Windows 资源管理器为此文件注册的右键功能（系统与该文件类型关联的软件）'
-        }
-      >
-        <ShellVerbsMenu node={node} onClose={onClose} notify={notify} />
-      </ContextSubmenu>
-
       <button
         type="button"
         className="context-item"
@@ -339,6 +278,32 @@ export function CanvasContextMenu({
       >
         <FolderOpen size={13.5} /> 在文件夹中显示
       </button>
+
+      {nodeShellItems.length > 0 ? (
+        <>
+          <div className="context-sep" />
+          {nodeShellItems.map((item) => {
+            const label = formatShellItemLabel(item.label, node)
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="context-item"
+                title={`Windows 系统菜单：${label}`}
+                onClick={() => {
+                  onClose()
+                  void window.tuluo.shellInvokeVerb(node.path, item.verbId).catch((reason: unknown) => {
+                    notify('error', `系统菜单执行失败：${errorText(reason)}`)
+                  })
+                }}
+              >
+                <Play size={13.5} />
+                <span className="context-item-label">{label}</span>
+              </button>
+            )
+          })}
+        </>
+      ) : null}
 
       <ContextSubmenu label="复制" Icon={Copy} hint="复制文件名或完整路径">
         <button
@@ -504,6 +469,24 @@ export function CanvasContextMenu({
       <button type="button" className="context-item danger" onClick={() => requestDialog('delete')}>
         <Trash2 size={13.5} /> 删除到图络回收站
       </button>
+      <div className="context-sep" />
+      <ContextSubmenu
+        label="更多…"
+        Icon={MoreHorizontal}
+        hint="添加 Windows 资源管理器右键菜单功能"
+      >
+        <button
+          type="button"
+          className="context-item"
+          title="扫描 Windows 资源管理器为此文件/文件夹注册的右键菜单，选择要显示在图络右键菜单里的项目"
+          onClick={() => {
+            onClose()
+            onOpenShellManager(node)
+          }}
+        >
+          <Plus size={13.5} /> 添加 Windows 系统菜单…
+        </button>
+      </ContextSubmenu>
     </MenuSurface>
   )
 }
@@ -513,17 +496,35 @@ export function VersionStackContextMenu({
   x,
   y,
   onClose,
-  onManage
+  onManage,
+  onOpenShellManager
 }: {
   stack: VersionStackView
   x: number
   y: number
   onClose: () => void
   onManage: (stack: VersionStackView) => void
+  onOpenShellManager?: (node: FileNode) => void
 }): React.JSX.Element {
   const previewFile = useAppStore((s) => s.previewFile)
   const notify = useAppStore((s) => s.notify)
   const current = stack.representative
+  const [shellItems, setShellItems] = useState<ShellContextItem[]>([])
+
+  useEffect(() => {
+    let active = true
+    void window.tuluo
+      .getAppSettings()
+      .then((settings) => {
+        if (active) setShellItems(settings.shellContextItems ?? [])
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const nodeShellItems = shellItemsForNode(shellItems, current)
 
   const copyText = (value: string, success: string): void => {
     void navigator.clipboard
@@ -566,13 +567,6 @@ export function VersionStackContextMenu({
       >
         <ArrowUpRight size={13.5} /> 用系统应用打开
       </button>
-      <ContextSubmenu
-        label="Windows 系统菜单"
-        Icon={AppWindow}
-        hint="Windows 资源管理器为此文件注册的右键功能"
-      >
-        <ShellVerbsMenu node={current} onClose={onClose} notify={notify} />
-      </ContextSubmenu>
       <button
         className="context-item"
         onClick={() => {
@@ -584,6 +578,33 @@ export function VersionStackContextMenu({
       >
         <FolderOpen size={13.5} /> 在文件夹中显示
       </button>
+      {nodeShellItems.length > 0 ? (
+        <>
+          <div className="context-sep" />
+          {nodeShellItems.map((item) => {
+            const label = formatShellItemLabel(item.label, current)
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="context-item"
+                title={`Windows 系统菜单：${label}`}
+                onClick={() => {
+                  onClose()
+                  void window.tuluo
+                    .shellInvokeVerb(current.path, item.verbId)
+                    .catch((reason: unknown) => {
+                      notify('error', `系统菜单执行失败：${errorText(reason)}`)
+                    })
+                }}
+              >
+                <Play size={13.5} />
+                <span className="context-item-label">{label}</span>
+              </button>
+            )
+          })}
+        </>
+      ) : null}
       <div className="context-sep" />
       <button
         className="context-item"
@@ -603,6 +624,23 @@ export function VersionStackContextMenu({
       >
         <Copy size={13.5} /> 复制当前版本路径
       </button>
+      {onOpenShellManager ? (
+        <>
+          <div className="context-sep" />
+          <ContextSubmenu label="更多…" Icon={MoreHorizontal} hint="添加 Windows 资源管理器右键菜单功能">
+            <button
+              type="button"
+              className="context-item"
+              onClick={() => {
+                onClose()
+                onOpenShellManager(current)
+              }}
+            >
+              <Plus size={13.5} /> 添加 Windows 系统菜单…
+            </button>
+          </ContextSubmenu>
+        </>
+      ) : null}
     </MenuSurface>
   )
 }

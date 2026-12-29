@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { ContextMenuItem, ContextMenuItemTarget } from '@shared/types'
+import type { ContextMenuItem, ContextMenuItemTarget, ShellContextItem } from '@shared/types'
 
 export interface AppSettings {
   mcpEnabled: boolean
@@ -19,6 +19,7 @@ export interface AppSettings {
   lanAnnounce: boolean
   fileOpeners: Record<string, string>
   contextMenuItems: ContextMenuItem[]
+  shellContextItems: ShellContextItem[]
 }
 
 function normalizeOpeners(raw: unknown): Record<string, string> {
@@ -57,6 +58,31 @@ function normalizeContextMenuItems(raw: unknown): ContextMenuItem[] {
   return result
 }
 
+function normalizeShellContextItems(raw: unknown): ShellContextItem[] {
+  if (!Array.isArray(raw)) return []
+  const result: ShellContextItem[] = []
+  const seen = new Set<string>()
+  for (const entry of raw.slice(0, 60)) {
+    if (!entry || typeof entry !== 'object') continue
+    const item = entry as Record<string, unknown>
+    const verbId = typeof item.verbId === 'string' ? item.verbId.trim().slice(0, 600) : ''
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 400) : ''
+    if (!verbId || !label) continue
+    const target = item.target === 'folder' ? 'folder' : 'file'
+    const ext =
+      target === 'file' && typeof item.ext === 'string'
+        ? item.ext.trim().toLowerCase().replace(/^\./, '').slice(0, 24)
+        : ''
+    const key = `${target}:${ext}:${verbId}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 80) : ''
+    if (!id || result.some((existing) => existing.id === id)) id = randomUUID()
+    result.push({ id, verbId, label, target, ext })
+  }
+  return result
+}
+
 let cache: AppSettings | null = null
 let writeChain: Promise<void> = Promise.resolve()
 
@@ -83,7 +109,8 @@ function defaults(): AppSettings {
     minimizeToTray: false,
     lanAnnounce: false,
     fileOpeners: {},
-    contextMenuItems: []
+    contextMenuItems: [],
+    shellContextItems: []
   }
 }
 
@@ -112,7 +139,8 @@ function normalize(raw: unknown): AppSettings {
     minimizeToTray: value.minimizeToTray === true,
     lanAnnounce: value.lanAnnounce === true,
     fileOpeners: normalizeOpeners(value.fileOpeners),
-    contextMenuItems: normalizeContextMenuItems(value.contextMenuItems)
+    contextMenuItems: normalizeContextMenuItems(value.contextMenuItems),
+    shellContextItems: normalizeShellContextItems(value.shellContextItems)
   }
 }
 

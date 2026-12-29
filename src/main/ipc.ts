@@ -163,7 +163,8 @@ export function registerIpc(): void {
     minimizeToTray: settings.minimizeToTray,
     lanAnnounce: settings.lanAnnounce,
     fileOpeners: settings.fileOpeners,
-    contextMenuItems: settings.contextMenuItems
+    contextMenuItems: settings.contextMenuItems,
+    shellContextItems: settings.shellContextItems
   })
 
   ipcMain.handle('app:settings:get', async () => clientSettings(await getSettings()))
@@ -180,6 +181,9 @@ export function registerIpc(): void {
       }
       if (Array.isArray(patch.contextMenuItems)) {
         update.contextMenuItems = patch.contextMenuItems
+      }
+      if (Array.isArray(patch.shellContextItems)) {
+        update.shellContextItems = patch.shellContextItems
       }
       const next = await updateSettings(update)
       if (typeof patch.minimizeToTray === 'boolean') {

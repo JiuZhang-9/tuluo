@@ -6980,3 +6980,174 @@ select {
   user-select: none !important;
   -webkit-user-select: none !important;
 }
+
+/* ---------- Add Windows shell context menu manager ---------- */
+.shell-menu-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shell-menu-manager-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.shell-menu-manager-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-menu-manager-sub {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.shell-menu-added {
+  border: 1px solid var(--line-1);
+  border-radius: 10px;
+  padding: 9px 10px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+}
+
+.shell-menu-section-title {
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.shell-menu-added-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shell-menu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 4px 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--panel);
+  font-size: 10.5px;
+  color: var(--text-1);
+}
+
+.shell-menu-chip-label {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-menu-chip-remove {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.shell-menu-chip-remove:hover {
+  background: var(--hover);
+  color: var(--text-1);
+}
+
+.shell-menu-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--input-bg, var(--panel));
+}
+
+.shell-menu-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 11.5px;
+  color: var(--text-1);
+}
+
+.shell-menu-hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 16px 4px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.shell-menu-hint.error {
+  color: var(--danger, #e5646e);
+}
+
+.shell-menu-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 330px;
+  overflow-y: auto;
+  border: 1px solid var(--line-1);
+  border-radius: 10px;
+}
+
+.shell-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line-1);
+}
+
+.shell-menu-row:last-child {
+  border-bottom: none;
+}
+
+.shell-menu-row:hover {
+  background: var(--hover);
+}
+
+.shell-menu-row.added {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.shell-menu-row-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.shell-menu-row-parent {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.shell-menu-row-label {
+  font-size: 11.5px;
+  color: var(--text-1);
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
