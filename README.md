@@ -2,7 +2,7 @@
 
 以思维导图管理项目与资料的 Windows 桌面软件。文件留在原文件夹，图络只读取目录结构，把项目画成一张可缩放、可折叠的图。
 
-> 当前版本：**1.19.8**（Windows 桌面版；开机自愈守卫定稿：PowerShell 可靠创建启动修复快捷方式 + 失败兜底与日志，主程序若被 360 等安全软件误删，下次登录自动从 `%APPDATA%\tuluo\repair` 备份恢复并重新打开图络；详见 [v1.19.8 发布说明](docs/releases/v1.19.8.md)）
+> 当前版本：**1.19.8**（Windows 桌面版；清理版本：移除 1.19.4–1.19.7 试做的开机自愈守卫，保留更新安装助手加固与发版清理；主程序被 360 误判删除时，正确做法是把安装目录加入 360 信任区/白名单；详见 [v1.19.8 发布说明](docs/releases/v1.19.8.md)）
 >
 > 本仓库是原创实现，功能形态参考规划、设计、工程咨询行业的同类工具，与「案序」等产品没有隶属关系，不包含其代码、图标、文案或品牌资源。
 
@@ -166,7 +166,7 @@ npm run release:gh 0.2.0    # 指定版本
 
 | 版本 | 发布时间 | 重点 |
 | --- | --- | --- |
-| [1.19.8](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.8) | 2026-12-31 | 自愈守卫定稿：用 PowerShell `WScript.Shell` 创建启动修复快捷方式（wscript 写启动文件夹被拒绝、Electron API 返回 false），失败写 `repair.log` 并退回直接放 `.vbs`；快捷方式已存在时跳过；实机验证 1.19.7→1.19.8、快捷方式自动重建与删除后恢复 |
+| [1.19.8](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.8) | 2026-12-31 | 清理版本：移除 1.19.4–1.19.7 的「开机自愈守卫」（启动脚本、备份主程序等持久化行为类似木马，可能加重安全软件误报，已弃用）；保留 1.19.3 更新安装助手加固与发版前清理 `out/`；主程序被 360 误判时把安装目录加入 360 信任区/白名单即可 |
 | [1.19.7](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.7) | 2026-12-31 | 自愈快捷方式创建改用 `wscript.exe` 执行 `WScript.Shell.CreateShortcut`（不依赖 PowerShell，带 `.vbs` 直接放入启动文件夹兜底与 `repair.log` 失败记录）；确认 360 deepscan 会把新版本未签名主程序写入开机删除队列，建议将安装目录加入 360 信任区 |
 | [1.19.6](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.6) | 2026-12-31 | 修复自愈守卫的启动快捷方式创建（`shell.writeShortcutLink` 在 Startup 文件夹返回 false），改用 PowerShell `WScript.Shell` 生成 `.lnk` 并带 `.vbs` 直接放入启动文件夹的兜底；确认主程序被删根因为 360 deepscan 写入重启删除队列；实机验证 1.19.5→1.19.6 更新与删除后自动恢复 |
 | [1.19.5](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.5) | 2026-12-31 | 修复发版清理在 Windows 中文路径下 `fs.rmSync` 静默失效导致旧构建产物残留的问题（改用 `fs.promises.rm`），安装包从 271MB 恢复约 160MB；包含 1.19.4 的开机自愈守卫 |
