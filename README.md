@@ -2,7 +2,7 @@
 
 以思维导图管理项目与资料的 Windows 桌面软件。文件留在原文件夹，图络只读取目录结构，把项目画成一张可缩放、可折叠的图。
 
-> 当前版本：**1.19.6**（Windows 桌面版；开机自愈守卫修复：改用 PowerShell 可靠创建启动修复快捷方式，主程序若被 360 等安全软件误删，下次登录自动从 `%APPDATA%\tuluo\repair` 备份恢复并重新打开图络；详见 [v1.19.6 发布说明](docs/releases/v1.19.6.md)）
+> 当前版本：**1.19.7**（Windows 桌面版；开机自愈守卫最终修复：改用 wscript 可靠生成启动修复快捷方式，主程序若被 360 等安全软件误删，下次登录自动从 `%APPDATA%\tuluo\repair` 备份恢复并重新打开图络；详见 [v1.19.7 发布说明](docs/releases/v1.19.7.md)）
 >
 > 本仓库是原创实现，功能形态参考规划、设计、工程咨询行业的同类工具，与「案序」等产品没有隶属关系，不包含其代码、图标、文案或品牌资源。
 
@@ -166,6 +166,7 @@ npm run release:gh 0.2.0    # 指定版本
 
 | 版本 | 发布时间 | 重点 |
 | --- | --- | --- |
+| [1.19.7](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.7) | 2026-12-31 | 自愈快捷方式创建改用 `wscript.exe` 执行 `WScript.Shell.CreateShortcut`（不依赖 PowerShell，带 `.vbs` 直接放入启动文件夹兜底与 `repair.log` 失败记录）；确认 360 deepscan 会把新版本未签名主程序写入开机删除队列，建议将安装目录加入 360 信任区 |
 | [1.19.6](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.6) | 2026-12-31 | 修复自愈守卫的启动快捷方式创建（`shell.writeShortcutLink` 在 Startup 文件夹返回 false），改用 PowerShell `WScript.Shell` 生成 `.lnk` 并带 `.vbs` 直接放入启动文件夹的兜底；确认主程序被删根因为 360 deepscan 写入重启删除队列；实机验证 1.19.5→1.19.6 更新与删除后自动恢复 |
 | [1.19.5](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.5) | 2026-12-31 | 修复发版清理在 Windows 中文路径下 `fs.rmSync` 静默失效导致旧构建产物残留的问题（改用 `fs.promises.rm`），安装包从 271MB 恢复约 160MB；包含 1.19.4 的开机自愈守卫 |
 | [1.19.4](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.4) | 2026-12-31 | 开机自愈守卫：启动后备份主程序到 `%APPDATA%\tuluo\repair\TuLuo.bak` 并在「启动」文件夹创建自愈快捷方式，`TuLuo.exe` 若被系统或安全软件延迟删除会在下次登录自动恢复并重新打开；发版构建前清理 `out/`，去掉累积的旧渲染产物，安装包恢复约 160MB |

@@ -2,13 +2,14 @@ import { app } from 'electron'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { buildRepairLauncherScript } from './repair-script'
+import { buildRepairLauncherScript, buildShortcutCreatorScript } from './repair-script'
 
 const REPAIR_DIR_NAME = 'repair'
 const BACKUP_FILE_NAME = 'TuLuo.bak'
 const VERSION_FILE_NAME = 'exe-version.txt'
 const LOG_FILE_NAME = 'repair.log'
 const SCRIPT_FILE_NAME = 'repair-startup.vbs'
+const LINK_CREATOR_FILE_NAME = 'create-repair-link.vbs'
 const LAUNCHER_LINK_NAME = '图络启动修复.lnk'
 const FALLBACK_LAUNCHER_NAME = '图络启动修复.vbs'
 
@@ -25,10 +26,6 @@ function startupDir(): string {
     'Programs',
     'Startup'
   )
-}
-
-function psQuote(value: string): string {
-  return value.replace(/'/g, "''")
 }
 
 function appendRepairLog(line: string): void {
@@ -83,13 +80,14 @@ async function refreshBackup(): Promise<void> {
 
 /**
  * Electron 的 shell.writeShortcutLink 在「启动」文件夹里会返回 false（实测），
- * 因此通过 PowerShell 的 WScript.Shell 创建 .lnk；失败再退回直接把 .vbs 放进启动文件夹。
+ * 因此用 wscript.exe 执行 WScript.Shell.CreateShortcut 生成 .lnk；
+ * 仍失败则把 .vbs 直接放进启动文件夹兜底，并把错误记录到 repair.log。
  */
 function createStartupLauncher(
   dir: string,
   linkPath: string,
   wscript: string,
-  scriptPath: string,
+  scriptPathOnDisk: string,
   exePath: string
 ): void {
   const script = buildRepairLauncherScript({
@@ -99,7 +97,6 @@ function createStartupLauncher(
     logPath: path.join(dir, LOG_FILE_NAME)
   })
   const content = `\ufeff${script}`
-  const scriptPathOnDisk = path.join(dir, SCRIPT_FILE_NAME)
   try {
     if (fs.readFileSync(scriptPathOnDisk, 'utf16le') !== content) {
       fs.writeFileSync(scriptPathOnDisk, content, 'utf16le')
@@ -109,40 +106,34 @@ function createStartupLauncher(
   }
 
   fs.mkdirSync(path.dirname(linkPath), { recursive: true })
-  const psScript = [
-    "$ErrorActionPreference = 'Stop'",
-    '$w = New-Object -ComObject WScript.Shell',
-    `$s = $w.CreateShortcut('${psQuote(linkPath)}')`,
-    `$s.TargetPath = '${psQuote(wscript)}'`,
-    `$s.Arguments = '${psQuote(`"${scriptPathOnDisk}"`)}'`,
-    `$s.WorkingDirectory = '${psQuote(dir)}'`,
-    "$s.Description = '图络启动自愈（主程序被删除时自动恢复）'",
-    `$s.IconLocation = '${psQuote(`${exePath},0`)}'`,
-    '$s.Save()'
-  ].join('\r\n')
-  const psScriptPath = path.join(dir, 'repair-link.ps1')
-  fs.writeFileSync(psScriptPath, `\ufeff${psScript}`, 'utf-8')
-  const powershell = path.join(
-    process.env.SystemRoot || 'C:\\Windows',
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe'
+  const creatorVbs = buildShortcutCreatorScript({
+    linkPath,
+    targetPath: wscript,
+    args: `"${scriptPathOnDisk}"`,
+    workingDirectory: dir,
+    description: '图络启动自愈（主程序被删除时自动恢复）',
+    iconPath: `${exePath},0`
+  })
+  const creatorPath = path.join(dir, LINK_CREATOR_FILE_NAME)
+  fs.writeFileSync(creatorPath, `\ufeff${creatorVbs}`, 'utf16le')
+  const result = spawnSync(wscript, [creatorPath], {
+    timeout: 5000,
+    windowsHide: true,
+    stdio: 'ignore'
+  })
+  if (fs.existsSync(linkPath)) {
+    try {
+      fs.unlinkSync(path.join(startupDir(), FALLBACK_LAUNCHER_NAME))
+    } catch {
+      // 没有旧兜底文件是正常情况
+    }
+    return
+  }
+  const fallback = path.join(startupDir(), FALLBACK_LAUNCHER_NAME)
+  fs.writeFileSync(fallback, content, 'utf16le')
+  appendRepairLog(
+    `shortcut creation failed (status=${String(result.status)} err=${result.error ? result.error.message : ''}); wrote fallback launcher`
   )
-  try {
-    spawnSync(
-      powershell,
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psScriptPath],
-      { timeout: 10000, windowsHide: true, stdio: 'ignore' }
-    )
-  } catch {
-    // fall through to fallback
-  }
-  if (!fs.existsSync(linkPath)) {
-    const fallback = path.join(startupDir(), FALLBACK_LAUNCHER_NAME)
-    fs.writeFileSync(fallback, content, 'utf16le')
-    appendRepairLog(`shortcut missing, wrote fallback launcher ${fallback}`)
-  }
 }
 
 function ensureLauncher(): void {

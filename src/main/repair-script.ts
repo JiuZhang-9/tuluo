@@ -5,6 +5,15 @@ export interface RepairScriptOptions {
   logPath: string
 }
 
+export interface ShortcutCreatorOptions {
+  linkPath: string
+  targetPath: string
+  args: string
+  workingDirectory: string
+  description: string
+  iconPath: string
+}
+
 /** VBScript 字符串字面量里双引号用两个双引号转义。 */
 export function vbsQuote(value: string): string {
   return `"${value.replace(/"/g, '""')}"`
@@ -48,5 +57,20 @@ export function buildRepairLauncherScript(options: RepairScriptOptions): string 
     '    m.Close',
     '  End If',
     'End If'
+  ].join('\r\n')
+}
+
+/** 生成用 WScript.Shell 创建 .lnk 快捷方式的 VBS 脚本（由 wscript.exe 执行）。 */
+export function buildShortcutCreatorScript(options: ShortcutCreatorOptions): string {
+  return [
+    'On Error Resume Next',
+    'Set sh = CreateObject("WScript.Shell")',
+    `Set s = sh.CreateShortcut(${vbsQuote(options.linkPath)})`,
+    `s.TargetPath = ${vbsQuote(options.targetPath)}`,
+    `s.Arguments = ${vbsQuote(options.args)}`,
+    `s.WorkingDirectory = ${vbsQuote(options.workingDirectory)}`,
+    `s.Description = ${vbsQuote(options.description)}`,
+    `s.IconLocation = ${vbsQuote(options.iconPath)}`,
+    's.Save'
   ].join('\r\n')
 }
