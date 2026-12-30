@@ -5,6 +5,7 @@ import { registerFileProtocol, registerFileScheme } from './protocol'
 import { registerIpc } from './ipc'
 import { initUpdater } from './updater'
 import { ensureShortcutsAfterUpdate } from './shortcuts'
+import { ensureExecutableRepairGuard } from './repair'
 import { startMcpServer } from './mcp'
 import { startSyncScheduler } from './sync'
 import { backupDataOncePerDay } from './backup'
@@ -187,6 +188,7 @@ app.whenReady().then(async () => {
   registerIpc()
   await initWindowBehavior()
   ensureShortcutsAfterUpdate()
+  ensureExecutableRepairGuard()
 
   mainWindow = createWindow()
   initUpdater()

@@ -2,7 +2,7 @@
 
 以思维导图管理项目与资料的 Windows 桌面软件。文件留在原文件夹，图络只读取目录结构，把项目画成一张可缩放、可折叠的图。
 
-> 当前版本：**1.19.3**（Windows 桌面版；更新安装助手可靠性加固：确认脚本宿主启动后再退出、超时强制结束残留进程、安装器退出码日志；详见 [v1.19.3 发布说明](docs/releases/v1.19.3.md)）
+> 当前版本：**1.19.4**（Windows 桌面版；新增开机自愈守卫：主程序若被系统或安全软件删除，下次登录自动从 `%APPDATA%\tuluo\repair` 备份恢复并重新打开图络；详见 [v1.19.4 发布说明](docs/releases/v1.19.4.md)）
 >
 > 本仓库是原创实现，功能形态参考规划、设计、工程咨询行业的同类工具，与「案序」等产品没有隶属关系，不包含其代码、图标、文案或品牌资源。
 
@@ -166,6 +166,7 @@ npm run release:gh 0.2.0    # 指定版本
 
 | 版本 | 发布时间 | 重点 |
 | --- | --- | --- |
+| [1.19.4](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.4) | 2026-12-31 | 开机自愈守卫：启动后备份主程序到 `%APPDATA%\tuluo\repair\TuLuo.bak` 并在「启动」文件夹创建自愈快捷方式，`TuLuo.exe` 若被系统或安全软件延迟删除会在下次登录自动恢复并重新打开；发版构建前清理 `out/`，去掉累积的旧渲染产物，安装包恢复约 160MB |
 | [1.19.3](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.3) | 2026-12-29 | 更新安装助手可靠性加固：确认 wscript 脚本宿主真正启动后再退出应用（启动失败保留应用并报错，不再回退 quitAndInstall）；PowerShell 绝对路径启动、等待进程退出超时强制结束残留进程、安装包缺失中止、记录安装器 PID/退出码到 install-update.log |
 | [1.19.2](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.2) | 2026-12-29 | Windows 系统菜单改为「更多… → 添加 Windows 系统菜单…」悬浮管理窗口，按文件扩展名/文件夹添加并可直接显示在图络右键菜单、可取消；通过 IContextMenu 扫描并支持二级/多级子菜单（7-Zip 等），动态文件名标签归一化后可在同类型文件复用 |
 | [1.19.1](https://github.com/JiuZhang-9/tuluo/releases/tag/v1.19.1) | 2026-12-29 | 更新安装流程热修复：改用 wscript 启动隐藏 PowerShell 更新助手，解决点击「重启并安装」后关闭但不重启、安装未执行的问题；新增 install-update.log 日志；1.18.1/1.19.0 需手动安装本版本一次 |
