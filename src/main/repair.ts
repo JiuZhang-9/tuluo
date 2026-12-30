@@ -1,4 +1,5 @@
-import { app, shell } from 'electron'
+import { app } from 'electron'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { buildRepairLauncherScript } from './repair-script'
@@ -9,6 +10,7 @@ const VERSION_FILE_NAME = 'exe-version.txt'
 const LOG_FILE_NAME = 'repair.log'
 const SCRIPT_FILE_NAME = 'repair-startup.vbs'
 const LAUNCHER_LINK_NAME = '图络启动修复.lnk'
+const FALLBACK_LAUNCHER_NAME = '图络启动修复.vbs'
 
 function repairDir(): string {
   return path.join(app.getPath('userData'), REPAIR_DIR_NAME)
@@ -23,6 +25,20 @@ function startupDir(): string {
     'Programs',
     'Startup'
   )
+}
+
+function psQuote(value: string): string {
+  return value.replace(/'/g, "''")
+}
+
+function appendRepairLog(line: string): void {
+  try {
+    const dir = repairDir()
+    fs.mkdirSync(dir, { recursive: true })
+    fs.appendFileSync(path.join(dir, LOG_FILE_NAME), `${new Date().toISOString()} ${line}\r\n`, 'utf-8')
+  } catch {
+    // ignore
+  }
 }
 
 let refreshing = false
@@ -65,40 +81,80 @@ async function refreshBackup(): Promise<void> {
   }
 }
 
+/**
+ * Electron 的 shell.writeShortcutLink 在「启动」文件夹里会返回 false（实测），
+ * 因此通过 PowerShell 的 WScript.Shell 创建 .lnk；失败再退回直接把 .vbs 放进启动文件夹。
+ */
+function createStartupLauncher(
+  dir: string,
+  linkPath: string,
+  wscript: string,
+  scriptPath: string,
+  exePath: string
+): void {
+  const script = buildRepairLauncherScript({
+    exePath,
+    backupPath: path.join(dir, BACKUP_FILE_NAME),
+    installDir: path.dirname(exePath),
+    logPath: path.join(dir, LOG_FILE_NAME)
+  })
+  const content = `\ufeff${script}`
+  const scriptPathOnDisk = path.join(dir, SCRIPT_FILE_NAME)
+  try {
+    if (fs.readFileSync(scriptPathOnDisk, 'utf16le') !== content) {
+      fs.writeFileSync(scriptPathOnDisk, content, 'utf16le')
+    }
+  } catch {
+    fs.writeFileSync(scriptPathOnDisk, content, 'utf16le')
+  }
+
+  fs.mkdirSync(path.dirname(linkPath), { recursive: true })
+  const psScript = [
+    "$ErrorActionPreference = 'Stop'",
+    '$w = New-Object -ComObject WScript.Shell',
+    `$s = $w.CreateShortcut('${psQuote(linkPath)}')`,
+    `$s.TargetPath = '${psQuote(wscript)}'`,
+    `$s.Arguments = '${psQuote(`"${scriptPathOnDisk}"`)}'`,
+    `$s.WorkingDirectory = '${psQuote(dir)}'`,
+    "$s.Description = '图络启动自愈（主程序被删除时自动恢复）'",
+    `$s.IconLocation = '${psQuote(`${exePath},0`)}'`,
+    '$s.Save()'
+  ].join('\r\n')
+  const psScriptPath = path.join(dir, 'repair-link.ps1')
+  fs.writeFileSync(psScriptPath, `\ufeff${psScript}`, 'utf-8')
+  const powershell = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe'
+  )
+  try {
+    spawnSync(
+      powershell,
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psScriptPath],
+      { timeout: 10000, windowsHide: true, stdio: 'ignore' }
+    )
+  } catch {
+    // fall through to fallback
+  }
+  if (!fs.existsSync(linkPath)) {
+    const fallback = path.join(startupDir(), FALLBACK_LAUNCHER_NAME)
+    fs.writeFileSync(fallback, content, 'utf16le')
+    appendRepairLog(`shortcut missing, wrote fallback launcher ${fallback}`)
+  }
+}
+
 function ensureLauncher(): void {
   try {
     const exePath = process.execPath
-    const installDir = path.dirname(exePath)
     const dir = repairDir()
     fs.mkdirSync(dir, { recursive: true })
-    const script = buildRepairLauncherScript({
-      exePath,
-      backupPath: path.join(dir, BACKUP_FILE_NAME),
-      installDir,
-      logPath: path.join(dir, LOG_FILE_NAME)
-    })
-    const scriptPath = path.join(dir, SCRIPT_FILE_NAME)
-    const content = `\ufeff${script}`
-    try {
-      if (fs.readFileSync(scriptPath, 'utf16le') !== content) {
-        fs.writeFileSync(scriptPath, content, 'utf16le')
-      }
-    } catch {
-      fs.writeFileSync(scriptPath, content, 'utf16le')
-    }
     const wscript = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe')
     const linkPath = path.join(startupDir(), LAUNCHER_LINK_NAME)
-    fs.mkdirSync(path.dirname(linkPath), { recursive: true })
-    shell.writeShortcutLink(linkPath, 'create', {
-      target: wscript,
-      args: `"${scriptPath}"`,
-      cwd: dir,
-      description: '图络启动自愈（主程序被删除时自动恢复）',
-      icon: exePath,
-      iconIndex: 0
-    })
-  } catch {
-    // 自愈脚本写入失败不影响启动
+    createStartupLauncher(dir, linkPath, wscript, path.join(dir, SCRIPT_FILE_NAME), exePath)
+  } catch (error) {
+    appendRepairLog(`launcher setup failed: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
